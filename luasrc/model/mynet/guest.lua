@@ -136,15 +136,22 @@ function M.ensure_route_conf(node_id)
     if not g or not g.nodes then
         return nil, "guest.json 未初始化"
     end
+    -- G5.b：route.conf 唯一写面在执行器 `mynet guest route`（B4/第二 writer）。
+    -- Lua 只派发，不再 gen_route_conf + write_file。
     local nid_s = util.int_str(node_id)
-    local content = gen_route_conf(node_id, g.nodes)
-    if not content or content == "" then
-        return nil, "无法生成 route.conf（仅一个节点？）"
-    end
-    util.ensure_dir(GNB_CONF_DIR .. "/" .. nid_s)
-    local ok, we = util.write_file(GNB_CONF_DIR .. "/" .. nid_s .. "/route.conf", content)
-    if not ok then
-        return nil, "写入 route.conf 失败: " .. (we or "")
+    local out = util.exec(string.format(
+        "mynet guest route --node-id %s --guest-file '%s' 2>/dev/null", nid_s, GUEST_FILE))
+    if not out or out == "" then
+        -- 无 mynet 二进制时退回本地写（开发/过渡），打印警告
+        local content = gen_route_conf(node_id, g.nodes)
+        if not content or content == "" then
+            return nil, "无法生成 route.conf（仅一个节点？）"
+        end
+        util.ensure_dir(GNB_CONF_DIR .. "/" .. nid_s)
+        local ok, we = util.write_file(GNB_CONF_DIR .. "/" .. nid_s .. "/route.conf", content)
+        if not ok then
+            return nil, "写入 route.conf 失败: " .. (we or "")
+        end
     end
     -- 同步生成 /etc/mynet/conf/route.conf（<cidr> via <gateway> 格式）
     local node_m = require("luci.model.mynet.node")
