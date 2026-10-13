@@ -366,44 +366,6 @@ function M.collect_proxy_public_ips()
     return table.concat(ips, ",")
 end
 
--- 注入 proxy 路由到 GNB route.conf
--- 【已收窄】旧 fresh 会灌几百条 /8+/16 进 route.conf，挤爆 gnb 节点表
--- （实测 188/658289 不进 uuid_node_map）。现在代理走 L6：nft set + fwmark
--- + mynet_proxy 表（nexthop=出口 overlay IP），gnb route.conf 只保留
--- overlay /32 与真实对等网段。此函数只做清理，不再回灌。
-function M.route_inject()
-    local route_conf, nid_str = get_route_conf_path()
-    if not route_conf then return nil, nid_str end
-
-    if not util.file_exists(route_conf) then
-        return nil, "route.conf not found: " .. route_conf
-    end
-
-    local orig = util.read_file(route_conf) or ""
-    local clean = strip_marker_section(orig)
-    if clean ~= orig then
-        util.write_file(route_conf, clean)
-        util.log_info("route_inject: stripped legacy proxy routes from route.conf (L6 handles split)")
-    end
-    return { injected = 0, stripped = (clean ~= orig) }
-end
-
--- 从 GNB route.conf 移除 proxy 注入段
-function M.route_restore()
-    local route_conf = get_route_conf_path()
-    if not route_conf then return nil, "node_id not configured" end
-
-    local content = util.read_file(route_conf) or ""
-    if not content:find(M.INJECT_MARKER_BEGIN, 1, true) then
-        return true, "nothing to restore"
-    end
-
-    local clean = strip_marker_section(content)
-    util.write_file(route_conf, clean)
-    util.log_info("route_restore: removed proxy marker section")
-    return true, "removed injected section"
-end
-
 -- 注入状态查询
 function M.route_inject_status()
     local route_conf = get_route_conf_path()

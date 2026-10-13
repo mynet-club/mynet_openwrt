@@ -1,6 +1,7 @@
 # MyNet 门禁（独立于本仓构建 Makefile）—— make -f Makefile.guard check
 # 语言：Lua / shell（ipk 构建见 Makefile）
 .PHONY: lint test guard check install-hooks
+LUA ?= lua
 
 lint:
 	@echo "▸ lint"
@@ -21,6 +22,7 @@ test:
 	@echo "▸ test"
 	@sh scripts/tools/check_agent_pkg.sh
 	@sh scripts/tools/check_bridge_acl.sh
+	@$(LUA) tests/local_config_test.lua
 
 guard:
 	@echo "▸ guard（安全红线）"

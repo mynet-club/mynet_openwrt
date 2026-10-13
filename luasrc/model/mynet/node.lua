@@ -204,15 +204,6 @@ local function apply_local_config_side_effects(node_id, config_type)
         if route_err then
             return false, route_err
         end
-
-        local proxy_m = require("luci.model.mynet.proxy")
-        local pcfg = proxy_m.load_config()
-        if pcfg.proxy_enabled then
-            local _, inject_err = proxy_m.route_inject()
-            if inject_err and inject_err ~= "no proxy peers configured" then
-                util.log_warn("route.conf post-write hook: " .. inject_err)
-            end
-        end
     end
 
     return true, nil
@@ -1125,7 +1116,7 @@ function M.generate_route_conf(node_id)
         return nil, "route.conf is empty"
     end
 
-    -- 剔除 proxy 注入段（route_inject 已将策略路由追加到此文件，
+    -- 剔除历史 proxy 注入段（旧版本曾将策略路由追加到此文件，
     -- 必须在生成 OS 级 route.conf 前移除，否则 /8、/16 大段路由
     -- 会被误认为子网路由写入 conf/route.conf 并由 mynet apply 添加）
     local proxy_m = require("luci.model.mynet.proxy")
