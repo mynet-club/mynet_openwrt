@@ -1,7 +1,7 @@
 {
   "mode": "online",
   "server_config": {
-    "api_base_url": "https://api.mynet.club/api/v2",
+    "api_base_url": "https://api.mynet.club/api/v1",
     "timeout": 30,
     "retry_count": 3
   },

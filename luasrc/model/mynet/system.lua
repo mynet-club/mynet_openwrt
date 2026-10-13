@@ -458,9 +458,8 @@ function M.parse_gnb_nodes(output)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- 上报命令执行结果到服务端
--- PATCH /api/v2/monitor/commands/{id}/result
--- 与心跳同样使用 HMAC-SHA256 Node-Sig 认证
+-- 上报命令执行结果（E-4：回 mynetd localapi，由 mynetd 经 WS 上报）
+-- 服务端对应面是 PATCH /api/v1/node/commands/{id}/result（节点面）
 -- ─────────────────────────────────────────────────────────────
 function M._report_command_result(cmd_id, nid_str, pub_hex, ok, message)
     if not cmd_id then return end
@@ -637,7 +636,7 @@ function M.collect_metrics(node_id)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- 提交 heartbeat 到服务端（POST /api/v2/monitor/heartbeat）
+-- 提交 heartbeat 到服务端（POST /api/v1/node/heartbeat）
 -- 使用 HMAC-SHA256 Node-Sig 认证（与 daemon 一致）
 -- 返回: (response_table, nil) 或 (nil, error_string)
 -- ─────────────────────────────────────────────────────────────
@@ -697,7 +696,7 @@ function M.submit_heartbeat(node_id)
     local body_json = util.json_encode(payload) or "{}"
 
     -- HMAC-SHA256 签名
-    local sign_path = "/api/v2/monitor/heartbeat"
+    local sign_path = "/api/v1/node/heartbeat"
     local sign_msg  = string.format("POST|%s|%d|%s", sign_path, ts, body_json)
     local sig_hex   = util.hmac_sha256(pub_hex, sign_msg)
     if not sig_hex then
@@ -721,7 +720,7 @@ function M.submit_heartbeat(node_id)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- Daemon 心跳（POST /api/v2/monitor/heartbeat）
+-- Daemon 心跳（POST /api/v1/node/heartbeat）
 -- 认证：节点公钥 HMAC-SHA256，无 JWT token，永不过期
 -- 可从 cron 命令行调用：lua -e 'require("luci.model.mynet.system").run_daemon_heartbeat()'
 -- 返回: (true, nil) 或 (nil, error_string)
@@ -802,7 +801,7 @@ function M.run_daemon_heartbeat()
         node_status, uptime, peer_count, mem_pct, nid_str, ts, vpn_json)
 
     -- HMAC-SHA256 签名（与 Go: h := hmac.New(sha256.New, publicKey)）
-    local sign_path = "/api/v2/monitor/heartbeat"
+    local sign_path = "/api/v1/node/heartbeat"
     local sign_msg  = string.format("POST|%s|%d|%s", sign_path, ts, body)
     local sig_hex   = util.hmac_sha256(pub_hex, sign_msg)
     if not sig_hex then
@@ -815,7 +814,7 @@ function M.run_daemon_heartbeat()
 
     -- POST（无 Authorization，只有 X-Node-* 头；直接调 curl 不经 api 模块）
     local api_base = cfg_m.get_api_url():match("^(https?://[^/]+)") or "https://api.mynet.club"
-    local full_url = (api_base .. "/api/v2/monitor/heartbeat"):gsub("'", "'\\''")
+    local full_url = (api_base .. "/api/v1/node/heartbeat"):gsub("'", "'\\''")
     local safe_body = body:gsub("'", "'\\''")
     local cmd = string.format(
         "curl -s -m 25 -X POST"

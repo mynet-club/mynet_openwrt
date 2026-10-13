@@ -160,7 +160,7 @@ function M.auto_repair(issues)
                 -- 创建最小 config.json
                 if not util.file_exists(util.CONFIG_FILE) then
                     ok = util.save_json_file(util.CONFIG_FILE, {
-                        server_config = { api_base_url = "https://api.mynet.club/api/v2" },
+                        server_config = { api_base_url = "https://api.mynet.club/api/v1" },
                     })
                 end
 
@@ -169,7 +169,7 @@ function M.auto_repair(issues)
                 if not data.server_config then data.server_config = {} end
                 if not data.server_config.api_base_url
                     or data.server_config.api_base_url == "" then
-                    data.server_config.api_base_url = "https://api.mynet.club/api/v2"
+                    data.server_config.api_base_url = "https://api.mynet.club/api/v1"
                     ok = util.save_json_file(util.CONFIG_FILE, data)
                 end
 

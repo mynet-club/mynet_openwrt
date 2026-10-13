@@ -2,7 +2,7 @@
 # mynet-heartbeat — cron 包装器（主逻辑在 Lua）
 #
 # 调用 system.run_daemon_heartbeat()：
-#   - 读取节点公钥 → HMAC-SHA256 签名 → POST /api/v2/monitor/heartbeat
+#   - 读取节点公钥 → HMAC-SHA256 签名 → POST /api/v1/node/heartbeat
 #   - 认证头：X-Node-Id + X-Timestamp + X-Node-Signature（无 JWT token）
 #   - 与 Go mynetd 完全对齐，永不过期
 #

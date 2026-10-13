@@ -148,22 +148,16 @@ function M.get_text(base_url, endpoint, token, zone_id)
     return util.trim(body or ""), nil
 end
 
--- 将 base_url 的 API 版本替换为指定版本
--- base_url 格式: https://host/api/v1 → https://host/api/v2
-local function versioned_base(base_url, version)
-    return (base_url:gsub("/api/v%d+$", "/api/" .. version))
-end
-
 -- ─────────────────────────────────────────────────────────────
 -- Config Bundle — 单次请求获取全部配置 + 密钥
--- GET /api/v2/nodes/{id}/config-bundle
+-- GET /api/v1/nodes/{id}/config-bundle（用户面，Bearer token）
 -- 返回: (bundle_table, nil) 或 (nil, error_string)
 -- bundle_table: { files={}, keys={} }
 -- fallback: 若 404 则返回 nil, "not_supported"
 -- ─────────────────────────────────────────────────────────────
 function M.get_config_bundle(base_url, node_id_str, token, zone_id)
     local endpoint = "/nodes/" .. node_id_str .. "/config-bundle"
-    local url = versioned_base(base_url, "v2") .. endpoint
+    local url = base_url .. endpoint
     local body, status, err = do_curl("GET", url, nil, auth_headers(token, zone_id))
     if err then return nil, err end
     if status == 0 then return nil, "connection failed" end
@@ -212,12 +206,12 @@ function M.get_router_keys(base_url, node_id_str, token, zone_id)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- Heartbeat — POST /api/v2/monitor/heartbeat（Node-Sig 认证）
+-- Heartbeat — POST /api/v1/node/heartbeat（Node-Sig 认证）
 -- 使用 X-Node-Id + X-Timestamp + X-Node-Signature 请求头
 -- 返回: (response_table, nil) 或 (nil, error_string)
 -- ─────────────────────────────────────────────────────────────
 function M.post_heartbeat(base_url, node_id_str, timestamp, body_json, signature)
-    local url = versioned_base(base_url, "v2") .. "/monitor/heartbeat"
+    local url = base_url .. "/node/heartbeat"
     local headers = {
         ["X-Node-Id"]        = node_id_str,
         ["X-Timestamp"]      = tostring(timestamp),
