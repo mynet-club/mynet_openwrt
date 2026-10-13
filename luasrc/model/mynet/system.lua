@@ -695,14 +695,13 @@ function M.submit_heartbeat(node_id)
 
     local body_json = util.json_encode(payload) or "{}"
 
-    -- HMAC-SHA256 签名
+    -- C-2 签名：优先委托 mynet nodeface sign（DH+HMAC，与 Go/PHP 同构）；
+    -- 无 mynet 二进制时退回旧「公钥 HMAC」迁移窗口（后端 use_dh_hmac=false）。
     local sign_path = "/api/v1/node/heartbeat"
-    local sign_msg  = string.format("POST|%s|%d|%s", sign_path, ts, body_json)
-    local sig_hex   = util.hmac_sha256(pub_hex, sign_msg)
-    if not sig_hex then
-        return nil, "HMAC signing failed"
+    local signature = util.nodeface_sign("POST", sign_path, ts, body_json, pub_hex)
+    if not signature or signature == "" then
+        return nil, "node-face signing failed"
     end
-    local signature = util.hex_to_base64(sig_hex) or ""
 
     local data, api_err = api_m.post_heartbeat(
         cfg_m.get_api_url(), nid_str, ts, body_json, signature)
@@ -801,15 +800,11 @@ function M.run_daemon_heartbeat()
         node_status, uptime, peer_count, mem_pct, nid_str, ts, vpn_json)
 
     -- HMAC-SHA256 签名（与 Go: h := hmac.New(sha256.New, publicKey)）
+    -- C-2：委托 mynet nodeface sign（G5 薄桥）；无二进制时 util 内退回旧公钥 HMAC
     local sign_path = "/api/v1/node/heartbeat"
-    local sign_msg  = string.format("POST|%s|%d|%s", sign_path, ts, body)
-    local sig_hex   = util.hmac_sha256(pub_hex, sign_msg)
-    if not sig_hex then
-        return nil, "HMAC signing failed"
-    end
-    local sig_b64 = util.hex_to_base64(sig_hex)
-    if not sig_b64 then
-        return nil, "base64 encode failed"
+    local sig_b64 = util.nodeface_sign("POST", sign_path, ts, body, pub_hex)
+    if not sig_b64 or sig_b64 == "" then
+        return nil, "node-face signing failed"
     end
 
     -- POST（无 Authorization，只有 X-Node-* 头；直接调 curl 不经 api 模块）

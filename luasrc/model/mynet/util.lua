@@ -535,4 +535,36 @@ function M.hex_to_base64(hex_str)
     return b64 and M.trim(b64) or nil
 end
 
+-- nodeface_sign G5 薄桥：C-2 DH+HMAC 签名委托 mynet 执行器。
+-- 优先 `mynet nodeface sign`（与 Go/PHP 同构：METHOD\n path \n ts \n sha256(body) + shared）。
+-- 无 mynet 时退回旧公钥 HMAC（迁移窗口，后端 use_dh_hmac=false 才认）。
+-- 返回 base64 签名，失败返回 nil。
+function M.nodeface_sign(method, path, ts, body, pub_hex)
+    local bin = M.which and M.which("mynet") or "mynet"
+    -- 经临时文件喂 body，避免进 argv/ps
+    local tmp = os.tmpname()
+    local f = io.open(tmp, "wb")
+    if not f then return nil end
+    f:write(body or "")
+    f:close()
+    local cmd = string.format(
+        "%s nodeface sign --method %s --path %s --ts %s < %s 2>/dev/null",
+        bin, method, path, tostring(ts), tmp)
+    local p = io.popen(cmd)
+    if not p then
+        os.remove(tmp)
+        return nil
+    end
+    local sig = p:read("*l")
+    p:close()
+    os.remove(tmp)
+    if sig and sig ~= "" then
+        return M.trim(sig)
+    end
+    -- fallback：旧公钥 HMAC（与 NodeHeartbeatAuthMiddleware::expectedSignatureLegacy 同构）
+    local sign_msg = string.format("%s|%s|%s|%s", method, path, tostring(ts), body or "")
+    local sig_hex = M.hmac_sha256(pub_hex, sign_msg)
+    return sig_hex and M.hex_to_base64(sig_hex) or nil
+end
+
 return M
