@@ -254,12 +254,12 @@ LuCI 只是壳，不应直接做系统写入；浏览器只访问 LuCI 同源接
 | `/api/v1/config/connect` | POST | — | `{success,stage,message,steps:[{id,name,state}],retryable}`；失败停后续步骤 | Host/Origin | 与身份/密钥/apply 共享互斥闸（409 `operation_in_progress`, `Retry-After:2`） | `spec/local-api.md:233-243`；`connect_api.go:28-107` |
 | `/api/v1/nodes`、`/nodes/switch` | GET；POST | switch：`{node_id}` | `{data:{focus,parallel,nodes}}` | Host/Origin；缺 node_id→400 | 未取证 | `spec/local-api.md:225-226` |
 | `/api/v1/plugin/proxy` | GET\|POST | — | proxy 意图态 | Host/Origin | 未取证 | `spec/local-api.md:227` |
-| `/api/v1/wizard/{login,logout,state}` | login/logout POST only | `{email,password,device_name,device_fingerprint}` | back 信封解包；token 落 `credential.json`(0600) | Host/Origin；失败沿用 back 码 | 未取证 | `spec/local-api.md:228` |
-| `/api/v1/relay?path=` | ANY | — | **back 状态码+body 原样透传**（不套本机信封） | 路径白名单（`relaypolicy`，先 deny 后 allow，含 `%` 拒） | 未取证 | `spec/local-api.md:229,150-174` |
+| `/api/v1/wizard/{login,logout,state}` | login/logout POST only | `{email,password,device_name,device_fingerprint}` | 后端信封解包；token 落 `credential.json`(0600) | Host/Origin；失败沿用后端码 | 未取证 | `spec/local-api.md:228` |
+| `/api/v1/relay?path=` | ANY | — | **后端状态码+body 原样透传**（不套本机信封） | 路径白名单（`relaypolicy`，先 deny 后 allow，含 `%` 拒） | 未取证 | `spec/local-api.md:229,150-174` |
 | `/gui/`、`/gui/api/v1/*` | GET | — | mynet_gui 产物；`/gui/api/*` 内部改写成 relay | Host/Origin | 未取证 | `spec/local-api.md:230` |
 | 覆盖层报文 | — | — | 统一 `{success,message,data?,stage?,steps?,…}`；**无共享信封结构体，字段逐处涌现** | — | — | `spec/local-api.md:92-122` |
 
-### 2.3 云端（back）接口（由 Lua 直连，目标改为经 localapi/relay）
+### 2.3 云端（后端）接口（由 Lua 直连，目标改为经 localapi/relay）
 
 | 路径 | 方法 | 请求形态 | 响应形态 | 权限 | 资源上限 | 证据 |
 |---|---|---|---|---|---|---|
