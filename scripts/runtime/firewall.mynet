@@ -122,260 +122,6 @@ get_vpn_interfaces() {
     return 1
 }
 
-# 检查 nft masq 规则是否存在
-# 参数: $1=chain名称, $2=接口名称, $3=方向(iifname/oifname)
-check_masq_rule_exists() {
-    local chain="$1"
-    local interface="$2"
-    local direction="$3"  # iifname 或 oifname
-    
-    # 获取 chain 的规则
-    local rules=$(nft list chain inet fw4 "$chain" 2>/dev/null)
-    
-    # 检查是否存在指定的 masq 规则
-    # 例如: oifname "gnb_tun" masquerade comment "!fw4: MyNet masquerade"
-    if echo "$rules" | grep -q "$direction \"$interface\" masquerade"; then
-        return 0  # 规则存在
-    else
-        return 1  # 规则不存在
-    fi
-}
-
-# 添加 NAT masq 规则(幂等,检查后添加)
-# 为什么需要动态添加 masq:
-#   - UCI zone 的 masq=1 有时会失效(系统重启防火墙时)
-#   - 使用 nft 直接添加规则更可靠
-#   - include 脚本确保防火墙重启后自动恢复
-add_masq_rules() {
-    local vpn_device=$(get_vpn_interfaces)
-    if [ -z "$vpn_device" ]; then
-        log "ERROR: No VPN device specified for masq rules"
-        return 1
-    fi
-    
-    log "Managing NAT masq rules for $vpn_device..."
-    local fw_version=$(detect_fw_version)
-    
-    if [ "$fw_version" = "fw4" ]; then
-        # fw4 使用 nft
-        log "Using nftables (fw4) for masq rules"
-        
-        # 规则1: lan → mynet (oifname masq)
-        # 含义: 从 LAN 发往 mynet 的流量进行源地址转换
-        if ! check_masq_rule_exists "srcnat" "$vpn_device" "oifname"; then
-            log "Adding masq rule: lan → mynet (oifname)"
-            nft add rule inet fw4 srcnat oifname "$vpn_device" masquerade comment '"!fw4: MyNet LAN->VPN masq"'
-            log "✓ Masq rule added: oifname $vpn_device"
-        else
-            log "✓ Masq rule already exists: oifname $vpn_device"
-        fi
-
-        # 规则2: mynet → lan (iifname masq)
-        # conntrack 对已建立连接自动处理 DNAT，iifname masq 只对 NEW 包生效，实际无害
-        if ! check_masq_rule_exists "srcnat" "$vpn_device" "iifname"; then
-            log "Adding masq rule: mynet → lan (iifname)"
-            nft add rule inet fw4 srcnat iifname "$vpn_device" masquerade comment '"!fw4: MyNet VPN->LAN masq"'
-            log "✓ Masq rule added: iifname $vpn_device"
-        else
-            log "✓ Masq rule already exists: iifname $vpn_device"
-        fi
-        
-    else
-        # fw3 使用 iptables 直接添加规则(使用 -s 源地址匹配)
-        log "Using iptables masq rules (fw3)"
-        
-        # 获取 VPN 设备的 IP 地址和网络 (使用 BusyBox 兼容的方式)
-        local vpn_ip=$(ip -4 addr show "$vpn_device" 2>/dev/null | grep 'inet ' | awk '{print $2}' | cut -d'/' -f1 | head -n1)
-        local vpn_network=""
-        
-        if [ -n "$vpn_ip" ]; then
-            # 从 IP 地址推导网络段(假设 /24)
-            vpn_network="${vpn_ip%.*}.0/24"
-            log "Detected VPN network: $vpn_network (from IP: $vpn_ip)"
-        else
-            log "WARNING: Could not detect VPN IP, trying to get from routing table..."
-            # 尝试从路由表获取 (使用 BusyBox 兼容的方式)
-            vpn_network=$(ip route show dev "$vpn_device" 2>/dev/null | grep -o '[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}/[0-9]\{1,2\}' | head -n1)
-            if [ -z "$vpn_network" ]; then
-                log "ERROR: Could not detect VPN network for device $vpn_device"
-                return 1
-            fi
-            log "Detected VPN network from routing: $vpn_network"
-        fi
-        
-        # 规则1: LAN → VPN (POSTROUTING -o)
-        if ! iptables -t nat -C POSTROUTING -o "$vpn_device" -j MASQUERADE 2>/dev/null; then
-            log "Adding iptables masq rule: -o $vpn_device"
-            iptables -t nat -A POSTROUTING -o "$vpn_device" -j MASQUERADE -m comment --comment "MyNet LAN->VPN masq"
-            log "✓ Masq rule added: -o $vpn_device"
-        else
-            log "✓ Masq rule already exists: -o $vpn_device"
-        fi
-        
-        # 规则2: VPN → LAN (POSTROUTING -s, 匹配源地址)
-        # 假设: VPN 侧流量已经过 masq, 源地址为 VPN 网络
-        if ! iptables -t nat -C POSTROUTING -s "$vpn_network" -j MASQUERADE 2>/dev/null; then
-            log "Adding iptables masq rule: -s $vpn_network (VPN->LAN)"
-            iptables -t nat -A POSTROUTING -s "$vpn_network" -j MASQUERADE -m comment --comment "MyNet VPN->LAN masq"
-            log "✓ Masq rule added: -s $vpn_network"
-        else
-            log "✓ Masq rule already exists: -s $vpn_network"
-        fi
-
-        # MSS clamping: 防止经 VPN 隧道的大 TCP 报文被分片/丢弃（gnb_tun MTU < 1500）
-        if ! iptables -t mangle -C FORWARD -o "$vpn_device" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; then
-            log "Adding TCPMSS clamping rule for $vpn_device"
-            iptables -t mangle -A FORWARD -o "$vpn_device" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
-            log "✓ TCPMSS clamping added for $vpn_device"
-        else
-            log "✓ TCPMSS clamping already exists for $vpn_device"
-        fi
-    fi
-    
-    log "NAT masq rules configured successfully"
-    return 0
-}
-
-# 创建 firewall include 脚本
-# 目的: 防止系统重启防火墙时 masq 规则丢失
-# 时机: install 时创建, uninstall 时删除
-create_include_script() {
-    local vpn_device=$(get_vpn_interfaces)
-    if [ -z "$vpn_device" ]; then
-        log "ERROR: No VPN device specified for include script"
-        return 1
-    fi
-    
-    local fw_version=$(detect_fw_version)
-    log "Creating firewall include script for $fw_version: $INCLUDE_SCRIPT"
-    
-    if [ "$fw_version" = "fw4" ]; then
-        # fw4 使用 nftables
-        cat > "$INCLUDE_SCRIPT" << EOF
-#!/bin/sh
-# MyNet Firewall Include Script (fw4/nftables)
-# Auto-generated by firewall.mynet
-# Purpose: Restore NAT masq rules after firewall restart
-# Device: $vpn_device
-
-# 检查设备是否存在
-if ! ip link show "$vpn_device" >/dev/null 2>&1; then
-    logger -t "firewall.mynet.include" "Device $vpn_device not found, skipping masq rules"
-    exit 0
-fi
-
-# 检查规则是否存在的函数
-check_masq_exists() {
-    local chain="\$1"
-    local interface="\$2"
-    local direction="\$3"
-    nft list chain inet fw4 "\$chain" 2>/dev/null | grep -q "\$direction \"\$interface\" masquerade"
-}
-
-# 添加 masq 规则
-logger -t "firewall.mynet.include" "Restoring NAT masq rules for $vpn_device (fw4)"
-
-# lan → mynet (oifname)
-if ! check_masq_exists "srcnat" "$vpn_device" "oifname"; then
-    nft add rule inet fw4 srcnat oifname "$vpn_device" masquerade comment '"!fw4: MyNet LAN->VPN masq"'
-    logger -t "firewall.mynet.include" "Added masq rule: oifname $vpn_device"
-fi
-
-# mynet → lan (iifname)
-if ! check_masq_exists "srcnat" "$vpn_device" "iifname"; then
-    nft add rule inet fw4 srcnat iifname "$vpn_device" masquerade comment '"!fw4: MyNet VPN->LAN masq"'
-    logger -t "firewall.mynet.include" "Added masq rule: iifname $vpn_device"
-fi
-
-logger -t "firewall.mynet.include" "NAT masq rules restored (fw4)"
-exit 0
-EOF
-    else
-        # fw3 include script: 使用 -s 源地址匹配方案
-        cat > "$INCLUDE_SCRIPT" << 'EOF'
-#!/bin/sh
-# MyNet Firewall Include Script (fw3)
-# Auto-generated by firewall.mynet
-# Purpose: Ensure iptables masq rules exist after firewall restart
-# Strategy: Use -s source address matching for VPN->LAN masq
-
-VPN_DEVICE="VPN_DEVICE_PLACEHOLDER"
-
-# 检查设备是否存在
-if ! ip link show "$VPN_DEVICE" >/dev/null 2>&1; then
-    logger -t "firewall.mynet.include" "Device $VPN_DEVICE not found, skipping"
-    exit 0
-fi
-
-logger -t "firewall.mynet.include" "Checking NAT masq rules for $VPN_DEVICE"
-
-# 获取 VPN 网络地址 (使用 BusyBox 兼容的方式)
-VPN_IP=$(ip -4 addr show "$VPN_DEVICE" 2>/dev/null | grep 'inet ' | awk '{print $2}' | cut -d'/' -f1 | head -n1)
-VPN_NETWORK=""
-
-if [ -n "$VPN_IP" ]; then
-    # 从 IP 推导网络段(假设 /24)
-    VPN_NETWORK="${VPN_IP%.*}.0/24"
-    logger -t "firewall.mynet.include" "Detected VPN network: $VPN_NETWORK (from IP: $VPN_IP)"
-else
-    # 从路由表获取 (使用 BusyBox 兼容的方式)
-    VPN_NETWORK=$(ip route show dev "$VPN_DEVICE" 2>/dev/null | grep -o '[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}\.[0-9]\{1,3\}/[0-9]\{1,2\}' | head -n1)
-    if [ -z "$VPN_NETWORK" ]; then
-        logger -t "firewall.mynet.include" "ERROR: Could not detect VPN network"
-        exit 1
-    fi
-    logger -t "firewall.mynet.include" "Detected VPN network from routing: $VPN_NETWORK"
-fi
-
-# 规则1: LAN → VPN (POSTROUTING -o)
-if ! iptables -t nat -C POSTROUTING -o "$VPN_DEVICE" -j MASQUERADE 2>/dev/null; then
-    iptables -t nat -A POSTROUTING -o "$VPN_DEVICE" -j MASQUERADE -m comment --comment "MyNet LAN->VPN masq"
-    logger -t "firewall.mynet.include" "Added: -o $VPN_DEVICE MASQUERADE"
-fi
-
-# 规则2: VPN → LAN (POSTROUTING -s, 源地址匹配)
-if ! iptables -t nat -C POSTROUTING -s "$VPN_NETWORK" -j MASQUERADE 2>/dev/null; then
-    iptables -t nat -A POSTROUTING -s "$VPN_NETWORK" -j MASQUERADE -m comment --comment "MyNet VPN->LAN masq"
-    logger -t "firewall.mynet.include" "Added: -s $VPN_NETWORK MASQUERADE"
-fi
-
-# MSS clamping: 防止 VPN 隧道的大 TCP 报文被分片丢弃
-if ! iptables -t mangle -C FORWARD -o "$VPN_DEVICE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null; then
-    iptables -t mangle -A FORWARD -o "$VPN_DEVICE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
-    logger -t "firewall.mynet.include" "Added TCPMSS clamping for $VPN_DEVICE"
-fi
-
-logger -t "firewall.mynet.include" "NAT masq rules restored successfully"
-exit 0
-EOF
-        # Replace placeholder with actual device name
-        sed "s/VPN_DEVICE_PLACEHOLDER/$vpn_device/g" "$INCLUDE_SCRIPT" > "$INCLUDE_SCRIPT.tmp"
-        mv "$INCLUDE_SCRIPT.tmp" "$INCLUDE_SCRIPT"
-    fi
-    
-    chmod +x "$INCLUDE_SCRIPT"
-    log "✓ Include script created for $fw_version: $INCLUDE_SCRIPT"
-    
-    # 注册到 firewall 配置中
-    if ! uci get firewall.mynet_include >/dev/null 2>&1; then
-        log "Registering include script in firewall config..."
-        uci set firewall.mynet_include=include
-        uci set firewall.mynet_include.type=script
-        uci set firewall.mynet_include.path="$INCLUDE_SCRIPT"
-        if [ "$fw_version" = "fw3" ]; then
-            # fw3 支持 reload 选项
-            uci set firewall.mynet_include.reload=1
-        fi
-        # 注意: fw4 不支持 reload 选项,脚本会在防火墙重启时自动执行
-        uci commit firewall
-        log "✓ Include script registered in firewall config"
-    else
-        log "Include script already registered in firewall config"
-    fi
-    
-    return 0
-}
-
 # 删除 firewall include 脚本
 remove_include_script() {
     log "Removing firewall include script..."
@@ -500,20 +246,9 @@ configure_firewall_forwarding() {
     
     log "Added LAN <-> VPN forwarding rules"
     
-    # Add WAN <-> VPN forwarding only for gateway mode
-    if [ "$ROUTER_MODE" = "gateway" ]; then
-        uci add firewall forwarding
-        uci set "firewall.@forwarding[-1].src=wan"
-        uci set "firewall.@forwarding[-1].dest=$VPN_ZONE_NAME"
-        
-        uci add firewall forwarding
-        uci set "firewall.@forwarding[-1].src=$VPN_ZONE_NAME"
-        uci set "firewall.@forwarding[-1].dest=wan"
-        
-        log "Added WAN <-> VPN forwarding rules (gateway mode)"
-    else
-        log "Skipped WAN forwarding rules (bypass mode)"
-    fi
+    # WAN forwarding follows the Go exit grant, never router-mode detection.
+    # First install keeps only LAN <-> VPN; mynet firewall sync manages WAN.
+
 }
 
 # NAT 开关（页面 Operations 的 NAT 按钮落点）。
@@ -611,15 +346,12 @@ install_firewall() {
     
     # Step 4: 注册 include 脚本占位（实际内容由 start 阶段写入）
     log "Step 4: Registering firewall include entry"
-    if ! uci get firewall.mynet_include >/dev/null 2>&1; then
-        uci set firewall.mynet_include=include
-        uci set firewall.mynet_include.type=script
-        uci set firewall.mynet_include.path="$INCLUDE_SCRIPT"
-        log "✓ Include entry registered"
-    else
-        log "✓ Include entry already registered"
-    fi
-    
+    uci set firewall.mynet_include=include || return $?
+    uci set firewall.mynet_include.type=script || return $?
+    uci set firewall.mynet_include.fw4_compatible=1 || return $?
+    uci set firewall.mynet_include.path="$INCLUDE_SCRIPT" || return $?
+    log "✓ Include entry registered"
+
     # Commit and restart firewall
     uci commit firewall
     log "Restarting firewall service..."
@@ -739,29 +471,10 @@ start_firewall() {
         return 1
     fi
     
-    # 更新 network.mynet.device 绑定（节点切换可能改变接口名）
-    local cur_dev=$(uci get "network.$NETWORK_NAME.device" 2>/dev/null)
-    if [ "$cur_dev" != "$vpn_device" ]; then
-        uci set "network.$NETWORK_NAME.device=$vpn_device"
-        uci commit network
-        log "✓ Updated network.$NETWORK_NAME.device: ${cur_dev:-<none>} → $vpn_device"
-    fi
-    
-    # 创建/更新 include 脚本（使用实际设备名）
-    create_include_script
-    
-    # 添加 masq 规则(幂等)
-    add_masq_rules
+    # 运行态防火墙只有 Go 一个产物写入者；不能覆盖 include 或追加第二套 NAT。
+    MYNET_HOME="$MYNET_HOME" mynet firewall sync || return $?
 
-    # Reload fw4 使 mynet zone 的 forward/input 分发规则生效
-    # 原因: install 阶段 GNB 隧道接口尚不存在，fw4 跳过了 forward/input
-    # 主链中 iifname "gnb_tun_*" jump forward_mynet 的生成
-    # 此处设备已就绪，reload 后 fw4 会补全分发规则
-    # include 脚本会在 reload 过程中自动恢复 masq 规则
-    log "Reloading fw4 to activate mynet zone dispatching rules..."
-    /etc/init.d/firewall reload 2>/dev/null || true
-
-    log "✓ MyNet firewall start completed (masq rules configured, fw4 reloaded)"
+    log "✓ MyNet firewall start completed (Go artifacts synchronized)"
     return 0
 }
 
