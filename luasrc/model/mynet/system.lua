@@ -501,28 +501,32 @@ function M._handle_heartbeat_commands(commands, node_id, nid_str, pub_hex)
         local ok, msg = false, ""
 
         if action == "config.refresh" then
-            local r, err = node_m.refresh_configs_bundle(node_id)
-            ok = (r ~= nil) and not err
+            -- 配置写入唯一实现 = 执行器（E-9 收口）。远端命令面不再走 Lua 直写
+            -- driver conf（第二写入者会与 mynet apply 互相覆盖）。
+            local r, err = node_m.refresh_via_executor("refresh-config")
+            ok = (r == true)
             msg = err or "config refreshed"
         elseif action == "service.restart" then
             local r, err = node_m.restart_vpn()
             ok = (r == true) or (r ~= nil and not err)
             msg = err or "service restarted"
         elseif action == "gnb.restart" then
-            local r, err = node_m.restart_gnb(node_id)
-            ok = (r == true) or (r ~= nil and not err)
+            -- D 层唯一入口 = mynet service（编排：投影→起进程→装路由）；
+            -- Lua 不再裸 spawn/kill gnb（E-5 退役，双 gnb 温床）。
+            local r, err = node_m.service_cli("restart")
+            ok = (r == true)
             msg = err or "gnb restarted"
         elseif action == "gnb.start" then
-            local r, err = node_m.start_gnb(node_id)
-            ok = (r == true) or (r ~= nil and not err)
+            local r, err = node_m.service_cli("start")
+            ok = (r == true)
             msg = err or "gnb started"
         elseif action == "gnb.stop" then
-            local r, err = node_m.stop_gnb(node_id)
-            ok = (r == true) or (r ~= nil and not err)
+            local r, err = node_m.service_cli("stop")
+            ok = (r == true)
             msg = err or "gnb stopped"
         elseif action == "route.refresh" then
-            local r, err = node_m.refresh_single_config(node_id, "route")
-            ok = (r ~= nil) and not err
+            local r, err = node_m.refresh_via_executor("refresh-routes")
+            ok = (r == true)
             msg = err or "route refreshed"
         elseif action == "firewall.refresh" then
             -- 调用 firewall.mynet 脚本重新应用 NAT/转发规则

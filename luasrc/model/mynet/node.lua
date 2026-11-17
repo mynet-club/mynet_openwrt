@@ -209,6 +209,35 @@ local function apply_local_config_side_effects(node_id, config_type)
     return true, nil
 end
 
+-- refresh_via_executor 配置/路由刷新统一走执行器（E-9 收口：Lua 不再直写
+-- driver conf —— 第二写入者会与 mynet apply 互相覆盖）。与 executor_lua 的
+-- refresh-* 分支同款：转调 mynet 读本地 bundle（mynetd 拉包，用户 JWT 不参与
+-- 后台同步）；refresh-config 后补 OS 级 route.conf（route.mynet / proxy 读这份）。
+-- LuCI 编辑面（write_local_config）随 O5 页面走桥后另行退役。
+function M.refresh_via_executor(kind)
+    if kind ~= "refresh-config" and kind ~= "refresh-routes" and kind ~= "refresh-address" then
+        return false, "unknown refresh kind: " .. tostring(kind)
+    end
+    local bin = util.mynet_bin()
+    if not bin then
+        return false, "mynet binary not found (expect /usr/sbin/mynet)"
+    end
+    local home = util.MYNET_HOME or "/etc/mynet"
+    local out, code = util.exec_status(
+        "MYNET_HOME='" .. home .. "' '" .. bin .. "' " .. kind .. " --auto 2>&1")
+    if code ~= 0 then
+        out = util.trim(out or "")
+        return false, out ~= "" and out or (kind .. " failed code " .. tostring(code))
+    end
+    if kind == "refresh-config" then
+        local _, rerr = M.generate_route_conf(nid())
+        if rerr then
+            return false, "route.conf: " .. tostring(rerr)
+        end
+    end
+    return true, util.trim(out or "")
+end
+
 function M.write_local_config(node_id, config_type, content)
     local target_path, path_err = resolve_local_config_path(node_id, config_type)
     if not target_path then
@@ -230,7 +259,9 @@ end
 
 -- ─────────────────────────────────────────────────────────────
 -- 刷新配置：下载并写入 node.conf、route.conf、address.conf
--- 对应 Go: cmd/refresh_config.go 的核心流程
+-- ⚠ 仅 LuCI 编辑/刷新面在用（controller/mynet.lua）——远端命令面（心跳）
+-- 已收口到 refresh_via_executor（E-9：第二写入者与 mynet apply 互相覆盖）。
+-- 本实现写旧布局 driver/gnb/conf，随 O5「页面改走桥」后整体退役。
 -- 返回: { ok, files=[], errors=[] }
 -- ─────────────────────────────────────────────────────────────
 function M.refresh_configs(node_id)
@@ -1175,63 +1206,10 @@ function M.generate_route_conf(node_id)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- 直接启动/停止 GNB 进程（带状态机 + pre-flight）
--- 命令：{GNB_BIN_DIR}/gnb -c {GNB_CONF_DIR}/{nid}
+-- GNB 进程生命周期：状态机（读）+ 统一经 mynet service（写）
 -- ─────────────────────────────────────────────────────────────
 local function gnb_pidfile(node_id)
     return string.format("%s/%s/gnb.pid", util.GNB_CONF_DIR, nid(node_id))
-end
-
--- 查找 gnb 主进程的 gnb_es 子进程 PID（通过 PPID 匹配）
-local function find_child_gnb_es(gnb_pid)
-    local pids = {}
-    local out = util.exec("pidof gnb_es 2>/dev/null") or ""
-    for pid_str in out:gmatch("%d+") do
-        local ppid = util.trim(util.exec(
-            "awk '{print $4}' /proc/" .. pid_str .. "/stat 2>/dev/null") or "")
-        if ppid == tostring(gnb_pid) then
-            pids[#pids + 1] = tonumber(pid_str)
-        end
-    end
-    return pids
-end
-
--- 通过二进制路径查找属于本 mynet 安装的 gnb_es（兜底：gnb 已崩溃时 PPID=1）
-local function find_our_gnb_es_by_bin()
-    local es_bin = util.GNB_BIN_DIR .. "/gnb_es"
-    local pids = {}
-    local out = util.exec("pidof gnb_es 2>/dev/null") or ""
-    for pid_str in out:gmatch("%d+") do
-        local exe = util.trim(util.exec(
-            "readlink /proc/" .. pid_str .. "/exe 2>/dev/null") or "")
-        if exe == es_bin then
-            pids[#pids + 1] = tonumber(pid_str)
-        end
-    end
-    return pids
-end
-
--- 等待指定 gnb_es PID 列表退出，超时后仅 kill 这些特定进程
-local function wait_and_kill_gnb_es(pids, timeout_sec)
-    if #pids == 0 then return end
-    for _ = 1, timeout_sec do
-        local alive = false
-        for _, pid in ipairs(pids) do
-            local _, code = util.exec_status("kill -0 " .. pid)
-            if code == 0 then
-                alive = true; break
-            end
-        end
-        if not alive then return end
-        util.exec("sleep 1")
-    end
-    for _, pid in ipairs(pids) do
-        local _, code = util.exec_status("kill -0 " .. pid)
-        if code == 0 then
-            util.log_warn("node", "gnb_es pid " .. pid .. " did not exit naturally, killing")
-            util.exec("kill " .. pid .. " 2>/dev/null; true")
-        end
-    end
 end
 
 -- 按 conf 目录精确找 gnb 主进程 PID（多实例安全）。
@@ -1270,144 +1248,35 @@ function M.gnb_is_running(node_id)
     return find_gnb_pid_by_conf(node_id) ~= nil
 end
 
-function M.start_gnb(node_id)
-    local n     = nid(node_id)
-
-    -- Pre-flight config check
-    local check = M.check_config(node_id)
-    if not check.ok then
-        return nil, "config check failed: " .. table.concat(check.errors, "; ")
+-- service_cli 进程生命周期命令统一走 `mynet service`（D 层唯一入口，lifecycle-contract）。
+-- 编排（投影→起进程→装路由）在 mynet，进程持有归 procd。Lua 不再裸 spawn/kill gnb
+-- （E-5 退役：心跳命令曾直调 start_gnb/stop_gnb，是双 gnb / 隧道时通时断的温床）。
+function M.service_cli(action)
+    if action ~= "start" and action ~= "stop" and action ~= "restart" then
+        return nil, "unknown service action: " .. tostring(action)
     end
-
-    local bin  = util.GNB_BIN_DIR .. "/gnb"
-    local conf = string.format("%s/%s", util.GNB_CONF_DIR, n)
-    local log  = conf .. "/gnb.log"
-    local pid  = gnb_pidfile(node_id)
-
-    if M.gnb_is_running(node_id) then
-        save_svc_state(M.SVC_STATE.RUNNING, "already running")
-        return nil, "gnb already running for node " .. n
+    local bin = util.mynet_bin()
+    if not bin then
+        return nil, "mynet binary not found (expect /usr/sbin/mynet)"
     end
-
-    -- route.conf 缺失时自动尝试刷新配置（在线模式从 API 拉取）
-    local route_path = string.format("%s/%s/route.conf", util.GNB_CONF_DIR, n)
-    local route_content = util.trim(util.read_file(route_path) or "")
-    if route_content == "" then
-        util.log_info("node", "route.conf missing for " .. n .. ", attempting refresh_configs")
-        M.refresh_configs(node_id)
-    end
-
-    -- Pre-flight check
-    local pf = M.preflight_check(node_id)
-    if not pf.ok then
-        local failed = {}
-        for _, c in ipairs(pf.checks) do
-            if not c.ok then failed[#failed + 1] = c.name .. ": " .. c.detail end
-        end
-        local reason = "pre-flight failed: " .. table.concat(failed, "; ")
-        save_svc_state(M.SVC_STATE.ERROR, reason)
-        return nil, reason
-    end
-
-    -- 状态 → STARTING
-    save_svc_state(M.SVC_STATE.STARTING, "spawning gnb")
-
-    -- 生成 /etc/mynet/conf/route.conf
-    local rconf, rconf_err = M.generate_route_conf(node_id)
-    if rconf then
-        util.log_info("node", "generated " .. rconf)
-    elseif rconf_err then
-        util.log_warn("node", "route.conf generation: " .. rconf_err)
-    end
-
-    util.ensure_dir(conf)
-    local cmd = string.format(
-        "'%s' -c '%s' </dev/null >> '%s' 2>&1 & echo $! > '%s'",
-        bin, conf, log, pid)
-    util.exec(cmd)
-
-    -- ⚠️ `$!` 可能不是最终 gnb PID（父进程退出/二次 fork 时会失步）。
-    -- 等进程起来后按 conf 路径回写真实 PID，否则 stop_gnb 会空杀。
-    for _ = 1, 5 do
-        local real = find_gnb_pid_by_conf(node_id)
-        if real then
-            util.write_file(pid, tostring(real))
-            break
-        end
-        util.exec("sleep 1")
-    end
-
-    -- 等待 TUN 接口就绪（最多 5 秒）
-    local iface = cfg.get_vpn_interface()
-    local tun_ready = false
-    for _ = 1, 5 do
-        util.exec("sleep 1")
-        if not M.gnb_is_running(node_id) then
-            save_svc_state(M.SVC_STATE.ERROR, "gnb exited immediately, check " .. log)
-            return nil, "gnb process exited immediately, check " .. log
-        end
-        local link = util.exec("ip link show " .. iface .. " 2>/dev/null") or ""
-        if link ~= "" then
-            tun_ready = true
-            break
-        end
-    end
-
-    if tun_ready then
-        save_svc_state(M.SVC_STATE.RUNNING, "gnb running, tun ready")
-        util.log_info("node", "gnb started for node " .. n .. ", tun interface ready")
+    if action == "stop" then
+        save_svc_state(M.SVC_STATE.STOPPING, "mynet service stop")
     else
-        save_svc_state(M.SVC_STATE.RUNNING, "gnb running, tun not yet detected")
-        util.log_warn("node", "gnb started but tun interface not detected within 5s")
+        save_svc_state(M.SVC_STATE.STARTING, "mynet service " .. action)
     end
-
-    return true, nil
-end
-
-function M.stop_gnb(node_id)
-    save_svc_state(M.SVC_STATE.STOPPING, "killing gnb")
-    local pidfile = gnb_pidfile(node_id)
-
-    -- 先信 pidfile（cmdline 校验），失步则按 conf 路径扫——见 find_gnb_pid_by_conf
-    local target = nil
-    local pid_str = util.trim(util.read_file(pidfile) or "")
-    if pid_str ~= "" then
-        local pid_num = tonumber(pid_str)
-        if pid_num then
-            local cmdline = util.read_file("/proc/" .. pid_num .. "/cmdline") or ""
-            local conf_dir = string.format("%s/%s", util.GNB_CONF_DIR, nid(node_id))
-            if cmdline:find(conf_dir, 1, true) then
-                target = pid_num
-            end
-        end
+    local home = util.MYNET_HOME or "/etc/mynet"
+    local out, code = util.exec_status(
+        "MYNET_HOME='" .. home .. "' '" .. bin .. "' service " .. action .. " gnb 2>&1")
+    out = util.trim(out or "")
+    if code == 0 then
+        save_svc_state(action == "stop" and M.SVC_STATE.STOPPED or M.SVC_STATE.RUNNING,
+            out ~= "" and out or ("gnb " .. action .. " ok"))
+        return true, nil
     end
-    if not target then
-        target = find_gnb_pid_by_conf(node_id)
-    end
-
-    local es_pids = {}
-    if target then
-        es_pids = find_child_gnb_es(target)
-        util.exec("kill " .. target .. " 2>/dev/null; true")
-        util.exec("sleep 1")
-        util.exec("kill -9 " .. target .. " 2>/dev/null; true")
-    end
-    util.exec("rm -f '" .. pidfile .. "'")
-    -- gnb_es 由 gnb fork；优先等待自然退出，超时后仅 kill 本实例的 gnb_es
-    -- 若 PPID 方式未找到（gnb 已崩溃），按二进制路径匹配
-    if #es_pids == 0 then
-        es_pids = find_our_gnb_es_by_bin()
-    end
-    wait_and_kill_gnb_es(es_pids, 3)
-    -- 注意：不删除 TUN 接口（接口在安装时创建，持久存在，start/stop 不影响）
-    save_svc_state(M.SVC_STATE.STOPPED, "gnb stopped")
-    return true, nil
-end
-
-function M.restart_gnb(node_id)
-    M.stop_gnb(node_id)
-    util.exec("sleep 1")
-    return M.start_gnb(node_id)
+    local err = out ~= "" and out
+        or ("mynet service " .. action .. " failed code " .. tostring(code))
+    save_svc_state(M.SVC_STATE.ERROR, err)
+    return nil, err
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -1879,7 +1748,8 @@ end
 
 -- ── 三层联动：start_service / stop_service ──────────────────
 -- E-1：进程生命周期归 procd。这里只委托 /etc/init.d/mynet，
--- 不再 Lua spawn/kill gnb（旧路径见 start_gnb/stop_gnb，仅留调试/兼容）。
+-- 不 Lua spawn/kill gnb（裸 spawn/kill 旧路径已随 E-5 退役删除，
+-- 生命周期命令统一走 service_cli → `mynet service`）。
 
 function M.start_service(node_id)
     -- pre-flight：配置不齐时别让 procd 空转
