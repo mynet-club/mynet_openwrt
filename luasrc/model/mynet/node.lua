@@ -836,7 +836,8 @@ function M.refresh_single_config(node_id, config_type)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- VPN 服务控制（/etc/init.d/mynet）
+-- VPN 服务控制 —— 统一经 `mynet service`（P1 编排归属：编排=投影→起进程→
+-- 装路由在 mynet service，持有=procd）。不再直调 /etc/init.d/mynet 绕开编排（E6/E7）。
 -- ─────────────────────────────────────────────────────────────
 
 function M.get_vpn_service_status()
@@ -848,19 +849,28 @@ function M.get_vpn_service_status()
     return "stopped"
 end
 
+-- service_exec 生命周期命令底层执行：`mynet service <action> gnb`。
+-- 返回 (output, code)，与旧 init.d 调用形状一致，调用方无感。
+local function service_exec(action)
+    local bin = util.mynet_bin()
+    if not bin then
+        return "mynet binary not found (expect /usr/sbin/mynet)", 127
+    end
+    local home = util.MYNET_HOME or "/etc/mynet"
+    return util.exec_status(
+        "MYNET_HOME='" .. home .. "' '" .. bin .. "' service " .. action .. " gnb 2>&1")
+end
+
 function M.start_vpn()
-    local output, code = util.exec_status("/etc/init.d/mynet start 2>&1")
-    return output, code
+    return service_exec("start")
 end
 
 function M.stop_vpn()
-    local output, code = util.exec_status("/etc/init.d/mynet stop 2>&1")
-    return output, code
+    return service_exec("stop")
 end
 
 function M.restart_vpn()
-    local output, code = util.exec_status("/etc/init.d/mynet restart 2>&1")
-    return output, code
+    return service_exec("restart")
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -1255,18 +1265,12 @@ function M.service_cli(action)
     if action ~= "start" and action ~= "stop" and action ~= "restart" then
         return nil, "unknown service action: " .. tostring(action)
     end
-    local bin = util.mynet_bin()
-    if not bin then
-        return nil, "mynet binary not found (expect /usr/sbin/mynet)"
-    end
     if action == "stop" then
         save_svc_state(M.SVC_STATE.STOPPING, "mynet service stop")
     else
         save_svc_state(M.SVC_STATE.STARTING, "mynet service " .. action)
     end
-    local home = util.MYNET_HOME or "/etc/mynet"
-    local out, code = util.exec_status(
-        "MYNET_HOME='" .. home .. "' '" .. bin .. "' service " .. action .. " gnb 2>&1")
+    local out, code = service_exec(action)
     out = util.trim(out or "")
     if code == 0 then
         save_svc_state(action == "stop" and M.SVC_STATE.STOPPED or M.SVC_STATE.RUNNING,
@@ -1747,39 +1751,33 @@ function M.check_config(node_id)
 end
 
 -- ── 三层联动：start_service / stop_service ──────────────────
--- E-1：进程生命周期归 procd。这里只委托 /etc/init.d/mynet，
--- 不 Lua spawn/kill gnb（裸 spawn/kill 旧路径已随 E-5 退役删除，
--- 生命周期命令统一走 service_cli → `mynet service`）。
+-- E-1：进程生命周期归 procd，编排归 mynet service。统一走 service_cli，
+-- 不 Lua spawn/kill gnb（裸 spawn/kill 已随 E-5 退役删除），
+-- 也不直调 init.d 绕开编排（E6/E7 收口）。
 
 function M.start_service(node_id)
-    -- pre-flight：配置不齐时别让 procd 空转
+    -- pre-flight：配置不齐时别让服务空转
     local check = M.check_config(node_id)
     if not check.ok then
         return nil, "config check failed: " .. table.concat(check.errors, "; ")
     end
-    local out, code = util.exec_status("/etc/init.d/mynet start 2>&1")
-    if code == 0 then
-        return true, nil
-    end
-    return nil, (out ~= "" and out) or ("init mynet start failed code=" .. tostring(code))
+    return M.service_cli("start")
 end
 
 function M.stop_service(node_id)
-    local out, code = util.exec_status("/etc/init.d/mynet stop 2>&1")
-    if code == 0 then
+    local ok, err = M.service_cli("stop")
+    if ok then
         return true, nil
     end
-    -- stop 在服务未跑时也可能非 0；只要 gnb 已不在就算成功
+    -- stop 在服务未跑时也可能失败；只要 gnb 已不在就算成功
     if not M.gnb_is_running(node_id) then
         return true, nil
     end
-    return nil, (out ~= "" and out) or ("init mynet stop failed code=" .. tostring(code))
+    return nil, err
 end
 
 function M.restart_service(node_id)
-    M.stop_service(node_id)
-    os.execute("sleep 1")
-    return M.start_service(node_id)
+    return M.service_cli("restart")
 end
 
 return M
