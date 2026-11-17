@@ -529,20 +529,20 @@ function M._handle_heartbeat_commands(commands, node_id, nid_str, pub_hex)
             ok = (r == true)
             msg = err or "route refreshed"
         elseif action == "firewall.refresh" then
-            -- 调用 firewall.mynet 脚本重新应用 NAT/转发规则
-            if not util.file_exists(util.FIREWALL_SCRIPT) then
-                ok, msg = false, "firewall.mynet script not found"
+            -- E 层唯一写入者 = mynet apply（含 firewall sync 的产物/持久化/对齐）。
+            -- 不再直摸 firewall.mynet 脚本（E11 旁路：与 Go 侧产物两套实现）。
+            local bin = util.mynet_bin()
+            if not bin then
+                ok, msg = false, "mynet binary not found (expect /usr/sbin/mynet)"
             else
-                local iface = cfg_m.get_vpn_interface()
-                local env = "MYNET_HOME=" .. util.MYNET_HOME
+                local home = util.MYNET_HOME or "/etc/mynet"
                 local out, code = util.exec_status(
-                    env .. " sh " .. util.FIREWALL_SCRIPT
-                    .. " start --interface " .. iface .. " 2>&1")
+                    "MYNET_HOME='" .. home .. "' '" .. bin .. "' firewall sync 2>&1")
                 out = util.trim(out or "")
                 ok = (code == 0)
-                msg = ok and (out ~= "" and out or "firewall refreshed")
+                msg = ok and (out ~= "" and out or "firewall synced")
                        or (out ~= "" and out
-                           or ("firewall refresh failed (code " .. tostring(code) .. ")"))
+                           or ("firewall sync failed (code " .. tostring(code) .. ")"))
             end
         elseif action == "client.report" then
             -- 立即再上报一次（避免递归：仅日志记录，不再次调用）
