@@ -136,6 +136,7 @@ function index()
     entry({"admin", "services", "mynet", "api", "node_gen_key"},   call("api_node_gen_key")        ).dependent = false
     entry({"admin", "services", "mynet", "api", "node_save_conf"}, call("api_node_save_config")    ).dependent = false
     entry({"admin", "services", "mynet", "api", "node_import"},    call("api_node_import_config")  ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_claim_token"}, call("api_node_claim_token")  ).dependent = false
     -- 服务控制 API
     entry({"admin", "services", "mynet", "api", "svc_start"},      call("api_svc_start")           ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_stop"},       call("api_svc_stop")            ).dependent = false
@@ -1861,6 +1862,29 @@ function api_diagnose()
     add("init_script", initd_ok,
         initd_ok and "/etc/init.d/mynet" or "missing")
 
+    -- 14. mynetd 本地桥与网关 WS 连接态
+    local gw_ok, gw_detail = false, "mynetd bridge unavailable"
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if b_ok and bridge then
+        local st = bridge.status()
+        if type(st) == "table" and type(st.data) == "table" and type(st.data.gateway) == "table" then
+            gw_ok = st.data.gateway.connected == true
+            if gw_ok then
+                gw_detail = "connected (" .. tostring(st.data.gateway.gateway or "") .. ")"
+            else
+                gw_detail = "disconnected: " .. tostring(st.data.gateway.last_error or "not ready")
+            end
+        end
+    end
+    add("mynetd_gateway", gw_ok, gw_detail)
+
+    -- 15. Go 执行器 mynet check（核验 back_pub_hex / 0600 私钥 / gnb 同批性）
+    local mynet_bin = util.file_exists("/usr/sbin/mynet") and "/usr/sbin/mynet" or "/opt/mynet/bin/mynet"
+    if util.file_exists(mynet_bin) then
+        local chk_out, chk_code = util.exec_status("MYNET_HOME='" .. util.MYNET_HOME .. "' " .. mynet_bin .. " check 2>&1")
+        add("mynet_check", chk_code == 0, util.trim(chk_out or ""))
+    end
+
     -- GNB 日志尾部（供前端显示）
     local gnb_log_tail = ""
     if has_nid then
@@ -2479,4 +2503,48 @@ function api_set_mode()
     end
     cfg_m.set_mode(mode)
     json_ok({ success = true, mode = mode })
+end
+
+-- 免账号密码：凭云端签发的一次性 64-hex 引导 Token 认领节点（零用户 JWT 进路由器）
+function api_node_claim_token()
+    if not check_rate_limit(10, "claim") then
+        json_err("rate limit exceeded", 429); return
+    end
+    local token = util.trim(http.formvalue("claim_token") or "")
+    local vpn_type = util.trim(http.formvalue("vpn_type") or "gnb")
+
+    if not token:match("^[0-9a-fA-F]+$") or #token ~= 64 then
+        json_err("invalid claim_token: expected 64 hex chars", 400); return
+    end
+    if vpn_type ~= "gnb" and vpn_type ~= "wireguard" then
+        json_err("invalid vpn_type: expected gnb or wireguard", 400); return
+    end
+
+    local mynet_bin = util.file_exists("/usr/sbin/mynet") and "/usr/sbin/mynet" or "/opt/mynet/bin/mynet"
+    if not util.file_exists(mynet_bin) then
+        json_err("mynet binary not found", 500); return
+    end
+
+    local cmd = "MYNET_HOME='" .. util.MYNET_HOME .. "' " .. mynet_bin
+        .. " node claim --token " .. token .. " --vpn-type " .. vpn_type .. " 2>&1"
+    local out, code = util.exec_status(cmd)
+    if code ~= 0 then
+        json_ok({
+            success = false,
+            message = util.trim(out or "claim failed"),
+        })
+        return
+    end
+
+    cfg_m.set_mode("mynet")
+    if util.file_exists("/etc/init.d/mynetd") then
+        util.exec_status("/etc/init.d/mynetd restart >/dev/null 2>&1")
+    end
+
+    json_ok({
+        success  = true,
+        message  = "Node claimed successfully",
+        output   = util.trim(out or ""),
+        redirect = disp.build_url("admin/services/mynet/index"),
+    })
 end

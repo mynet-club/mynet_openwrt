@@ -42,6 +42,21 @@
         </p>
 
         <hr style="margin:16px 0;border-color:#eee">
+
+        <div style="margin-top:12px">
+            <div style="font-size:.9em;font-weight:600;margin-bottom:6px"><%:Quick Bind via One-Time Token%></div>
+            <p class="mn-muted mn-small" style="margin:0 0 8px 0">
+                <%:Paste the 10-minute bootstrap token generated in cloud console (no account password stored on router).%>
+            </p>
+            <input type="text" id="mn-claim-input" class="cbi-input-text" style="width:100%;font-family:monospace;margin-bottom:8px"
+                placeholder="64-char hex bootstrap code">
+            <button type="button" id="mn-claim-btn" class="cbi-button cbi-button-action" style="width:100%" onclick="mnClaimWithToken()">
+                <%:Bind Node with Token%>
+            </button>
+            <div id="mn-claim-msg" class="mn-small" style="margin-top:6px"></div>
+        </div>
+
+        <hr style="margin:16px 0;border-color:#eee">
         <p class="mn-muted mn-small" style="text-align:center">
             <%:Don't want to register?%>
             <a href="<%=luci.dispatcher.build_url('admin/services/mynet/guest')%>">
@@ -51,5 +66,46 @@
 
     </div>
 </div>
+
+<script>
+function mnClaimWithToken() {
+    var input = document.getElementById('mn-claim-input');
+    var btn = document.getElementById('mn-claim-btn');
+    var msg = document.getElementById('mn-claim-msg');
+    var val = (input.value || '').trim();
+    if (!/^[0-9a-fA-F]{64}$/.test(val)) {
+        msg.style.color = '#d32f2f';
+        msg.textContent = 'Invalid token: expected 64 hex characters.';
+        return;
+    }
+    btn.disabled = true;
+    msg.style.color = '#666';
+    msg.textContent = 'Binding node...';
+    var params = new URLSearchParams();
+    params.set('claim_token', val);
+    params.set('vpn_type', 'gnb');
+    fetch("<%=luci.dispatcher.build_url('admin/services/mynet/api/node_claim_token')%>", {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: params.toString()
+    }).then(function(r) { return r.json(); }).then(function(res) {
+        if (res && res.success) {
+            msg.style.color = '#2e7d32';
+            msg.textContent = 'Bound successfully! Redirecting...';
+            setTimeout(function() {
+                window.location.href = res.redirect || "<%=luci.dispatcher.build_url('admin/services/mynet/index')%>";
+            }, 800);
+        } else {
+            btn.disabled = false;
+            msg.style.color = '#d32f2f';
+            msg.textContent = (res && res.message) ? res.message : 'Bind failed';
+        }
+    }).catch(function(err) {
+        btn.disabled = false;
+        msg.style.color = '#d32f2f';
+        msg.textContent = 'Request failed: ' + err;
+    });
+}
+</script>
 
 <%+footer%>
