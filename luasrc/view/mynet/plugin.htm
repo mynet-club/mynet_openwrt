@@ -4,9 +4,40 @@
 <h2><%:Plugins%></h2>
 
 <%
-local is_guest = is_guest or false
-local proxy_url = luci.dispatcher.build_url('admin/services/mynet/proxy')
-local login_url = luci.dispatcher.build_url('admin/services/mynet/login')
+local is_guest      = is_guest or false
+local proxy_url     = luci.dispatcher.build_url('admin/services/mynet/proxy')
+local login_url     = luci.dispatcher.build_url('admin/services/mynet/login')
+local log_url       = luci.dispatcher.build_url('admin/services/mynet/service') .. '?tab=log'
+local restart_url   = luci.dispatcher.build_url('admin/services/mynet/api/mynetd_restart')
+local mynetd_status = mynetd_status or 'stopped'
+local gw_info       = gw_info or {}
+local metrics       = metrics or {}
+
+local gw_connected  = (gw_info.connected == true)
+local gw_addr       = gw_info.gateway or ''
+local gw_last_conn  = gw_info.last_connected_at or ''
+local gw_last_err   = gw_info.last_error or ''
+
+local function fmt_bytes(n)
+    n = tonumber(n) or 0
+    if n >= 1073741824 then
+        return string.format('%.2f GB', n / 1073741824)
+    elseif n >= 1048576 then
+        return string.format('%.1f MB', n / 1048576)
+    elseif n >= 1024 then
+        return string.format('%.1f KB', n / 1024)
+    end
+    return tostring(math.floor(n)) .. ' B'
+end
+
+local mem_used  = tonumber(metrics.memory_used) or 0
+local mem_total = tonumber(metrics.memory_total) or 0
+local mem_pct   = (mem_total > 0) and math.floor((mem_used * 100 / mem_total) + 0.5) or 0
+local load_short = ''
+if type(metrics.load_avg) == 'string' then
+    local a, b, c = metrics.load_avg:match('^(%S+)%s+(%S+)%s+(%S+)')
+    if a then load_short = a .. ' / ' .. b .. ' / ' .. c end
+end
 %>
 
 <div class="cbi-section">
@@ -30,14 +61,59 @@ local login_url = luci.dispatcher.build_url('admin/services/mynet/login')
             <% end %>
         </div>
 
-        <!-- Remote Monitoring (placeholder) -->
-        <div style="display:flex;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #eee">
-            <span style="font-size:1.5em">&#128225;</span>
-            <div style="flex:1">
-                <strong><%:Remote Monitoring%></strong>
-                <p class="mn-hint" style="margin-bottom:0"><%:Monitor node status, traffic, and alerts remotely via MyNet cloud.%></p>
+        <!-- Remote Monitoring (mynetd heartbeat & telemetry) -->
+        <div style="padding:14px 0;border-bottom:1px solid #eee">
+            <div style="display:flex;align-items:center;gap:12px">
+                <span style="font-size:1.5em">&#128225;</span>
+                <div style="flex:1">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <strong><%:Remote Monitoring%>（mynetd 心跳与远控）</strong>
+                        <% if gw_connected then %>
+                        <span class="mn-badge mn-badge-ok">● 已连接</span>
+                        <% elseif mynetd_status == 'running' then %>
+                        <span class="mn-badge mn-badge-warn">● 重连中</span>
+                        <% else %>
+                        <span class="mn-badge mn-badge-err">● 未运行</span>
+                        <% end %>
+                    </div>
+                    <p class="mn-hint" style="margin-bottom:0">
+                        通过 <code>mynetd</code> 维持云端网关长连接，实时上报节点心跳、流量与系统指标并响应云端指令。
+                    </p>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <a class="cbi-button" href="<%=log_url%>">日志</a>
+                    <button type="button" class="cbi-button cbi-button-action" id="btn-restart-mynetd" onclick="restartMynetd(this)">重启 mynetd</button>
+                </div>
             </div>
-            <span class="mn-badge mn-badge-warn"><%:Coming Soon%></span>
+
+            <div style="margin:10px 0 0 36px;padding:10px 12px;border-radius:6px;background:rgba(148,163,184,0.08);font-size:12.5px;line-height:1.7">
+                <div>
+                    <span class="mn-muted">网关通道：</span>
+                    <code><%=pcdata(gw_addr ~= '' and gw_addr or '未配置')%></code>
+                    <% if gw_last_conn ~= '' then %>
+                    &nbsp;·&nbsp;<span class="mn-muted">最近连接：</span><code><%=pcdata(gw_last_conn)%></code>
+                    <% end %>
+                </div>
+                <% if gw_last_err ~= '' then %>
+                <div style="color:#dc2626">
+                    <span>最近异常：</span><code><%=pcdata(gw_last_err)%></code>
+                </div>
+                <% end %>
+                <% if next(metrics) ~= nil then %>
+                <div style="margin-top:4px;display:flex;gap:14px;flex-wrap:wrap">
+                    <span><span class="mn-muted">CPU：</span><strong><%=pcdata(tostring(metrics.cpu_percent or 0))%> %</strong></span>
+                    <% if mem_total > 0 then %>
+                    <span><span class="mn-muted">内存：</span><strong><%=pcdata(fmt_bytes(mem_used))%> / <%=pcdata(fmt_bytes(mem_total))%> (<%=tostring(mem_pct)%>%)</strong></span>
+                    <% end %>
+                    <% if load_short ~= '' then %>
+                    <span><span class="mn-muted">负载：</span><code><%=pcdata(load_short)%></code></span>
+                    <% end %>
+                    <span><span class="mn-muted">对端：</span><strong><%=pcdata(tostring(metrics.peer_count or 0))%></strong></span>
+                    <span><span class="mn-muted">隧道流量：</span><code>↓ <%=pcdata(fmt_bytes(metrics.rx_bytes))%> / ↑ <%=pcdata(fmt_bytes(metrics.tx_bytes))%></code></span>
+                </div>
+                <% end %>
+                <div id="mynetd-op-msg" class="mn-muted" style="margin-top:4px"></div>
+            </div>
         </div>
     </div>
 
@@ -47,5 +123,31 @@ local login_url = luci.dispatcher.build_url('admin/services/mynet/login')
     </div>
     <% end %>
 </div>
+
+<script>
+function restartMynetd(btn) {
+    var msg = document.getElementById('mynetd-op-msg');
+    btn.disabled = true;
+    btn.textContent = '重启中...';
+    if (msg) msg.textContent = '正在重启 mynetd 守护进程...';
+    fetch('<%=restart_url%>', { method: 'POST', credentials: 'same-origin' })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d && d.success) {
+                if (msg) msg.textContent = '✓ mynetd 已重启，正在刷新状态...';
+                setTimeout(function() { location.reload(); }, 1800);
+            } else {
+                btn.disabled = false;
+                btn.textContent = '重启 mynetd';
+                if (msg) msg.textContent = '✗ ' + ((d && d.message) || '重启失败');
+            }
+        })
+        .catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = '重启 mynetd';
+            if (msg) msg.textContent = '✗ 请求失败: ' + e;
+        });
+}
+</script>
 
 <%+footer%>

@@ -2013,10 +2013,80 @@ end
 -- Proxy 分流管理 API / Page
 -- ─────────────────────────────────────────────────────────────
 
+function api_mynetd_start()
+    if not require_local_api() then return end
+    if not util.file_exists("/etc/init.d/mynetd") then
+        json_err("/etc/init.d/mynetd not found", 500); return
+    end
+    local out, code = util.exec_status("/etc/init.d/mynetd start 2>&1")
+    if code == 0 then
+        json_ok({ success = true, message = "mynetd started" })
+    else
+        json_err(util.trim(out or "mynetd start failed"), 500)
+    end
+end
+
+function api_mynetd_stop()
+    if not require_local_api() then return end
+    if not util.file_exists("/etc/init.d/mynetd") then
+        json_err("/etc/init.d/mynetd not found", 500); return
+    end
+    local out, code = util.exec_status("/etc/init.d/mynetd stop 2>&1")
+    if code == 0 then
+        json_ok({ success = true, message = "mynetd stopped" })
+    else
+        json_err(util.trim(out or "mynetd stop failed"), 500)
+    end
+end
+
+function api_mynetd_restart()
+    if not require_local_api() then return end
+    if not util.file_exists("/etc/init.d/mynetd") then
+        json_err("/etc/init.d/mynetd not found", 500); return
+    end
+    local out, code = util.exec_status("/etc/init.d/mynetd restart 2>&1")
+    if code == 0 then
+        json_ok({ success = true, message = "mynetd restarted" })
+    else
+        json_err(util.trim(out or "mynetd restart failed"), 500)
+    end
+end
+
 function action_plugin()
     local c = auth_or_local()
     if not c then return end
-    tmpl.render("mynet/plugin", { is_guest = (c.guest == true) })
+
+    local mynetd_st, mynetd_pid = sys_m.get_mynetd_status()
+    local gw_info = nil
+    local metrics = nil
+
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if b_ok and bridge then
+        local st = bridge.status()
+        if type(st) == "table" and type(st.data) == "table" then
+            gw_info = st.data.gateway
+            if mynetd_st ~= "running" then mynetd_st = "running" end
+        end
+        local mr = bridge.metrics()
+        if type(mr) == "table" and type(mr.data) == "table" and type(mr.data.stdout) == "string" then
+            metrics = util.json_decode(mr.data.stdout)
+        end
+    end
+
+    if not metrics then
+        local ok_m, local_m = pcall(sys_m.collect_metrics, cfg_m.get_node_id())
+        if ok_m and type(local_m) == "table" then
+            metrics = local_m
+        end
+    end
+
+    tmpl.render("mynet/plugin", {
+        is_guest      = (c.guest == true),
+        mynetd_status = mynetd_st,
+        mynetd_pid    = mynetd_pid,
+        gw_info       = gw_info,
+        metrics       = metrics,
+    })
 end
 
 function action_proxy()
