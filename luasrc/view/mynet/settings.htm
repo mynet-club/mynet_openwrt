@@ -4,6 +4,7 @@
 <h2><%:Settings%></h2>
 
 <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/settings/save')%>">
+    <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
 
     <div class="cbi-section">
         <h3><%:GNB Binary%></h3>

@@ -1169,6 +1169,7 @@ function M.generate_route_conf(node_id)
     end
 
     local vpn_iface = cfg.get_vpn_interface()
+    if not vpn_iface then return nil, "active VPN interface is not configured" end
 
     local rt = build_route_table(entries, n)
     local lines = {
@@ -1291,7 +1292,7 @@ function M.get_vpn_interface_status()
     local iface = cfg.get_vpn_interface()
     if not iface or iface == "" then return nil end
 
-    local out = util.exec("ip link show " .. iface .. " 2>/dev/null")
+    local out = util.exec("ip link show dev " .. util.shell_escape(iface) .. " 2>/dev/null")
     if not out or out == "" then return nil end
 
     -- TUN/TAP 设备的 operstate 始终是 UNKNOWN（无物理链路层），
@@ -1416,63 +1417,13 @@ end
 -- @param filename     string  原始文件名（用于检测格式）
 -- @return table preview, nil | nil, string error
 function M.import_preview(archive_path, filename)
-    if not util.file_exists(archive_path) then
-        return nil, "file not found"
-    end
-
-    local ext = (filename or ""):lower()
-    local tmp_dir = "/tmp/mynet_node_import_" .. os.time()
-    os.execute("rm -rf '" .. tmp_dir .. "' && mkdir -p '" .. tmp_dir .. "'")
-
-    -- 按后缀解压
-    local _, code
-    if ext:match("%.zip$") then
-        _, code = util.exec_status(
-            "unzip -o -q '" .. archive_path .. "' -d '" .. tmp_dir .. "' 2>&1")
-    else
-        -- tar.gz / tgz / gz 统一用 tar xzf
-        _, code = util.exec_status(
-            "tar xzf '" .. archive_path .. "' -C '" .. tmp_dir .. "' 2>&1")
-    end
-    if code ~= 0 then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "failed to extract archive"
-    end
-
-    -- 递归搜索配置文件
-    local function find_file(name)
-        local r = util.trim(util.exec(
-            "find '" .. tmp_dir .. "' -name '" .. name .. "' -type f 2>/dev/null | head -1") or "")
-        return r ~= "" and r or nil
-    end
-
-    local node_conf_path = find_file("node.conf")
-    if not node_conf_path then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "node.conf not found in archive"
-    end
-
-    -- 从 node.conf 提取 nodeid
-    local node_content = util.read_file(node_conf_path) or ""
-    local nodeid_str = node_content:match("^%s*nodeid%s+(%d+)")
-        or node_content:match("\n%s*nodeid%s+(%d+)")
-    if not nodeid_str then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "node.conf missing 'nodeid' line"
-    end
-
-    local has_route   = find_file("route.conf") ~= nil
-    local has_address = find_file("address.conf") ~= nil
-    local has_private = find_file(nodeid_str .. ".private") ~= nil
-    local has_public  = find_file(nodeid_str .. ".public") ~= nil
-
-    -- 统计对端公钥
-    local peer_count  = 0
-    local ed_result   = util.exec(
-        "find '" .. tmp_dir .. "' -path '*/ed25519/*.public' -type f 2>/dev/null") or ""
-    for _ in ed_result:gmatch("[^\n]+") do
-        peer_count = peer_count + 1
-    end
+    local tmp_dir, err, failed_tmp = util.extract_import(archive_path, filename, "node")
+    if not tmp_dir then return nil, err, failed_tmp end
+    local bundle, berr = util.import_files(tmp_dir, "node")
+    if not bundle then return nil, berr, tmp_dir end
+    local nodeid_str = bundle.node_id
+    local has_route, has_address, has_private, has_public = true, true, true, true
+    local peer_count = #bundle.peers
 
     -- 是否与当前节点不同
     local cur_nid = cfg.get_node_id()
@@ -1498,51 +1449,20 @@ end
 -- @param node_id  string  节点 ID（字符串）
 -- @return bool, string|nil
 function M.import_apply(tmp_dir, node_id)
-    if not tmp_dir or not util.file_exists(tmp_dir) then
-        return false, "temp dir not found (expired?)"
+    local bundle, err = util.import_files(tmp_dir, "node", node_id)
+    if not bundle then return false, err end
+    local active = util.load_mode_info()
+    if active and (active.node_id ~= bundle.node_id or active.active.driver == "wireguard") then
+        return false, "请先通过节点切换激活目标 GNB 节点，再导入配置；当前节点未改动"
     end
-    local nid_s    = util.int_str(node_id)
-    local conf_dir = util.GNB_CONF_DIR .. "/" .. nid_s
-
-    os.execute("mkdir -p '" .. conf_dir .. "/security'")
-    os.execute("mkdir -p '" .. conf_dir .. "/ed25519'")
-
-    local function copy_found(name, dest)
-        local src = util.trim(util.exec(
-            "find '" .. tmp_dir .. "' -name '" .. name .. "' -type f 2>/dev/null | head -1") or "")
-        if src ~= "" then
-            os.execute("cp -f '" .. src .. "' '" .. dest .. "'")
-            return true
-        end
-        return false
-    end
-
-    copy_found("node.conf", conf_dir .. "/node.conf")
-    copy_found("route.conf", conf_dir .. "/route.conf")
-    copy_found("address.conf", conf_dir .. "/address.conf")
-    copy_found(nid_s .. ".private", conf_dir .. "/security/" .. nid_s .. ".private")
-    copy_found(nid_s .. ".public", conf_dir .. "/security/" .. nid_s .. ".public")
-    os.execute("chmod 600 '" .. conf_dir .. "/security/" .. nid_s .. ".private' 2>/dev/null")
-
-    -- 复制自身公钥到 ed25519/ 目录
-    copy_found(nid_s .. ".public", conf_dir .. "/ed25519/" .. nid_s .. ".public")
-
-    -- 复制对端公钥
-    local ed_files = util.exec(
-        "find '" .. tmp_dir .. "' -path '*/ed25519/*.public' -type f 2>/dev/null") or ""
-    for ed_path in ed_files:gmatch("[^\n]+") do
-        local fname = ed_path:match("([^/]+%.public)$")
-        if fname then
-            os.execute("cp -f '" .. ed_path .. "' '" .. conf_dir .. "/ed25519/" .. fname .. "'")
-        end
-    end
-
-    -- 更新 mynet.conf（设置 NODE_ID）
-    cfg.generate_mynet_conf(tonumber(node_id))
-
-    -- 清理临时目录
-    os.execute("rm -rf '" .. tmp_dir .. "'")
-    return true, nil
+    local conf_dir = util.GNB_CONF_DIR .. "/" .. bundle.node_id
+    local ok, copy_err = util.copy_import(bundle, conf_dir)
+    if not ok then return false, copy_err end
+    local saved, save_err = cfg.generate_mynet_conf(bundle.node_id)
+    if not saved then return false, save_err end
+    -- 配置已成功应用；清理失败保留目录并返回警告，不伪装成导入失败。
+    local cleaned, clean_err = util.cleanup_import(tmp_dir, "node")
+    return true, not cleaned and clean_err or nil
 end
 
 -- ═════════════════════════════════════════════════════════════
@@ -1606,15 +1526,17 @@ end
 function M.clear_routes(node_id)
     local bin = util.mynet_bin()
     if not bin then
-        util.log_warn("clear_routes: mynet binary not found")
-        return
+        return false, "mynet binary not found"
     end
     -- 只清隧道口上的路由（apply --clear 内部按 dev 过滤），不碰系统其他路由
-    local _, code = util.exec_status(string.format(
-        "MYNET_HOME='%s' '%s' apply --clear 2>&1", util.MYNET_HOME, bin))
+    local out, code = util.exec_status("MYNET_HOME=" .. util.shell_escape(util.MYNET_HOME)
+        .. " " .. util.shell_escape(bin) .. " apply --clear")
     if code ~= 0 then
-        util.log_warn("clear_routes: mynet apply --clear failed (node " .. tostring(node_id) .. ")")
+        local err = "mynet apply --clear failed (exit=" .. tostring(code) .. "): " .. tostring(out or "")
+        util.log_warn(err)
+        return false, err
     end
+    return true
 end
 
 -- ── Layer 3: 防火墙管理（OpenWrt UCI） ───────────────────────

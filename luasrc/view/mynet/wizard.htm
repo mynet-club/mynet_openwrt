@@ -1,5 +1,7 @@
 <%+header%>
 <link rel="stylesheet" href="<%=resource%>/mynet/css/mynet.css">
+<%+mynet/_i18n_js%>
+<script src="<%=resource%>/mynet/js/mynet.js"></script>
 
 <h2><%:Setup Wizard%></h2>
 
@@ -80,29 +82,19 @@ function mnWizardClaim(btn) {
     btn.disabled = true;
     btn.textContent = '绑定中...';
     if (msg) msg.textContent = '正在调用 mynet node claim 认领节点并刷新配置...';
-    var fd = new URLSearchParams();
-    fd.append('claim_token', code);
-    fd.append('vpn_type', 'gnb');
-    fetch('<%=claim_api%>', {
-        method: 'POST',
-        credentials: 'same-origin',
-        body: fd
-    })
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
+    mnFetch('<%=claim_api%>', 'POST', { claim_token: code, vpn_type: 'gnb' }, function(d) {
             btn.disabled = false;
             btn.textContent = '立即绑定';
             if (d && d.success) {
                 if (msg) msg.innerHTML = '<span style="color:#16a34a">✓ 节点认领成功，正在跳转仪表盘...</span>';
                 setTimeout(function() { window.location.href = d.redirect || '<%=dash_url%>'; }, 1200);
             } else {
-                if (msg) msg.innerHTML = '<span style="color:#dc2626">✗ ' + ((d && d.message) || '认领失败') + '</span>';
+                if (msg) msg.textContent = (d && d.message) || '认领失败';
             }
-        })
-        .catch(function(e) {
+        }, function(e) {
             btn.disabled = false;
             btn.textContent = '立即绑定';
-            if (msg) msg.innerHTML = '<span style="color:#dc2626">✗ 请求失败: ' + e + '</span>';
+            if (msg) msg.textContent = '请求失败: ' + e;
         });
 }
 </script>
@@ -211,7 +203,10 @@ function mnWizardGo() {
 <p class="mn-muted">
     <%:Logged in as%> <strong><%=pcdata(user_email or "")%></strong>
     &nbsp;·&nbsp;
-    <a href="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>"><%:Logout%></a>
+    <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>" style="display:inline">
+        <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
+        <button type="submit" class="cbi-button"><%:Logout%></button>
+    </form>
     &nbsp;·&nbsp;
     <a href="<%=dash_url%>"><%:Dashboard%></a>
 </p>
@@ -246,7 +241,10 @@ local has_node = (node_id ~= nil and tostring(node_id) ~= "0")
         <tr class="tr"><th class="th"><%:Token%></th><td class="td"><span class="mn-badge mn-badge-ok"><%:Valid%></span></td></tr>
     </table>
     <div class="cbi-page-actions">
-        <a href="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>" class="cbi-button"><%:Logout%></a>
+        <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>" style="display:inline">
+            <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
+            <button type="submit" class="cbi-button"><%:Logout%></button>
+        </form>
         <a href="<%=base_url%>?tab=zone" class="cbi-button cbi-button-apply">下一步：选择网络区 &rarr;</a>
     </div>
 </div>
@@ -286,6 +284,7 @@ local has_node = (node_id ~= nil and tostring(node_id) ~= "0")
             <td class="td mn-muted"><code><%=zid_str%></code></td>
             <td class="td">
                 <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/zones/select')%>" style="display:inline">
+                    <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
                     <input type="hidden" name="zone_id"     value="<%=zid_str%>">
                     <input type="hidden" name="zone_name"   value="<%=pcdata(zname)%>">
                     <input type="hidden" name="redirect_to" value="<%=base_url%>?tab=node">
@@ -363,6 +362,7 @@ local has_node = (node_id ~= nil and tostring(node_id) ~= "0")
             </td>
             <td class="td">
                 <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/wizard/select_node')%>" style="display:inline">
+                    <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
                     <input type="hidden" name="node_id" value="<%=nid_str%>">
                     <% if is_cur then %>
                     <button type="submit" class="cbi-button"><%:Reconfigure%></button>

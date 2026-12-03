@@ -1,5 +1,7 @@
 <%+header%>
 <link rel="stylesheet" href="<%=resource%>/mynet/css/mynet.css">
+<%+mynet/_i18n_js%>
+<script src="<%=resource%>/mynet/js/mynet.js"></script>
 
 <div class="mn-login-wrap">
     <div class="mn-login-box">
@@ -16,6 +18,7 @@
         <% end %>
 
         <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/login')%>">
+            <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
             <div style="margin-bottom:16px">
                 <label for="email" style="display:block;margin-bottom:4px;font-size:.9em;color:var(--mn-text-muted,#666)"><%:Email%></label>
                 <input type="email" id="email" name="email" class="cbi-input-text" style="width:100%"
@@ -81,14 +84,8 @@ function mnClaimWithToken() {
     btn.disabled = true;
     msg.style.color = '#666';
     msg.textContent = 'Binding node...';
-    var params = new URLSearchParams();
-    params.set('claim_token', val);
-    params.set('vpn_type', 'gnb');
-    fetch("<%=luci.dispatcher.build_url('admin/services/mynet/api/node_claim_token')%>", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: params.toString()
-    }).then(function(r) { return r.json(); }).then(function(res) {
+    mnFetch("<%=luci.dispatcher.build_url('admin/services/mynet/api/node_claim_token')%>", 'POST',
+        { claim_token: val, vpn_type: 'gnb' }, function(res) {
         if (res && res.success) {
             msg.style.color = '#2e7d32';
             msg.textContent = 'Bound successfully! Redirecting...';
@@ -100,7 +97,7 @@ function mnClaimWithToken() {
             msg.style.color = '#d32f2f';
             msg.textContent = (res && res.message) ? res.message : 'Bind failed';
         }
-    }).catch(function(err) {
+    }, function(err) {
         btn.disabled = false;
         msg.style.color = '#d32f2f';
         msg.textContent = 'Request failed: ' + err;

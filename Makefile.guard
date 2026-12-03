@@ -23,6 +23,13 @@ test:
 	@sh scripts/tools/check_agent_pkg.sh
 	@sh scripts/tools/check_bridge_acl.sh
 	@$(LUA) tests/local_config_test.lua
+	@$(LUA) tests/controller_security_test.lua
+	@$(LUA) tests/bridge_behavior_test.lua
+	@$(LUA) tests/config_authority_test.lua
+	@$(LUA) tests/import_safety_test.lua
+	@node --test tests/ui_behavior_test.js tests/ucode_bridge_test.js
+	@sh tests/firewall_lifecycle_test.sh
+	@LUA=$(LUA) sh tests/firewall_repair_test.sh
 
 guard:
 	@echo "▸ guard（安全红线）"

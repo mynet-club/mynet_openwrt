@@ -20,41 +20,58 @@ function _t(key) {
  * @param {function} onOk     - 成功回调 (data)
  * @param {function} onErr    - 失败回调 (errorMessage)
  */
-function mnFetch(url, method, params, onOk, onErr) {
-    var opts = { method: method, headers: {} };
-
+function mnFetch(url, method, params, onOk, onErr, timeoutMs) {
+    method = (method || 'GET').toUpperCase();
+    var opts = { method: method, headers: {}, credentials: 'same-origin' };
+    var values = Object.assign({}, params || {});
     if (method === 'POST') {
-        opts.headers['Content-Type'] = 'application/x-www-form-urlencoded';
-        if (params) {
-            opts.body = Object.keys(params)
-                .map(function (k) {
-                    return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
-                }).join('&');
+        if (!window._mnToken) {
+            if (onErr) onErr('会话 token 缺失，请重新登录 LuCI');
+            return Promise.resolve();
         }
-    } else if (params) {
-        var qs = Object.keys(params)
-            .map(function (k) {
-                return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
-            }).join('&');
-        url += (url.indexOf('?') >= 0 ? '&' : '?') + qs;
+        values.token = window._mnToken;
+        opts.headers['Content-Type'] = 'application/x-www-form-urlencoded';
     }
+    var qs = Object.keys(values).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(values[k]);
+    }).join('&');
+    if (method === 'POST') opts.body = qs;
+    else if (qs) url += (url.indexOf('?') >= 0 ? '&' : '?') + qs;
 
-    fetch(url, opts)
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-            if (onOk) onOk(data);
-        })
-        .catch(function (err) {
-            if (onErr) onErr(err.message || String(err));
+    var controller = new AbortController();
+    opts.signal = controller.signal;
+    var timer;
+    var deadline = new Promise(function (_, reject) {
+        timer = setTimeout(function () {
+            reject(new Error('请求超时，请检查连接后重试（写操作可能已执行）'));
+            controller.abort();
+        }, timeoutMs > 0 ? timeoutMs : 30000);
+    });
+    var request = Promise.resolve().then(function () { return fetch(url, opts); })
+        .then(function (res) {
+            return res.json().catch(function () {
+                throw new Error(res.ok ? '无效的 JSON 响应' : 'HTTP ' + res.status);
+            }).then(function (data) {
+                if (!res.ok) throw new Error((data && (data.message || data.error)) || 'HTTP ' + res.status);
+                return data;
+            });
         });
+    return Promise.race([request, deadline]).then(function (data) {
+        clearTimeout(timer);
+        if (onOk) onOk(data);
+    }, function (err) {
+        clearTimeout(timer);
+        if (onErr) onErr(err.message || String(err));
+    });
 }
 
 /* ─── 基础工具 ────────────────────────────────────────────── */
 
 /** 简单 HTML 转义 */
 function _esc(s) {
-    if (!s) return '';
-    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    if (s === null || s === undefined) return '';
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 /* ─── Toast 通知 ─────────────────────────────────────────── */
@@ -216,7 +233,7 @@ var _gnbInstallTimer = null;
  * 参考 mynet_tui startup_helper.go autoInstallDrivers()
  */
 function mnAutoInstallGnb() {
-    if (window.mnGnbCtlOk) return;   // gnb_ctl 已存在，无需操作
+    if (window.mnGnbCtlOk || _gnbInstallStarting || _gnbPolling) return;
 
     var panel = document.getElementById('mn-gnb-install-panel');
     if (!panel) return;
@@ -226,16 +243,19 @@ function mnAutoInstallGnb() {
 
     var baseUrl = _mnApiBase();
 
-    // 调用 api_gnb_auto_install（防重入：服务端保证只启动一次）
+    // 前端也防重入，避免重复启动及重复轮询。
+    _gnbInstallStarting = true;
     mnFetch(baseUrl + 'gnb_auto_install', 'POST', {},
         function (data) {
+            _gnbInstallStarting = false;
             if (data.status === 'already_ok') {
+                window.mnGnbCtlOk = true;
                 _gnbSetMsg(_t('gnb_ctl installed') + ' ✓', false);
                 _gnbMarkDepOk('gnb_ctl');
                 setTimeout(function () { panel.classList.add('mn-hidden'); }, 3000);
                 return;
             }
-            if (data.status === 'error') {
+            if (data.status !== 'started' && data.status !== 'already_running') {
                 _gnbSetMsg(_t('Auto-install failed: ') + (data.message || ''), true);
                 return;
             }
@@ -245,61 +265,72 @@ function mnAutoInstallGnb() {
             _gnbPollStatus();
         },
         function (err) {
+            _gnbInstallStarting = false;
             _gnbSetMsg(_t('Request failed: ') + err, true);
         }
     );
 }
 
-/** _gnbPollStatus — 每 3 秒轮询 api_gnb_install_status，直到完成或失败 */
+/** 请求完成后再等待 3 秒；连续三次读取失败或总计 120 次即停止，可手动重试。 */
+var _gnbPolling = false;
+var _gnbInstallStarting = false;
 function _gnbPollStatus() {
-    if (_gnbInstallTimer) return;   // 已在轮询
-    _gnbInstallTimer = setInterval(function () {
-        var baseUrl = _mnApiBase();
-        mnFetch(baseUrl + 'gnb_install_status', 'GET', null,
-            function (resp) {
-                if (!resp.success || !resp.data) return;
-                var d = resp.data;
-
-                // 显示最新日志（最后 3 行）
-                if (d.log_tail && d.log_tail !== '') {
-                    var lines = d.log_tail.split('\n').filter(function (l) { return l.trim(); });
-                    var last3 = lines.slice(-3).join('\n');
-                    var logEl = document.getElementById('mn-gnb-install-log');
-                    if (logEl) {
-                        logEl.textContent = last3;
-                        logEl.classList.remove('mn-hidden');
-                    }
-                }
-
-                if (d.gnb_exists) {
-                    // 安装成功
-                    clearInterval(_gnbInstallTimer); _gnbInstallTimer = null;
-                    _gnbSetMsg(_t('GNB install complete') + ' ✓', false);
-                    _gnbMarkDepOk('gnb_ctl');
-                    window.mnGnbCtlOk = true;
-                    setTimeout(function () {
-                        var panel = document.getElementById('mn-gnb-install-panel');
-                        if (panel) panel.classList.add('mn-hidden');
-                    }, 5000);
-                    return;
-                }
-
-                if (d.done && d.failed) {
-                    clearInterval(_gnbInstallTimer); _gnbInstallTimer = null;
-                    _gnbSetMsg(_t('Install failed, check log'), true);
-                    return;
-                }
-
-                if (!d.running && d.done) {
-                    // 安装脚本退出但未检测到 gnb_exists（可能延迟）
-                    clearInterval(_gnbInstallTimer); _gnbInstallTimer = null;
-                    _gnbSetMsg(_t('Install script finished, refresh to check'), false);
-                    return;
-                }
-            },
-            null  // 静默失败
-        );
-    }, 3000);
+    if (_gnbPolling) return;
+    _gnbPolling = true;
+    var failures = 0, attempts = 0;
+    function stop(message, failed) {
+        _gnbPolling = false;
+        _gnbInstallTimer = null;
+        _gnbSetMsg(message, failed);
+    }
+    function next() {
+        if (attempts >= 120) {
+            stop('安装状态等待超时，请检查日志后手动重试', true);
+            return;
+        }
+        _gnbInstallTimer = setTimeout(poll, 3000);
+    }
+    function fail(err) {
+        failures++;
+        if (failures >= 3) {
+            stop('安装状态读取失败，已停止自动重试：' + err, true);
+            return;
+        }
+        _gnbSetMsg('安装状态读取失败，正在重试 (' + failures + '/3)：' + err, false);
+        next();
+    }
+    function poll() {
+        _gnbInstallTimer = null;
+        attempts++;
+        mnFetch(_mnApiBase() + 'gnb_install_status', 'GET', null, function (resp) {
+            if (!resp || !resp.success || !resp.data) {
+                fail((resp && (resp.message || resp.error)) || '无效响应');
+                return;
+            }
+            failures = 0;
+            var d = resp.data;
+            var logEl = document.getElementById('mn-gnb-install-log');
+            if (logEl && d.log_tail) {
+                logEl.textContent = d.log_tail.split('\n').filter(function (l) { return l.trim(); }).slice(-3).join('\n');
+                logEl.classList.remove('mn-hidden');
+            }
+            if (d.gnb_exists) {
+                stop(_t('GNB install complete'), false);
+                _gnbMarkDepOk('gnb_ctl');
+                window.mnGnbCtlOk = true;
+                var panel = document.getElementById('mn-gnb-install-panel');
+                if (panel) panel.classList.add('mn-hidden');
+            } else if (d.done && d.failed) {
+                stop(_t('Install failed, check log'), true);
+            } else if (!d.running && d.done) {
+                stop(_t('Install script finished, refresh to check'), true);
+            } else {
+                _gnbSetMsg(_t('Installing GNB') + '…', false);
+                next();
+            }
+        }, fail);
+    }
+    next();
 }
 
 /** _gnbSetMsg — 更新进度消息和图标状态；isError=true 时显示重试按钮 */
@@ -326,7 +357,8 @@ function _gnbSetMsg(msg, isError) {
 
 /** mnRetryInstallGnb — 手动重试安装（强刷入口） */
 function mnRetryInstallGnb() {
-    if (_gnbInstallTimer) { clearInterval(_gnbInstallTimer); _gnbInstallTimer = null; }
+    if (_gnbInstallStarting || _gnbPolling) return;
+    if (_gnbInstallTimer) { clearTimeout(_gnbInstallTimer); _gnbInstallTimer = null; }
     window.mnGnbCtlOk = false;
     var logEl = document.getElementById('mn-gnb-install-log');
     if (logEl) { logEl.textContent = ''; logEl.classList.add('mn-hidden'); }
@@ -690,13 +722,13 @@ function mnRunPreflight(nodeId, container) {
             for (var i = 0; i < checks.length; i++) {
                 var c = checks[i];
                 var cls = c.ok ? 'mn-dep-ok' : 'mn-dep-fail';
-                html += '<tr><td>' + c.name + '</td><td class="' + cls + '">' + (c.ok ? '✓' : '✗') + '</td><td class="mn-small">' + (c.detail || '') + '</td></tr>';
+                html += '<tr><td>' + _esc(c.label || c.name) + '</td><td class="' + cls + '">' + (c.ok ? '✓' : '✗') + '</td><td class="mn-small">' + _esc(c.detail || '') + '</td></tr>';
             }
             html += '</tbody></table>';
             container.innerHTML = html;
         },
         function (err) {
-            container.innerHTML = '<span class="mn-dep-fail">Error: ' + err + '</span>';
+            container.innerHTML = '<span class="mn-dep-fail">Error: ' + _esc(err) + '</span>';
         }
     );
 }
@@ -746,52 +778,119 @@ function mnSwitchTab(tabName, btn) {
 /**
  * mnRunDiagnose — 运行系统诊断
  */
+var _mnDiagnosing = false;
 function mnRunDiagnose() {
+    if (_mnDiagnosing) return;
+    _mnDiagnosing = true;
     var btn = document.getElementById('mn-diag-btn');
     if (btn) btn.disabled = true;
-
     var resultDiv = document.getElementById('mn-diag-result');
     var logSection = document.getElementById('mn-diag-log-section');
     var tbody = document.querySelector('#mn-diag-table tbody');
     var logPre = document.getElementById('mn-diag-log');
-
-    if (tbody) tbody.innerHTML = '<tr><td colspan="3">' + _t('Checking…') + '</td></tr>';
-    if (resultDiv) resultDiv.classList.remove('mn-hidden');
-    if (logSection) logSection.classList.add('mn-hidden');
-
-    mnFetch(_mnApiBase() + 'diagnose', 'POST', {},
-        function (data) {
-            if (btn) btn.disabled = false;
-            if (!data.success || !data.data) {
-                if (tbody) tbody.innerHTML = '<tr><td colspan="3" class="mn-dep-fail">' +
-                    (data.message || 'Diagnostics failed') + '</td></tr>';
-                return;
-            }
-            var d = data.data;
-            var checks = d.checks || [];
-            var html = '';
-            for (var i = 0; i < checks.length; i++) {
-                var c = checks[i];
-                var cls = c.ok ? 'mn-dep-ok' : 'mn-dep-fail';
-                var icon = c.ok ? '✓' : '✗';
-                html += '<tr><td>' + _esc(c.name) + '</td>'
-                    + '<td class="' + cls + '">' + icon + '</td>'
-                    + '<td class="mn-small">' + _esc(c.detail || '') + '</td></tr>';
-            }
-            if (tbody) tbody.innerHTML = html;
-
-            // GNB 日志
-            if (d.gnb_log && logPre) {
-                logPre.textContent = d.gnb_log;
-                if (logSection) logSection.classList.remove('mn-hidden');
-            }
-        },
-        function (err) {
-            if (btn) btn.disabled = false;
-            if (tbody) tbody.innerHTML = '<tr><td colspan="3" class="mn-dep-fail">Error: ' +
-                _esc(err) + '</td></tr>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="3">' + _esc(_t('Checking…')) + '</td></tr>';
+    if (resultDiv) { resultDiv.style.display = ''; resultDiv.classList.remove('mn-hidden'); }
+    if (logSection) logSection.style.display = 'none';
+    function done() {
+        _mnDiagnosing = false;
+        if (btn) btn.disabled = false;
+    }
+    function fail(err) {
+        done();
+        if (tbody) tbody.innerHTML = '<tr><td colspan="3" class="mn-dep-fail">' +
+            _esc(err) + '；请点击「重新诊断」重试</td></tr>';
+    }
+    mnFetch(_mnApiBase() + 'diagnose', 'POST', {}, function (data) {
+        var d = data && (data.data || data);
+        if (!data || !data.success || !Array.isArray(d.checks)) {
+            fail((data && (data.message || data.error)) || 'Diagnostics failed');
+            return;
         }
-    );
+        done();
+        var html = d.checks.map(function (c) {
+            var cls = c.ok ? 'mn-dep-ok' : 'mn-dep-fail';
+            return '<tr class="tr"><td class="td"><code>' + _esc(c.label || c.name || '') + '</code></td>' +
+                '<td class="td ' + cls + '">' + (c.ok ? 'OK' : 'FAIL') + '</td>' +
+                '<td class="td mn-small">' + _esc(c.detail || '') + '</td></tr>';
+        }).join('');
+        if (tbody) tbody.innerHTML = html || '<tr><td colspan="3">No checks</td></tr>';
+        if (logPre) logPre.textContent = d.gnb_log || '';
+        if (logSection && d.gnb_log) { logSection.style.display = ''; logSection.classList.remove('mn-hidden'); }
+    }, fail);
 }
 
-/* mnNodeRefreshAll: 使用上方 L363 的完整实现（POST node_config type=all） */
+/* 节点页端点列表：route.conf 树决定成员/子网，运行态 nodes 补充链路字段。 */
+var _mnPeersBusy = false, _mnPeersTimer = null;
+function _mnList(value) {
+    // LuCI 的空 Lua table 可能编码为 {}。
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === 'object' && Object.keys(value).length === 0) return [];
+    throw new Error('无效的节点列表响应');
+}
+function _mnPeerView(data, treeUrl) {
+    if (!data || !data.success || !data.endpoint_tree) throw new Error((data && (data.error || data.message)) || '节点读取失败');
+    var endpoints = _mnList(data.endpoint_tree.endpoints);
+    var runtime = Object.create(null);
+    _mnList(data.nodes).forEach(function (n) { runtime[String(n.node_id)] = n; });
+    var active = 0, subnets = 0;
+    var rows = endpoints.map(function (ep) {
+        var n = runtime[String(ep.node_id)] || ep;
+        var subs = _mnList(ep.lan_subnets || []);
+        subnets += subs.length;
+        var st = n.conn_status || ep.conn_status;
+        var cls = '', label = '未知';
+        if (st === 'Direct' || st === 'Local') { cls = 'mn-badge-ok'; label = '直连'; }
+        else if (st === 'InDirect') { cls = 'mn-badge-warn'; label = '中继'; }
+        else if (st === 'Offline') { cls = 'mn-badge-err'; label = '离线'; }
+        if (st === 'Direct' || st === 'InDirect') active++;
+        function addr(value) {
+            return !value || value === '0.0.0.0:0' || value === '[::]:0' ? '—' : value;
+        }
+        function cell(value) { return '<td class="td"><code>' + _esc(value) + '</code></td>'; }
+        var latency = n.latency_ms;
+        return '<tr class="tr">' + cell('#' + ep.node_id) + cell(ep.virtual_ip || n.tun_ipv4 || n.tun_ipv6 || '—') +
+            cell(addr(n.wan_ipv4)) + cell(addr(n.wan_ipv6)) + cell(n.avail_addrs == null ? '—' : n.avail_addrs) +
+            '<td class="td"><span class="mn-badge ' + cls + '">' + label + '</span></td>' +
+            cell(latency == null ? '—' : latency + ' ms') +
+            '<td class="td">' + (subs.length ? '<a class="mn-badge" style="text-decoration:none" href="' + _esc(treeUrl) + '">+' + subs.length + ' 子网</a>' : '<span class="mn-muted">—</span>') + '</td>' +
+            '<td class="td mn-muted mn-small"><code>' + _esc(_mnFmtBytes(n.in_bytes || 0)) + ' / ' + _esc(_mnFmtBytes(n.out_bytes || 0)) + '</code></td></tr>';
+    }).join('');
+    var headings = ['Node ID', 'Virtual IP', 'WAN IPv4', 'WAN IPv6', '候选地址数', '链路', '时延', '下挂子网', '流量 (Rx / Tx)'];
+    var html = endpoints.length ? '<div style="overflow-x:auto"><table class="table" style="width:100%"><thead><tr class="tr">' +
+        headings.map(function (s) { return '<th class="th">' + s + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' :
+        '<p class="mn-muted mn-section-body">暂无对端节点（route.conf）。</p>';
+    return { html: html, count: endpoints.length, active: active, subnets: subnets };
+}
+function mnRefreshPeers() {
+    var container = document.getElementById('mn-peers-content');
+    if (!container || _mnPeersBusy) return;
+    clearTimeout(_mnPeersTimer);
+    _mnPeersTimer = null;
+    _mnPeersBusy = true;
+    var status = document.getElementById('mn-peers-status');
+    var btn = document.getElementById('mn-peers-refresh');
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = '正在刷新对端节点…';
+    function finish(err) {
+        _mnPeersBusy = false;
+        if (btn) btn.disabled = false;
+        if (status) {
+            status.className = 'mn-small ' + (err ? 'mn-dep-fail' : 'mn-muted');
+            status.textContent = err ? '刷新失败，保留上次数据：' + err + '；可手动重试，60 秒后自动重试。' : '已更新；每 60 秒局部刷新';
+        }
+        _mnPeersTimer = setTimeout(mnRefreshPeers, 60000);
+    }
+    mnFetch(_mnApiBase() + 'gnb_nodes', 'GET', null, function (data) {
+        try {
+            var view = _mnPeerView(data, container.getAttribute('data-tree-url'));
+            container.innerHTML = view.html;
+            var counts = { 'mn-peer-count': view.count, 'mn-peer-active': view.active, 'mn-subnet-count': view.subnets,
+                'mn-peer-tab-count': '(' + view.count + ')', 'mn-subnet-tab-count': '(' + view.subnets + ')' };
+            Object.keys(counts).forEach(function (id) {
+                var el = document.getElementById(id);
+                if (el) el.textContent = counts[id];
+            });
+            finish();
+        } catch (err) { finish(err.message); }
+    }, finish);
+}

@@ -32,7 +32,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "action_logout"
+			"function": "action_logout",
+			"post": true
 		}
 	},
 
@@ -48,7 +49,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "action_zones_select"
+			"function": "action_zones_select",
+			"post": true
 		}
 	},
 
@@ -98,7 +100,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "action_wizard_select_node"
+			"function": "action_wizard_select_node",
+			"post": true
 		}
 	},
 
@@ -116,7 +119,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "action_settings_save"
+			"function": "action_settings_save",
+			"post": true
 		}
 	},
 
@@ -142,7 +146,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "action_service_op"
+			"function": "action_service_op",
+			"post": true
 		}
 	},
 
@@ -224,7 +229,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_vpn_start"
+			"function": "api_vpn_start",
+			"post": true
 		}
 	},
 
@@ -232,7 +238,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_vpn_stop"
+			"function": "api_vpn_stop",
+			"post": true
 		}
 	},
 
@@ -240,7 +247,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_vpn_restart"
+			"function": "api_vpn_restart",
+			"post": true
 		}
 	},
 
@@ -248,7 +256,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_refresh_config"
+			"function": "api_node_refresh_config",
+			"post": true
 		}
 	},
 
@@ -256,7 +265,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_save_key"
+			"function": "api_node_save_key",
+			"post": true
 		}
 	},
 
@@ -264,7 +274,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_switch"
+			"function": "api_node_switch",
+			"post": true
 		}
 	},
 
@@ -272,7 +283,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_gen_key"
+			"function": "api_node_gen_key",
+			"post": true
 		}
 	},
 
@@ -280,7 +292,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_save_config"
+			"function": "api_node_save_config",
+			"post": true
 		}
 	},
 
@@ -288,7 +301,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_node_import_config"
+			"function": "api_node_import_config",
+			"post": true
 		}
 	},
 
@@ -304,7 +318,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_gnb_auto_install"
+			"function": "api_gnb_auto_install",
+			"post": true
 		}
 	},
 
@@ -368,7 +383,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_auto_repair"
+			"function": "api_auto_repair",
+			"post": true
 		}
 	},
 
@@ -376,7 +392,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_install_system_deps"
+			"function": "api_install_system_deps",
+			"post": true
 		}
 	},
 
@@ -384,7 +401,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_fw_setup"
+			"function": "api_fw_setup",
+			"post": true
 		}
 	},
 
@@ -392,7 +410,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_fw_teardown"
+			"function": "api_fw_teardown",
+			"post": true
 		}
 	},
 
@@ -400,7 +419,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_fw_apply_masq"
+			"function": "api_fw_apply_masq",
+			"post": true
 		}
 	},
 
@@ -424,7 +444,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_proxy_start"
+			"function": "api_proxy_start",
+			"post": true
 		}
 	},
 
@@ -432,7 +453,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_proxy_stop"
+			"function": "api_proxy_stop",
+			"post": true
 		}
 	},
 
@@ -440,7 +462,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_proxy_reload"
+			"function": "api_proxy_reload",
+			"post": true
 		}
 	},
 
@@ -464,7 +487,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_proxy_enable"
+			"function": "api_proxy_enable",
+			"post": true
 		}
 	},
 
@@ -472,7 +496,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_proxy_disable"
+			"function": "api_proxy_disable",
+			"post": true
 		}
 	},
 
@@ -496,7 +521,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_init"
+			"function": "api_guest_init",
+			"post": true
 		}
 	},
 
@@ -512,7 +538,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_add_node"
+			"function": "api_guest_add_node",
+			"post": true
 		}
 	},
 
@@ -520,7 +547,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_delete"
+			"function": "api_guest_delete",
+			"post": true
 		}
 	},
 
@@ -536,7 +564,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_use"
+			"function": "api_guest_use",
+			"post": true
 		}
 	},
 
@@ -544,7 +573,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_reset"
+			"function": "api_guest_reset",
+			"post": true
 		}
 	},
 
@@ -552,7 +582,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_guest_import"
+			"function": "api_guest_import",
+			"post": true
 		}
 	},
 
@@ -560,7 +591,8 @@
 		"action": {
 			"type": "call",
 			"module": "luci.controller.mynet",
-			"function": "api_set_mode"
+			"function": "api_set_mode",
+			"post": true
 		}
 	}
 }

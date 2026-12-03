@@ -49,16 +49,20 @@ function M.call(method, args)
     end
 
     local data = util.json_decode(out)
-    if not data then
+    if data == nil then
         return nil, "bad json: " .. out:sub(1, 120)
+    end
+    -- connect 等成功响应没有 data；共同信封只要求布尔 success。
+    if type(data) ~= "table" or type(data.success) ~= "boolean" then
+        return nil, "invalid response envelope"
     end
     return data, nil
 end
 
 -- available() 桥是否可用（daemon 在位）。供页面决定「未绑定/离线」显示。
 function M.available()
-    local ok = M.call("status")
-    return ok ~= nil
+    local result = M.call("status")
+    return result ~= nil and result.success == true
 end
 
 -- ── 读（页面状态）───────────────────────────────────────────────

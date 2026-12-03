@@ -288,23 +288,36 @@ function M.remove_firewall_zone()
     return false, "failed to remove zone"
 end
 
---- 重新应用 masq 规则（幂等，需 VPN 接口已启动）
--- @return ok:boolean, msg:string
-function M.apply_firewall_masq()
+--- 修复已有 MyNet 绑定并重载；不是 NAT 开关或首次安装。
+-- @return ok:boolean, error:string|nil
+function M.repair_firewall()
     local fw_script = find_fw_script()
     if not fw_script then
         return false, "firewall.mynet script not found"
     end
-
-    local env = "MYNET_HOME=" .. util.MYNET_HOME
-    local out, code = util.exec_status(
-        env .. " sh " .. fw_script .. " start --interface gnb_tun 2>&1")
-    out = util.trim(out or "")
-    if code == 0 then
-        return true, out ~= "" and out or "masq rules applied"
-    else
-        return false, out ~= "" and out or "masq apply failed (code " .. tostring(code) .. ")"
+    local cfg = require("luci.model.mynet.config")
+    local iface = cfg.get_vpn_interface()
+    if type(iface) ~= "string" or iface == "" or #iface > 15
+       or iface:find("[^%w_.%-]") then
+        return false, "invalid or missing VPN interface"
     end
+    local home = util.MYNET_HOME
+    if type(home) ~= "string" or home == "" then
+        return false, "MYNET_HOME not configured"
+    end
+    local quote = util.shell_escape
+    local out, code = util.exec_status(
+        "MYNET_HOME=" .. quote(home) .. " sh " .. quote(fw_script)
+        .. " repair --interface " .. quote(iface)
+        .. " --mynet-home " .. quote(home) .. " 2>&1")
+    if code == 0 then return true, nil end
+    out = util.trim(out or "")
+    return false, out ~= "" and out or ("firewall repair failed (code " .. tostring(code) .. ")")
+end
+
+-- 兼容旧调用方；不得再用 start/sync 顺带开启 NAT。
+function M.apply_firewall_masq()
+    return M.repair_firewall()
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -673,10 +686,11 @@ function M.submit_heartbeat(node_id)
         return nil, "public key not found: " .. pub_path
     end
 
+    local iface = cfg_m.get_vpn_interface()
+    if not iface then return nil, "active VPN interface is not configured" end
     local metrics = M.collect_metrics(node_id)
 
     -- v2 body: status + uptime + vpn_interfaces（复数数组）
-    local iface = cfg_m.get_vpn_interface()
     -- 后端验证要求 status 为 "up"/"down"，而非 "running"/"stopped"
     local iface_status = (metrics.vpn_status == "running") and "up" or "down"
     local vpn_iface_entry = {
@@ -780,6 +794,7 @@ function M.run_daemon_heartbeat()
 
     -- VPN 接口信息
     local iface = cfg_m.get_vpn_interface()
+    if not iface then return nil, "active VPN interface is not configured" end
     local vpn_status = "down"
     local vpn_ip     = ""
     local chk = util.exec("ip link show '" .. iface .. "' 2>/dev/null | head -1")
@@ -887,9 +902,7 @@ function M.run_health_check(node_id, vpn_status, fw_info, deps)
         table.insert(issues, {
             level        = "warn",
             title        = "Masquerade disabled",
-            detail       = "NAT may not work for VPN traffic",
-            action_label = "Apply Masq",
-            action_api   = "fw_apply_masq",
+            detail       = "NAT is disabled by configuration; firewall repair preserves this setting",
         })
     end
 

@@ -1,5 +1,7 @@
 <%+header%>
 <link rel="stylesheet" href="<%=resource%>/mynet/css/mynet.css">
+<%+mynet/_i18n_js%>
+<script src="<%=resource%>/mynet/js/mynet.js"></script>
 
 <h2><%:Plugins%></h2>
 
@@ -138,14 +140,7 @@ function toggleRemoteMonitor(cb) {
     var enabled = cb.checked;
     cb.disabled = true;
     if (msg) msg.textContent = '正在保存策略...';
-    fetch('<%=toggle_url%>', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: 'enabled=' + (enabled ? '1' : '0')
-    })
-        .then(function(r) { return r.json(); })
-        .then(function(d) {
+    mnFetch('<%=toggle_url%>', 'POST', { enabled: enabled ? '1' : '0' }, function(d) {
             cb.disabled = false;
             if (d && d.success) {
                 if (badge) {
@@ -159,8 +154,7 @@ function toggleRemoteMonitor(cb) {
                 cb.checked = !enabled;
                 if (msg) msg.textContent = '✗ ' + ((d && d.message) || '保存失败');
             }
-        })
-        .catch(function(e) {
+        }, function(e) {
             cb.disabled = false;
             cb.checked = !enabled;
             if (msg) msg.textContent = '✗ 请求失败: ' + e;

@@ -49,7 +49,7 @@ end
             <% end %>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <span class="mn-muted mn-small">对端 <strong><%=#endpoints%></strong> · 活跃 <strong class="mn-running"><%=tostring(active_count or 0)%></strong> · 下挂子网 <strong><%=total_subnets%></strong></span>
+            <span class="mn-muted mn-small">对端 <strong id="mn-peer-count"><%=#endpoints%></strong> · 活跃 <strong class="mn-running" id="mn-peer-active"><%=tostring(active_count or 0)%></strong> · 下挂子网 <strong id="mn-subnet-count"><%=total_subnets%></strong></span>
             <% if not is_guest then %>
             <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=zone">&#8644; 切换节点 / 网络区</a>
             <% else %>
@@ -65,8 +65,8 @@ end
 </div>
 
 <ul class="tabs">
-    <li<%= tab=='peers' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=peers">对端节点 <span class="mn-muted mn-small">(<%=#endpoints%>)</span></a></li>
-    <li<%= tab=='tree' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=tree">节点与子网树 <span class="mn-muted mn-small">(<%=total_subnets%>)</span></a></li>
+    <li<%= tab=='peers' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=peers">对端节点 <span class="mn-muted mn-small" id="mn-peer-tab-count">(<%=#endpoints%>)</span></a></li>
+    <li<%= tab=='tree' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=tree">节点与子网树 <span class="mn-muted mn-small" id="mn-subnet-tab-count">(<%=total_subnets%>)</span></a></li>
     <li<%= tab=='config' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=config">配置与密钥</a></li>
 </ul>
 
@@ -77,7 +77,11 @@ end
         <h3 style="margin:0;padding:0">对端节点</h3>
         <span class="mn-muted mn-small">仅展示端节点（下挂 LAN 网段见「节点与子网树」）</span>
     </div>
-
+    <div style="padding:0 1.25rem .75rem">
+        <button class="cbi-button" id="mn-peers-refresh" onclick="mnRefreshPeers()">刷新</button>
+        <span class="mn-muted mn-small" id="mn-peers-status" role="status">每 60 秒局部刷新</span>
+    </div>
+    <div id="mn-peers-content" data-tree-url="<%=node_url%>?tab=tree">
     <% if #endpoints == 0 then %>
     <p class="mn-muted mn-section-body"><%:No peers found in route.conf.%>
         <% if not has_node then %>
@@ -91,6 +95,9 @@ end
                 <tr class="tr">
                     <th class="th"><%:Node ID%></th>
                     <th class="th"><%:Virtual IP%></th>
+                    <th class="th">WAN IPv4</th>
+                    <th class="th">WAN IPv6</th>
+                    <th class="th">候选地址数</th>
                     <th class="th">链路</th>
                     <th class="th">时延</th>
                     <th class="th">下挂子网</th>
@@ -105,6 +112,9 @@ end
             <tr class="tr">
                 <td class="td"><code>#<%=pcdata(ep.node_id)%></code></td>
                 <td class="td"><code><%=pcdata(ep.virtual_ip or "—")%></code></td>
+                <td class="td"><code><%=pcdata(ep.wan_ipv4 or "—")%></code></td>
+                <td class="td"><code><%=pcdata(ep.wan_ipv6 or "—")%></code></td>
+                <td class="td"><%=pcdata(tostring(ep.avail_addrs or "—"))%></td>
                 <td class="td"><span class="mn-badge <%=bcls%>"><%=blbl%></span></td>
                 <td class="td"><%=ep.latency_ms and (pcdata(ep.latency_ms) .. " ms") or "—"%></td>
                 <td class="td">
@@ -121,6 +131,7 @@ end
         </table>
     </div>
     <% end %>
+    </div>
 </div>
 
 <% elseif tab == "tree" then %>
@@ -285,7 +296,7 @@ end
     <div id="mn-tab-keys" style="display:block;padding:0 1.25rem 1rem">
     <%
     local pkey = priv_key or ""
-    local pkey_show = (#pkey >= 16) and (pkey:sub(1,8) .. "******" .. pkey:sub(-8)) or (pkey ~= "" and "****" or "")
+    local pkey_show = pkey ~= "" and "已配置" or ""
     local pub_key_path = string.format("%s/%s/security/%s.public", util_m.GNB_CONF_DIR, cur_nid_str, cur_nid_str)
     local pub_key_raw = util_m.trim(util_m.read_file(pub_key_path) or "")
     local pub_preview = (#pub_key_raw >= 16) and (pub_key_raw:sub(1,8) .. "******" .. pub_key_raw:sub(-8)) or pub_key_raw
@@ -376,9 +387,13 @@ window.mnNodeImportFile = function(input) {
                 if (!data.node_id) { mnShowToast(data.message || '<%:Parse failed%>', 'error'); return; }
                 var msg = 'Node #' + data.node_id + '\nnode.conf: ' + (data.has_node_conf ? '✓' : '✗') + '  route.conf: ' + (data.has_route ? '✓' : '✗') + '\nConfirm import?';
                 if (!confirm(msg)) return;
-                mnFetch(_mnApiBase() + 'node_import', 'POST', { step: 'apply', tmp_dir: data.tmp_dir, node_id: data.node_id, archive_path: data.archive_path || '' },
+                mnFetch(_mnApiBase() + 'node_import', 'POST', { step: 'apply', tmp_dir: data.tmp_dir, node_id: data.node_id },
                     function(res) {
-                        if (res.success) { mnShowToast('Imported #' + res.node_id, 'success'); setTimeout(function() { location.reload(); }, 1500); }
+                        if (res.success) {
+                            if (res.warning) { mnShowToast('配置已导入；临时文件清理失败：' + res.warning, 'error'); return; }
+                            mnShowToast('Imported #' + res.node_id, 'success');
+                            setTimeout(function() { location.reload(); }, 1500);
+                        }
                         else mnShowToast(res.message || 'Import failed', 'error');
                     },
                     function(err) { mnShowToast(err, 'error'); }
@@ -404,6 +419,7 @@ window.mnNodeSaveConfig = function(configType) {
 };
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (document.getElementById('mn-peers-content')) mnRefreshPeers();
     window.mnSwitchTab = function(tabName, liEl) {
         var tabs = ['keys', 'peers'];
         for (var i = 0; i < tabs.length; i++) {

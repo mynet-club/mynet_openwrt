@@ -1,4 +1,5 @@
 <script>
+window._mnToken = <%=require('luci.jsonc').stringify(token or luci.dispatcher.context.authtoken or '')%>;
 window._mnI18n = {
     'Request in progress, please wait':'<%:Request in progress, please wait%>',
     'Operation failed':'<%:Operation failed%>',

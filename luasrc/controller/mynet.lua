@@ -38,7 +38,7 @@ function index()
     ).dependent = false
 
     entry({"admin", "services", "mynet", "logout"},
-        call("action_logout"),
+        post("action_logout"),
         nil
     ).dependent = false
 
@@ -48,7 +48,7 @@ function index()
         nil
     ).dependent = false
     entry({"admin", "services", "mynet", "zones", "select"},
-        call("action_zones_select"),
+        post("action_zones_select"),
         nil
     ).dependent = false
 
@@ -83,7 +83,7 @@ function index()
     ).dependent = false
 
     entry({"admin", "services", "mynet", "wizard", "select_node"},
-        call("action_wizard_select_node"),
+        post("action_wizard_select_node"),
         nil
     ).dependent = false
 
@@ -93,7 +93,7 @@ function index()
         _("Settings"), 50
     )
     entry({"admin", "services", "mynet", "settings", "save"},
-        call("action_settings_save"),
+        post("action_settings_save"),
         nil
     )
 
@@ -112,7 +112,7 @@ function index()
         _("Operations"), 45
     ).dependent = false
     entry({"admin", "services", "mynet", "service", "op"},
-        call("action_service_op"),
+        post("action_service_op"),
         nil
     ).dependent = false
 
@@ -127,26 +127,26 @@ function index()
     entry({"admin", "services", "mynet", "api", "node_info"},      call("api_get_node_info")       ).dependent = false
     entry({"admin", "services", "mynet", "api", "nodes"},          call("api_get_nodes")           ).dependent = false
     entry({"admin", "services", "mynet", "api", "zones"},          call("api_get_zones")           ).dependent = false
-    entry({"admin", "services", "mynet", "api", "vpn_start"},      call("api_vpn_start")           ).dependent = false
-    entry({"admin", "services", "mynet", "api", "vpn_stop"},       call("api_vpn_stop")            ).dependent = false
-    entry({"admin", "services", "mynet", "api", "vpn_restart"},    call("api_vpn_restart")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_config"},    call("api_node_refresh_config") ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_save_key"},  call("api_node_save_key")       ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_switch"},    call("api_node_switch")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_gen_key"},   call("api_node_gen_key")        ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_save_conf"}, call("api_node_save_config")    ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_import"},    call("api_node_import_config")  ).dependent = false
-    entry({"admin", "services", "mynet", "api", "node_claim_token"}, call("api_node_claim_token")  ).dependent = false
+    entry({"admin", "services", "mynet", "api", "vpn_start"},      post("api_vpn_start")           ).dependent = false
+    entry({"admin", "services", "mynet", "api", "vpn_stop"},       post("api_vpn_stop")            ).dependent = false
+    entry({"admin", "services", "mynet", "api", "vpn_restart"},    post("api_vpn_restart")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_config"},    post("api_node_refresh_config") ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_save_key"},  post("api_node_save_key")       ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_switch"},    post("api_node_switch")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_gen_key"},   post("api_node_gen_key")        ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_save_conf"}, post("api_node_save_config")    ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_import"},    post("api_node_import_config")  ).dependent = false
+    entry({"admin", "services", "mynet", "api", "node_claim_token"}, post("api_node_claim_token")  ).dependent = false
     -- 服务控制 API
     entry({"admin", "services", "mynet", "api", "svc_start"},      call("api_svc_start")           ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_stop"},       call("api_svc_stop")            ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_restart"},    call("api_svc_restart")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_start"},   call("api_mynetd_start")        ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_stop"},    call("api_mynetd_stop")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_restart"}, call("api_mynetd_restart")      ).dependent = false
-    entry({"admin", "services", "mynet", "api", "remote_monitor_toggle"}, call("api_remote_monitor_toggle")).dependent = false
-    entry({"admin", "services", "mynet", "api", "os_route_add"},   call("api_os_route_add")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "os_route_del"},   call("api_os_route_del")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "mynetd_start"},   post("api_mynetd_start")        ).dependent = false
+    entry({"admin", "services", "mynet", "api", "mynetd_stop"},    post("api_mynetd_stop")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "mynetd_restart"}, post("api_mynetd_restart")      ).dependent = false
+    entry({"admin", "services", "mynet", "api", "remote_monitor_toggle"}, post("api_remote_monitor_toggle")).dependent = false
+    entry({"admin", "services", "mynet", "api", "os_route_add"},   post("api_os_route_add")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "os_route_del"},   post("api_os_route_del")         ).dependent = false
 
     -- GNB Monitor（已合并到 Service 页，保留路由）
     entry({"admin", "services", "mynet", "gnb"},
@@ -155,7 +155,7 @@ function index()
     ).dependent = false
     entry({"admin", "services", "mynet", "api", "gnb_nodes"}, call("api_gnb_monitor_data")).dependent = false
     -- GNB 自动安装
-    entry({"admin", "services", "mynet", "api", "gnb_auto_install"}, call("api_gnb_auto_install")).dependent = false
+    entry({"admin", "services", "mynet", "api", "gnb_auto_install"}, post("api_gnb_auto_install")).dependent = false
     entry({"admin", "services", "mynet", "api", "gnb_install_status"}, call("api_gnb_install_status")).dependent = false
     -- GNB 直接启停（节点页 Start/Stop/Restart 按鈕）
     entry({"admin", "services", "mynet", "api", "gnb_start"},   call("api_gnb_start")  ).dependent = false
@@ -172,13 +172,13 @@ function index()
     entry({"admin", "services", "mynet", "api", "logs_tail"},       call("api_logs_tail")       ).dependent = false
     -- 配置校验
     entry({"admin", "services", "mynet", "api", "validate_config"},  call("api_validate_config")  ).dependent = false
-    entry({"admin", "services", "mynet", "api", "auto_repair"},      call("api_auto_repair")      ).dependent = false
+    entry({"admin", "services", "mynet", "api", "auto_repair"},      post("api_auto_repair")      ).dependent = false
     -- 系统依赖（kmod-tun / bash / curl-tls）自动安装
-    entry({"admin", "services", "mynet", "api", "install_system_deps"}, call("api_install_system_deps")).dependent = false
+    entry({"admin", "services", "mynet", "api", "install_system_deps"}, post("api_install_system_deps")).dependent = false
     -- 防火墙管理
-    entry({"admin", "services", "mynet", "api", "fw_setup"},      call("api_fw_setup")     ).dependent = false
-    entry({"admin", "services", "mynet", "api", "fw_teardown"},   call("api_fw_teardown")  ).dependent = false
-    entry({"admin", "services", "mynet", "api", "fw_apply_masq"}, call("api_fw_apply_masq")).dependent = false
+    entry({"admin", "services", "mynet", "api", "fw_setup"},      post("api_fw_setup")     ).dependent = false
+    entry({"admin", "services", "mynet", "api", "fw_teardown"},   post("api_fw_teardown")  ).dependent = false
+    entry({"admin", "services", "mynet", "api", "fw_apply_masq"}, post("api_fw_apply_masq")).dependent = false
 
     -- 插件（Proxy/远程监控等，需登录）
     entry({"admin", "services", "mynet", "plugin"},
@@ -190,13 +190,13 @@ function index()
         nil
     ).dependent = false
     entry({"admin", "services", "mynet", "api", "proxy_status"},   call("api_proxy_status")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "proxy_start"},    call("api_proxy_start")    ).dependent = false
-    entry({"admin", "services", "mynet", "api", "proxy_stop"},     call("api_proxy_stop")     ).dependent = false
-    entry({"admin", "services", "mynet", "api", "proxy_reload"},   call("api_proxy_reload")   ).dependent = false
+    entry({"admin", "services", "mynet", "api", "proxy_start"},    post("api_proxy_start")    ).dependent = false
+    entry({"admin", "services", "mynet", "api", "proxy_stop"},     post("api_proxy_stop")     ).dependent = false
+    entry({"admin", "services", "mynet", "api", "proxy_reload"},   post("api_proxy_reload")   ).dependent = false
     entry({"admin", "services", "mynet", "api", "proxy_diagnose"}, call("api_proxy_diagnose") ).dependent = false
     entry({"admin", "services", "mynet", "api", "proxy_config"},   call("api_proxy_config")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "proxy_enable"},   call("api_proxy_enable")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "proxy_disable"},  call("api_proxy_disable")  ).dependent = false
+    entry({"admin", "services", "mynet", "api", "proxy_enable"},   post("api_proxy_enable")   ).dependent = false
+    entry({"admin", "services", "mynet", "api", "proxy_disable"},  post("api_proxy_disable")  ).dependent = false
     entry({"admin", "services", "mynet", "api", "proxy_net_detect"}, call("api_proxy_net_detect")).dependent = false
     entry({"admin", "services", "mynet", "api", "proxy_net_check"},  call("api_proxy_net_check") ).dependent = false
 
@@ -205,17 +205,17 @@ function index()
         call("action_guest"),
         nil
     ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_init"},     call("api_guest_init")     ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_init"},     post("api_guest_init")     ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_nodes"},    call("api_guest_nodes")    ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_add"},      call("api_guest_add_node") ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_delete"},   call("api_guest_delete")   ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_add"},      post("api_guest_add_node") ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_delete"},   post("api_guest_delete")   ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_export"},   call("api_guest_export")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_use"},      call("api_guest_use")      ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_use"},      post("api_guest_use")      ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_start"},    call("api_guest_start")    ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_stop"},     call("api_guest_stop")     ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_reset"},    call("api_guest_reset")    ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_import"},   call("api_guest_import")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "set_mode"},       call("api_set_mode")       ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_reset"},    post("api_guest_reset")    ).dependent = false
+    entry({"admin", "services", "mynet", "api", "guest_import"},   post("api_guest_import")   ).dependent = false
+    entry({"admin", "services", "mynet", "api", "set_mode"},       post("api_set_mode")       ).dependent = false
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -299,6 +299,20 @@ local function json_err(msg, code)
     http.write(util.json_encode({ success = false, message = msg }) or "{}")
 end
 
+local function require_post()
+    if http.getenv("REQUEST_METHOD") ~= "POST" then
+        http.header("Allow", "POST")
+        json_err("POST required", 405)
+        return false
+    end
+    local expected = disp.context and disp.context.authtoken
+    if type(expected) ~= "string" or expected == "" or http.formvalue("token") ~= expected then
+        json_err("invalid CSRF token", 403)
+        return false
+    end
+    return true
+end
+
 -- 获取当前区域上下文（模板公共数据）
 -- zone.json 优先；缺失时由 v2 权威（mode.json + profile.json）推导
 local function zone_ctx()
@@ -316,10 +330,11 @@ end
 local function gnb_ctl_query(node_id)
     local ctl     = util.gnb_ctl_bin()
     local mapfile = util.GNB_CONF_DIR .. "/" .. util.int_str(node_id) .. "/gnb.map"
-    if not ctl or not util.file_exists(mapfile) then return nil, nil end
-    local out = util.exec(util.shell_escape(ctl) .. " -s -b "
-        .. util.shell_escape(mapfile) .. " 2>&1") or ""
-    return sys_m.parse_gnb_nodes(out), out
+    if not ctl or not util.file_exists(mapfile) then return nil, nil, "GNB monitor unavailable" end
+    local out, code = util.exec_status(util.shell_escape(ctl) .. " -s -b "
+        .. util.shell_escape(mapfile) .. " 2>&1")
+    if code ~= 0 then return nil, nil, "GNB monitor query failed" end
+    return sys_m.parse_gnb_nodes(out or ""), out
 end
 
 -- 服务启动错误 → 用户友好的提示 + 操作引导
@@ -507,6 +522,7 @@ end
 
 -- 登录页（GET 显示，POST 处理）
 function action_login()
+    if http.getenv("REQUEST_METHOD") == "POST" and not require_post() then return end
     -- 已登录（非 guest 模式）且是 GET → 跳转控制台
     local c = cred_m.load()
     local is_guest = cfg_m.get_mode() == "guest"
@@ -572,6 +588,7 @@ end
 
 -- 登出
 function action_logout()
+    if not require_post() then return end
     auth_m.logout()
     http.redirect(disp.build_url("admin/services/mynet/wizard") .. "?tab=landing")
 end
@@ -585,6 +602,7 @@ end
 
 -- 选择区域（POST）
 function action_zones_select()
+    if not require_post() then return end
     local c = require_auth()
     if not c then return end
 
@@ -740,6 +758,7 @@ end
 
 -- 保存设置（POST）— 简化版
 function action_settings_save()
+    if not require_post() then return end
     local c = auth_or_local()
     if not c then return end
 
@@ -878,6 +897,7 @@ end
 
 -- 向导：选择节点并写入配置（POST，优先走 v2 桥）
 function action_wizard_select_node()
+    if not require_post() then return end
     local c, err = auth_m.ensure_valid()
     if not c then
         http.redirect(disp.build_url("admin/services/mynet/login"))
@@ -956,14 +976,16 @@ local function read_nat_state()
 end
 
 function action_service()
-    local c = auth_or_local()
-
-    local is_guest = c.guest == true
-    local enable_out      = util.trim(util.exec("/etc/init.d/mynet enabled 2>/dev/null && echo enabled || echo disabled") or "")
-    local tun_iface       = cfg_m.get_vpn_interface()
-
-    local valid_tabs = { status=true, network=true, peers=true, log=true, diagnose=true }
     local active_tab = http.formvalue("tab") or "status"
+    if active_tab == "peers" then
+        http.redirect(disp.build_url("admin/services/mynet/node") .. "?tab=peers")
+        return
+    end
+    local c = auth_or_local()
+    local is_guest = c.guest == true
+    local enable_out = util.trim(util.exec("/etc/init.d/mynet enabled 2>/dev/null && echo enabled || echo disabled") or "")
+    local tun_iface = cfg_m.get_vpn_interface()
+    local valid_tabs = { status=true, network=true, log=true, diagnose=true }
     -- 兼容旧 tab 名
     if active_tab == "route" or active_tab == "firewall" then active_tab = "network" end
     if not valid_tabs[active_tab] then active_tab = "status" end
@@ -991,25 +1013,6 @@ function action_service()
         os_routes  = node_m.parse_system_routes(ip_route, tun_iface)
         nat_outbound, nat_inbound = read_nat_state()
         fw_info = sys_m.collect_firewall_info()
-    end
-
-    -- GNB Peers 数据（peers 标签按需加载）
-    local gnb_nodes, gnb_err, gnb_raw, gnb_ctl_path, gnb_map_path
-    if active_tab == "peers" then
-        local node_id  = cfg_m.get_node_id()
-        gnb_ctl_path   = util.gnb_ctl_bin()
-        gnb_map_path   = (node_id and util.int_str(node_id) ~= "0")
-            and util.GNB_CONF_DIR .. "/" .. util.int_str(node_id) .. "/gnb.map" or nil
-
-        if not gnb_ctl_path then
-            gnb_err = "gnb_ctl not found in PATH (/usr/bin, /usr/sbin, prefix/bin)"
-        elseif not gnb_map_path or not util.file_exists(gnb_map_path) then
-            gnb_err = gnb_map_path and ("gnb.map not found: " .. gnb_map_path) or "No node_id configured"
-        else
-            gnb_nodes, gnb_raw = gnb_ctl_query(node_id)
-            gnb_nodes = gnb_nodes or {}
-            gnb_raw   = gnb_raw or ""
-        end
     end
 
     -- Log 数据（log 标签按需加载）
@@ -1046,13 +1049,6 @@ function action_service()
         nat_outbound           = nat_outbound,
         nat_inbound            = nat_inbound,
         fw_info                = fw_info,
-        -- GNB Peers 数据
-        gnb_nodes              = gnb_nodes,
-        gnb_err                = gnb_err,
-        gnb_raw                = gnb_raw,
-        gnb_ctl                = gnb_ctl_path,
-        gnb_map                = gnb_map_path,
-        gnb_ts                 = os.time(),
         -- Log 数据
         log_content            = log_content,
         log_path               = log_path,
@@ -1064,6 +1060,7 @@ end
 
 -- 服务操作（POST）
 function action_service_op()
+    if not require_post() then return end
     local c = auth_or_local()
     if not c then return end
 
@@ -1104,8 +1101,9 @@ function action_service_op()
                 end
             else
                 -- enable/disable（autostart）是 procd 平台操作，仍走 init.d
-                util.exec_status("/etc/init.d/mynet " .. op .. " 2>&1")
-                ok_msg = (ok_msg or "") .. "mynet " .. op .. " ok"
+                local out, code = util.exec_status("/etc/init.d/mynet " .. op .. " 2>&1")
+                if code == 0 then ok_msg = (ok_msg or "") .. "mynet " .. op .. " ok"
+                else err_msg = util.trim(out or "") .. " (exit " .. tostring(code) .. ")" end
             end
         end
     -- 网络操作（从原 network_op 合并）
@@ -1125,30 +1123,18 @@ function action_service_op()
             else
                 err_msg = "mynetd/桥 不可用，无法应用路由（请检查服务）"
             end
-        elseif op == "reload_fw" then
-            local iface = cfg_m.get_vpn_interface()
-            if not util.file_exists(util.VPN_CONF) then
-                err_msg = "mynet.conf 不存在，请先配置节点"
-            elseif not util.file_exists(util.FIREWALL_SCRIPT) then
-                err_msg = "firewall.mynet 脚本不存在"
+        elseif op == "fw_repair" or op == "reload_fw" or op == "reload_fw_commit" or op == "fw_apply_masq" then
+            local fw_ok, fw_msg = sys_m.repair_firewall()
+            if fw_ok then
+                ok_msg = "防火墙已重载/修复: " .. (fw_msg or "")
             else
-                local env = "MYNET_HOME=" .. util.MYNET_HOME
-                local cmd = env .. " sh " .. util.FIREWALL_SCRIPT .. " start --interface " .. iface .. " 2>&1"
-                local out, code = util.exec_status(cmd)
-                ok_msg = "firewall apply: " .. (util.trim(out or "") ~= "" and util.trim(out) or "ok")
-                if code ~= 0 then err_msg = ok_msg; ok_msg = nil end
+                err_msg = "防火墙修复失败: " .. (fw_msg or "")
             end
-        elseif op == "reload_fw_commit" then
-            -- O5：UCI/fw4 细节收进平台脚本 firewall.mynet（LuCI 不再内联 uci/nft）
-            local out, code = util.exec_status("MYNET_HOME=" .. util.MYNET_HOME .. " sh " .. util.FIREWALL_SCRIPT .. " commit 2>&1")
-            ok_msg = "fw reload: " .. (util.trim(out or "") ~= "" and util.trim(out) or "ok")
-            if code ~= 0 then err_msg = ok_msg; ok_msg = nil end
-        elseif op == "initd_enable" then
-            util.exec_status("/etc/init.d/mynet enable 2>&1")
-            ok_msg = "autostart enabled"
-        elseif op == "initd_disable" then
-            util.exec_status("/etc/init.d/mynet disable 2>&1")
-            ok_msg = "autostart disabled"
+        elseif op == "initd_enable" or op == "initd_disable" then
+            local action = op == "initd_enable" and "enable" or "disable"
+            local out, code = util.exec_status("/etc/init.d/mynet " .. action .. " 2>&1")
+            if code == 0 then ok_msg = "autostart " .. action .. "d"
+            else err_msg = util.trim(out or "") .. " (exit " .. tostring(code) .. ")" end
         elseif op == "set_nat" then
             -- O5：UCI/fw4 细节收进平台脚本 firewall.mynet；LuCI 只调它（不再内联 uci/nft）。
             -- nat_type 必须白名单（会拼进 shell）。
@@ -1178,25 +1164,19 @@ function action_service_op()
             else
                 err_msg = "防火墙清除失败: " .. (fw_msg or "")
             end
-        elseif op == "fw_apply_masq" then
-            local fw_ok, fw_msg = sys_m.apply_firewall_masq()
-            if fw_ok then
-                ok_msg = "Masq 规则已应用: " .. (fw_msg or "")
-            else
-                err_msg = "Masq 应用失败: " .. (fw_msg or "")
-            end
+        else
+            err_msg = "invalid network operation"
         end
+    else
+        err_msg = "invalid service"
     end
-
-    -- 短暂等待让进程状态更新
-    os.execute("sleep 1")
 
     -- AJAX 请求返回 JSON
     if http.formvalue("_ajax") == "1" then
         if err_msg then
             json_err(err_msg)
         else
-            json_ok({ message = ok_msg or "ok" })
+            json_ok({ success = true, message = ok_msg or "ok" })
         end
         return
     end
@@ -1368,6 +1348,7 @@ local function vpn_lifecycle(action)
 end
 
 function api_vpn_start()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local ok, code, detail = vpn_lifecycle("start")
@@ -1379,6 +1360,7 @@ function api_vpn_start()
 end
 
 function api_vpn_stop()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local ok, code, detail = vpn_lifecycle("stop")
@@ -1390,6 +1372,7 @@ function api_vpn_stop()
 end
 
 function api_vpn_restart()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local ok, code, detail = vpn_lifecycle("restart")
@@ -1401,6 +1384,7 @@ function api_vpn_restart()
 end
 
 function api_node_refresh_config()
+    if not require_post() then return end
     if not require_api_auth() then return end
 
     local node_id = parse_node_id()
@@ -1433,6 +1417,7 @@ end
 
 -- 保存私钥 API（POST: node_id, key_hex）
 function api_node_save_key()
+    if not require_post() then return end
     if not require_api_auth() then return end
 
     local node_id = parse_node_id()
@@ -1473,6 +1458,7 @@ local function _bridge_tenant()
 end
 
 function api_node_switch()
+    if not require_post() then return end
     if not require_api_auth() then return end
 
     local node_id = parse_node_id()
@@ -1506,6 +1492,7 @@ end
 -- 1. 将私钥保存到本地 {node_id}.key
 -- 2. 将公钥上传到服务器 PUT /nodes/{id}/keys
 function api_node_gen_key()
+    if not require_post() then return end
     if not require_api_auth() then return end
 
     local node_id = parse_node_id()
@@ -1540,6 +1527,7 @@ end
 
 -- 保存节点配置文件（address.conf / route.conf / node.conf）
 function api_node_save_config()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local config_type = http.formvalue("config_type") or ""
@@ -1628,8 +1616,20 @@ function api_node_save_config()
     json_ok(resp)
 end
 
+local function write_import_upload(raw, prefix)
+    local path, code = util.exec_status("mktemp " .. util.shell_escape("/tmp/" .. prefix .. "XXXXXX"))
+    path = util.trim(path or "")
+    if code ~= 0 or not path:match("^/tmp/" .. prefix .. "[%w]+$") then
+        return nil, "cannot create upload file"
+    end
+    local ok, err = util.write_file_secure(path, raw)
+    if not ok then os.remove(path); return nil, err or "cannot write upload file" end
+    return path
+end
+
 -- 导入配置包（两阶段：step=preview 或 step=apply）
 function api_node_import_config()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local step = http.formvalue("step") or "preview"
@@ -1658,26 +1658,18 @@ function api_node_import_config()
             json_err("base64 decode failed"); return
         end
 
-        -- 写入临时文件
-        local suffix = ext:match("%.zip$") and ".zip" or ".tar.gz"
-        local tmp_file = "/tmp/mynet_node_upload_" .. os.time() .. suffix
-        util.write_file(tmp_file, raw)
-
+        local tmp_file, upload_err = write_import_upload(raw, "mynet_node_upload_")
+        if not tmp_file then json_err(upload_err, 500); return end
         local preview, err = node_m.import_preview(tmp_file, filename)
-        if not preview then
-            os.execute("rm -f '" .. tmp_file .. "'")
-            json_err(err or "preview failed"); return
-        end
-        preview.archive_path = tmp_file
+        os.remove(tmp_file)
+        if not preview then json_err(err or "preview failed"); return end
+        preview.success = true
         json_ok(preview)
 
     elseif step == "apply" then
         local tmp_dir  = http.formvalue("tmp_dir") or ""
         local node_id  = http.formvalue("node_id") or ""
-        local archive  = http.formvalue("archive_path") or ""
-
-        -- 安全检查
-        if not tmp_dir:match("^/tmp/mynet_node_import_%d+$") then
+        if not tmp_dir:match("^/tmp/mynet_node_import_[%w]+$") then
             json_err("invalid tmp_dir"); return
         end
         if not node_id:match("^%d+$") then
@@ -1685,14 +1677,10 @@ function api_node_import_config()
         end
 
         local ok, err = node_m.import_apply(tmp_dir, node_id)
-        -- 清理上传的压缩包
-        if archive:match("^/tmp/mynet_node_upload_%d+%.") then
-            os.execute("rm -f '" .. archive .. "'")
-        end
         if not ok then
             json_err(err or "import failed"); return
         end
-        json_ok({ success = true, node_id = node_id,
+        json_ok({ success = true, node_id = node_id, warning = err,
                    message = "Config imported for node #" .. node_id })
     else
         json_err("invalid step: must be 'preview' or 'apply'")
@@ -1827,6 +1815,7 @@ function api_validate_config()
 end
 
 function api_auto_repair()
+    if not require_post() then return end
     if not require_local_api() then return end
     local validator = require("luci.model.mynet.validator")
     local issues = validator.validate_config()
@@ -1980,7 +1969,7 @@ end
 function action_gnb_monitor()
     local c = auth_or_local()
     if not c then return end
-    http.redirect(disp.build_url("admin/services/mynet/service") .. "?tab=peers")
+    http.redirect(disp.build_url("admin/services/mynet/node") .. "?tab=peers")
 end
 
 function api_gnb_monitor_data()
@@ -1998,7 +1987,11 @@ function api_gnb_monitor_data()
         return
     end
 
-    local nodes = gnb_ctl_query(node_id) or {}
+    local nodes, _, query_err = gnb_ctl_query(node_id)
+    if not nodes then
+        json_err(query_err or "GNB monitor unavailable", 503)
+        return
+    end
 
     -- 序列化供 JSON（latency 转 ms）
     local result = {}
@@ -2019,7 +2012,8 @@ function api_gnb_monitor_data()
             is_local     = n.is_local,
         })
     end
-    json_ok({ success = true, ts = os.time(), nodes = result })
+    json_ok({ success = true, ts = os.time(), nodes = result,
+        endpoint_tree = node_m.get_endpoint_tree(node_id, nodes) })
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -2028,6 +2022,7 @@ end
 
 -- 触发后台自动安装（防重入）
 function api_gnb_auto_install()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local gnb_m  = require("luci.model.mynet.gnb_installer")
@@ -2037,6 +2032,7 @@ end
 
 -- 安装系统依赖：kmod-tun / bash / curl-tls / ca-bundle（不安装 gnb）
 function api_install_system_deps()
+    if not require_post() then return end
     if not require_local_api() then return end
 
     local gnb_m  = require("luci.model.mynet.gnb_installer")
@@ -2046,6 +2042,7 @@ end
 
 -- 防火墙 Zone 一键配置（创建 zone + forwarding + include）
 function api_fw_setup()
+    if not require_post() then return end
     if not require_local_api() then return end
     local ok, msg = sys_m.ensure_firewall_zone()
     json_ok({ success = ok, message = msg or "" })
@@ -2053,6 +2050,7 @@ end
 
 -- 防火墙 Zone 清除
 function api_fw_teardown()
+    if not require_post() then return end
     if not require_local_api() then return end
     local ok, msg = sys_m.remove_firewall_zone()
     json_ok({ success = ok, message = msg or "" })
@@ -2060,8 +2058,9 @@ end
 
 -- 防火墙 masq 规则重新应用
 function api_fw_apply_masq()
+    if not require_post() then return end
     if not require_local_api() then return end
-    local ok, msg = sys_m.apply_firewall_masq()
+    local ok, msg = sys_m.repair_firewall()
     json_ok({ success = ok, message = msg or "" })
 end
 
@@ -2078,6 +2077,7 @@ end
 -- ─────────────────────────────────────────────────────────────
 
 function api_mynetd_start()
+    if not require_post() then return end
     if not require_local_api() then return end
     if not util.file_exists("/etc/init.d/mynetd") then
         json_err("/etc/init.d/mynetd not found", 500); return
@@ -2091,6 +2091,7 @@ function api_mynetd_start()
 end
 
 function api_mynetd_stop()
+    if not require_post() then return end
     if not require_local_api() then return end
     if not util.file_exists("/etc/init.d/mynetd") then
         json_err("/etc/init.d/mynetd not found", 500); return
@@ -2104,6 +2105,7 @@ function api_mynetd_stop()
 end
 
 function api_mynetd_restart()
+    if not require_post() then return end
     if not require_local_api() then return end
     if not util.file_exists("/etc/init.d/mynetd") then
         json_err("/etc/init.d/mynetd not found", 500); return
@@ -2155,6 +2157,7 @@ function action_plugin()
 end
 
 function api_remote_monitor_toggle()
+    if not require_post() then return end
     if not require_local_api() then return end
     local v = util.trim(http.formvalue("enabled") or "")
     local enabled = (v == "1" or v == "true")
@@ -2165,52 +2168,33 @@ function api_remote_monitor_toggle()
     json_ok({ success = true, enabled = enabled })
 end
 
-function api_os_route_add()
+local function manage_system_route(action)
     if not require_local_api() then return end
+    local bin = util.mynet_bin()
+    if not bin then json_err("mynet binary not found", 503); return end
     local dest = util.trim(http.formvalue("dest") or "")
-    local dev  = util.trim(http.formvalue("dev") or "")
-    local via  = util.trim(http.formvalue("via") or "")
-    if dest == "" or not dest:match("^[%d%./]+$") then
-        json_err("目标网段/IP 格式无效", 400); return
-    end
-    if dev == "" and via == "" then
-        json_err("请指定出接口或网关 IP", 400); return
-    end
-    if dev ~= "" and not dev:match("^[%w%._%-]+$") then
-        json_err("网卡名格式无效", 400); return
-    end
-    if via ~= "" and not via:match("^[%d%.]+$") then
-        json_err("网关 IP 格式无效", 400); return
-    end
-    local cmd = "ip route replace " .. util.shell_escape(dest)
-    if via ~= "" then cmd = cmd .. " via " .. util.shell_escape(via) end
-    if dev ~= "" then cmd = cmd .. " dev " .. util.shell_escape(dev) end
+    local dev = util.trim(http.formvalue("dev") or "")
+    local via = util.trim(http.formvalue("via") or "")
+    local cmd = "MYNET_HOME=" .. util.shell_escape(util.MYNET_HOME) .. " "
+        .. util.shell_escape(bin) .. " route " .. action .. " --dest " .. util.shell_escape(dest)
+    if via ~= "" then cmd = cmd .. " --via " .. util.shell_escape(via) end
+    if dev ~= "" then cmd = cmd .. " --dev " .. util.shell_escape(dev) end
     local out, code = util.exec_status(cmd .. " 2>&1")
     if code ~= 0 then
-        json_err(util.trim(out or "添加路由失败"), 500); return
+        json_err(util.trim(out or "route operation failed"), code == 2 and 400 or 500)
+        return
     end
-    json_ok({ success = true, message = "已添加系统路由 " .. dest })
+    json_ok({ success = true, message = util.trim(out or "") })
+end
+
+function api_os_route_add()
+    if not require_post() then return end
+    manage_system_route("add")
 end
 
 function api_os_route_del()
-    if not require_local_api() then return end
-    local dest = util.trim(http.formvalue("dest") or "")
-    local dev  = util.trim(http.formvalue("dev") or "")
-    if dest == "" or dest == "default" or dest == "0.0.0.0/0" or dest:match("^127%.") or dest:match("^169%.254") then
-        json_err("受保护的系统路由禁止删除", 400); return
-    end
-    if not dest:match("^[%d%./]+$") then
-        json_err("目标路由格式无效", 400); return
-    end
-    local cmd = "ip route del " .. util.shell_escape(dest)
-    if dev ~= "" and dev ~= "—" and dev:match("^[%w%._%-]+$") then
-        cmd = cmd .. " dev " .. util.shell_escape(dev)
-    end
-    local out, code = util.exec_status(cmd .. " 2>&1")
-    if code ~= 0 then
-        json_err(util.trim(out or "删除路由失败"), 500); return
-    end
-    json_ok({ success = true, message = "已删除系统路由 " .. dest })
+    if not require_post() then return end
+    manage_system_route("del")
 end
 
 function action_proxy()
@@ -2309,6 +2293,7 @@ local function _proxy_current_enabled()
 end
 
 function api_proxy_start()
+    if not require_post() then return end
     if not require_local_api() then return end
     -- 分流归 Go（本地api 写意图 → apply 落地 → 刷周边）。桥不可用即失败：
     -- 不再回退 Lua 实现 —— 那会成为第二个 writer，与 Go 抢同一套 0xc8/200 对象
@@ -2320,6 +2305,7 @@ function api_proxy_start()
 end
 
 function api_proxy_stop()
+    if not require_post() then return end
     if not require_local_api() then return end
     -- 同 start：桥不可用即失败，不回退 Lua。
     local ok, msg = _proxy_via_bridge(false)
@@ -2329,6 +2315,7 @@ function api_proxy_stop()
 end
 
 function api_proxy_reload()
+    if not require_post() then return end
     if not require_local_api() then return end
     -- 按当前意图重投影（Go 无进程级 reload）。桥不可用即失败，不回退 Lua。
     local cur = _proxy_current_enabled()
@@ -2339,6 +2326,7 @@ function api_proxy_reload()
 end
 
 function api_proxy_enable()
+    if not require_post() then return end
     if not require_local_api() then return end
     -- 写走桥（Go 单一权威）。桥不可用即失败，不回退 Lua。
     local ok, msg = _proxy_via_bridge(true)
@@ -2348,6 +2336,7 @@ function api_proxy_enable()
 end
 
 function api_proxy_disable()
+    if not require_post() then return end
     if not require_local_api() then return end
     -- 停用同样走桥（enabled=false）。桥不可用即失败，不回退 Lua。
     local ok, msg = _proxy_via_bridge(false)
@@ -2401,6 +2390,7 @@ function api_proxy_diagnose()
 end
 
 function api_proxy_config()
+    if http.getenv("REQUEST_METHOD") == "POST" and not require_post() then return end
     if not require_local_api() then return end
 
     local proxy_m = require("luci.model.mynet.proxy")
@@ -2454,6 +2444,7 @@ end
 
 -- 初始化 Guest 网络
 function api_guest_init()
+    if not require_post() then return end
     if not check_rate_limit(10, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2511,6 +2502,7 @@ end
 
 -- 新增节点
 function api_guest_add_node()
+    if not require_post() then return end
     if not check_rate_limit(20, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2531,6 +2523,7 @@ end
 
 -- 删除节点
 function api_guest_delete()
+    if not require_post() then return end
     if not check_rate_limit(20, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2574,6 +2567,7 @@ end
 -- 启动 Guest GNB
 -- 切换 Guest 活跃节点（POST: node_id）
 function api_guest_use()
+    if not require_post() then return end
     if not check_rate_limit(10, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2611,6 +2605,7 @@ end
 
 -- 重置 Guest 网络
 function api_guest_reset()
+    if not require_post() then return end
     if not check_rate_limit(5, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2625,6 +2620,7 @@ end
 
 -- 导入配置包（两阶段：step=preview 或 step=apply）
 function api_guest_import()
+    if not require_post() then return end
     if not check_rate_limit(5, "guest") then
         json_err("rate limit", 429); return
     end
@@ -2650,28 +2646,18 @@ function api_guest_import()
         if not raw or #raw == 0 then
             json_err("base64 decode failed"); return
         end
-        local suffix = filename:lower():match("%.zip$") and ".zip" or ".tar.gz"
-        local tmp_tar = "/tmp/mynet_import_" .. os.time() .. suffix
-        util.write_file(tmp_tar, raw)
-
+        local tmp_tar, upload_err = write_import_upload(raw, "mynet_guest_upload_")
+        if not tmp_tar then json_err(upload_err, 500); return end
         local preview, err = guest_m.import_preview(tmp_tar, filename)
-        -- 保留 tar.gz 用于 apply 阶段
-        if not preview then
-            os.execute("rm -f '" .. tmp_tar .. "'")
-            json_err(err or "preview failed"); return
-        end
-        -- 把 tar 路径也存入 preview 供前端回传
-        preview.tar_path = tmp_tar
+        os.remove(tmp_tar)
+        if not preview then json_err(err or "preview failed"); return end
         preview.success = true
         json_ok(preview)
 
     elseif step == "apply" then
         local tmp_dir = http.formvalue("tmp_dir") or ""
         local node_id = http.formvalue("node_id") or ""
-        local tar_path = http.formvalue("tar_path") or ""
-
-        -- 安全检查：tmp_dir 必须在 /tmp/mynet_import_ 下
-        if not tmp_dir:match("^/tmp/mynet_import_%d+$") then
+        if not tmp_dir:match("^/tmp/mynet_import_[%w]+$") then
             json_err("invalid tmp_dir"); return
         end
         if not node_id:match("^%d+$") then
@@ -2679,16 +2665,14 @@ function api_guest_import()
         end
 
         local ok, err = guest_m.import_apply(tmp_dir, node_id)
-        -- 清理压缩包
-        if tar_path:match("^/tmp/mynet_import_%d+%.") then
-            os.execute("rm -f '" .. tar_path .. "'")
-        end
         if not ok then
             json_err(err or "import failed"); return
         end
-        -- 设置 guest 模式
-        cfg_m.set_mode("guest")
-        json_ok({ success = true, node_id = node_id })
+        local mode_ok, mode_err = cfg_m.set_mode("guest")
+        if not mode_ok then
+            json_err("配置已导入，但离线模式保存失败：" .. tostring(mode_err or "write failed")); return
+        end
+        json_ok({ success = true, node_id = node_id, warning = err })
     else
         json_err("invalid step: must be 'preview' or 'apply'")
     end
@@ -2696,6 +2680,7 @@ end
 
 -- 切换运行模式
 function api_set_mode()
+    if not require_post() then return end
     if not check_rate_limit(10, "api") then
         json_err("rate limit", 429); return
     end
@@ -2709,6 +2694,7 @@ end
 
 -- 免账号密码：凭云端签发的一次性 64-hex 引导 Token 认领节点（零用户 JWT 进路由器）
 function api_node_claim_token()
+    if not require_post() then return end
     if not check_rate_limit(10, "claim") then
         json_err("rate limit exceeded", 429); return
     end

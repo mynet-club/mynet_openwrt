@@ -72,13 +72,7 @@ local log_url  = luci.dispatcher.build_url('admin/services/mynet/log')
 
     function _doRefresh() {
         var lines = document.getElementById('mn-log-lines').value || 200;
-        fetch(base + 'logs_tail', {
-            method: 'POST',
-            headers: {'Content-Type':'application/x-www-form-urlencoded'},
-            body: 'lines=' + lines
-        })
-        .then(function(r){ return r.json(); })
-        .then(function(data){
+        mnFetch(base + 'logs_tail', 'POST', { lines: lines }, function(data){
             if (data.log !== undefined) {
                 var el = document.getElementById('mn-log-content');
                 if (el) {
@@ -90,8 +84,7 @@ local log_url  = luci.dispatcher.build_url('admin/services/mynet/log')
                 _countdown = 30;
                 _startCountdown();
             }
-        })
-        .catch(function(err){ console.error('log refresh:', err); });
+        }, function(err){ mnShowToast('日志刷新失败：' + err, 'error'); });
     }
 
     // Scroll to bottom on load

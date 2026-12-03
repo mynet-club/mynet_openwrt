@@ -3,7 +3,8 @@
 # 
 # 新架构说明:
 # - install/uninstall: 管理 network.mynet, zone, forwarding rules, include 脚本
-# - start: 仅管理 NAT masq 规则(幂等,检查后添加)
+# - start: 委托 Go firewall sync（运行产物唯一写入者）
+# - repair: 对齐已有 MyNet 绑定并重载，保持 NAT 设置，不重建 Go 产物
 # - stop: 不删除 masq(保持配置)
 #
 # 调用方式:
@@ -16,28 +17,14 @@
 # 生命周期:
 #   install:  创建 network.mynet(proto=none) + zone + forwarding + 注册 include
 #             此时不知道物理设备名，只创建逻辑网络结构
-#   start:    绑定 network.mynet.device + 写入 include 脚本 + 添加 masq 规则
+#   start:    委托 Go 同步运行产物和接口绑定（不是 NAT 保持操作）
+#   repair:   仅修复已有 network/zone 的 device，重载已保存的系统防火墙
+#             不重生成 Go 产物；保留 include 开关及其已有内容
 #   stop:     不删除 masq（保持配置）
 #   uninstall: 清理所有防火墙配置
 #
 # 说明:
 #   - 必须通过 --mynet-home 参数或 MYNET_HOME 环境变量指定安装目录
-
-# ============================================
-# 核心检查: MYNET_HOME 必须存在
-# ============================================
-if [ -z "${MYNET_HOME:-}" ]; then
-    echo "[firewall.mynet] FATAL: MYNET_HOME not set" >&2
-    echo "[firewall.mynet] MYNET_HOME must be provided via:" >&2
-    echo "[firewall.mynet]   1. Environment variable: export MYNET_HOME=/path/to/mynet" >&2
-    echo "[firewall.mynet]   2. Command parameter: --mynet-home /path/to/mynet" >&2
-    exit 1
-fi
-
-if [ ! -d "$MYNET_HOME" ]; then
-    echo "[firewall.mynet] FATAL: MYNET_HOME directory does not exist: $MYNET_HOME" >&2
-    exit 1
-fi
 
 # Default configuration (can be overridden by parameters)
 VPN_ZONE_NAME="mynet"
@@ -51,16 +38,19 @@ parse_arguments() {
     while [ $# -gt 0 ]; do
         case $1 in
             --interface|--vpn-interface|--vpn-interfaces)
+                [ "$#" -ge 2 ] || { echo "Missing value for $1" >&2; return 1; }
                 # 兼容多种参数名称
                 VPN_INTERFACES="$2"
                 shift 2
                 ;;
             --router-mode)
+                [ "$#" -ge 2 ] || { echo "Missing value for $1" >&2; return 1; }
                 # 保留以便手动指定，但通常使用自动检测
                 ROUTER_MODE="$2"
                 shift 2
                 ;;
             --mynet-home)
+                [ "$#" -ge 2 ] || { echo "Missing value for $1" >&2; return 1; }
                 MYNET_HOME="$2"
                 shift 2
                 ;;
@@ -305,10 +295,64 @@ nat_set() {
     /etc/init.d/firewall reload >/dev/null 2>&1
 }
 
-# 提交并重载 fw4（页面 reload_fw_commit）
+# repair 不是 install/start/sync：只对齐已有 MyNet 的接口绑定，重载已保存规则。
+# 不生成 Go include/NAT 产物，不改 masq、forwarding 或 include 开关。
+# UCI commit 是整包操作；存在该包 pending 时拒绝，绝不代用户提交。
+# 其他包的 pending 不影响 repair。失败后可能留下本次绑定修改，须用户检查。
+repair_firewall() {
+    local pending package zones line sec="" candidate name
+    case "$VPN_INTERFACES" in
+        ""|*[!a-zA-Z0-9_.-]*)
+            echo "repair: invalid or missing --interface" >&2; return 1 ;;
+    esac
+    [ "${#VPN_INTERFACES}" -le 15 ] || {
+        echo "repair: interface name too long" >&2; return 1;
+    }
+    # 提前检查所有可能被提交/重载的包，任何失败均不开始写入。
+    for package in firewall network; do
+        pending=$(uci changes "$package") || return $?
+        [ -z "$pending" ] || {
+            echo "repair: pending $package configuration; apply or discard it explicitly first" >&2
+            return 1
+        }
+    done
+    zones=$(uci show firewall) || return $?
+    while IFS= read -r line; do
+        case "$line" in
+            firewall.*=zone)
+                candidate=${line%=zone}
+                name=$(uci get "$candidate.name") || return $?
+                if [ "$name" = "$VPN_ZONE_NAME" ]; then
+                    [ -z "$sec" ] || {
+                        echo "repair: multiple MyNet zones; refusing ambiguous repair" >&2; return 1;
+                    }
+                    sec=$candidate
+                fi
+                ;;
+        esac
+    done <<EOF
+$zones
+EOF
+    [ -n "$sec" ] || {
+        echo "repair: MyNet zone missing; use explicit firewall setup" >&2; return 1;
+    }
+    name=$(uci get "network.$NETWORK_NAME") || return $?
+    [ "$name" = interface ] || {
+        echo "repair: network.mynet is not an interface; refusing repair" >&2; return 1;
+    }
+    # 只写 MyNet 自有的两个绑定；不调用会重建 NAT 的 mynet firewall sync。
+    uci set "network.$NETWORK_NAME.device=$VPN_INTERFACES" || return $?
+    uci set "$sec.device=$VPN_INTERFACES" || return $?
+    uci commit network || return $?
+    uci commit firewall || return $?
+    /etc/init.d/firewall reload || return $?
+    echo "MyNet firewall bindings repaired and saved rules reloaded (NAT settings preserved)"
+}
+
+# 旧入口不再整包提交用户 pending；调用方应显式使用 repair。
 fw_commit() {
-    uci commit firewall
-    /etc/init.d/firewall reload
+    echo "commit is disabled; use repair --interface <device> instead" >&2
+    return 1
 }
 
 # Install firewall configuration (called during installation)
@@ -642,13 +686,22 @@ show_status() {
 
 # Main function
 # Get the command (first argument)
-COMMAND="$1"
-shift
+COMMAND="${1:-}"
+[ "$#" -eq 0 ] || shift
 
-# Parse remaining arguments
-parse_arguments "$@"
+# 先解析 home，再验证并派生路径（支持只有 --mynet-home、没有环境变量）。
+parse_arguments "$@" || exit $?
+if [ -z "${MYNET_HOME:-}" ] || [ ! -d "$MYNET_HOME" ]; then
+    echo "[firewall.mynet] FATAL: MYNET_HOME must name an existing directory" >&2
+    exit 1
+fi
+INCLUDE_SCRIPT="$MYNET_HOME/scripts/firewall.mynet.include"
+LOGFILE="$MYNET_HOME/var/logs/firewall.mynet.log"
 
 case "$COMMAND" in
+    repair)
+        repair_firewall
+        ;;
     install)
         install_firewall
         ;;
@@ -677,7 +730,7 @@ case "$COMMAND" in
         ;;
     *)
         cat << 'EOF'
-Usage: $0 {install|uninstall|start|stop|restart|status|nat|commit} [OPTIONS]
+Usage: $0 {install|uninstall|start|stop|restart|status|nat|repair} [OPTIONS]
 
 COMMANDS:
   install   - Install MyNet firewall (zone, network, forwarding, include script)
@@ -695,6 +748,10 @@ COMMANDS:
   restart   - Restart MyNet firewall (stop + start)
               
   status    - Show MyNet firewall status
+
+  repair    - Repair existing MyNet device bindings and reload saved rules
+              Preserve NAT/forwarding/include settings; refuse firewall/network pending
+              Does not regenerate Go artifacts or perform first-time setup
 
 OPTIONS:
   --interface NAME       VPN device name (required, e.g., gnb_tun, wg0)

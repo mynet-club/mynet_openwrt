@@ -252,7 +252,10 @@
     <div class="cbi-page-actions">
         <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/service')%>"><%:Operations%></a>
         <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/settings')%>"><%:Settings%></a>
-        <a class="cbi-button cbi-button-remove" href="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>"><%:Logout%></a>
+        <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>" style="display:inline">
+            <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
+            <button type="submit" class="cbi-button cbi-button-remove"><%:Logout%></button>
+        </form>
     </div>
     <% end %>
 
@@ -277,7 +280,7 @@
     /* 健康检查一键修复 */
     window.mnHealthFix = function(api, btn) {
         if (api === 'vpn_start') { mnApi('vpn_start', null, btn); return; }
-        /* fw_setup / fw_apply_masq → 走 service_op */
+        /* fw_setup / fw_repair → 走 service_op */
         btn.disabled = true;
         var opUrl = '<%=luci.dispatcher.build_url("admin/services/mynet/service/op")%>';
         mnFetch(opUrl, 'POST', {service:'network', op:api, tab:'network', _ajax:'1'},

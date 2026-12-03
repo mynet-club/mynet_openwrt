@@ -14,7 +14,7 @@ local cur_nid_str = nid_fmt(node_id)
 <div class="cbi-section">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
         <h3 style="margin:0;padding:0"><%:System Check%></h3>
-        <button class="cbi-button cbi-button-apply" id="mn-diag-btn" onclick="mnRunDiagnose()">&#9654; <%:Run Diagnostics%></button>
+        <button class="cbi-button cbi-button-apply" id="mn-diag-btn" onclick="mnRunDiagnose()">重新诊断</button>
     </div>
     <p class="mn-muted mn-small" style="padding:0 1.25rem">
         <%:Checks file integrity, runtime status and GNB logs for node%> <code>#<%=cur_nid_str%></code>
@@ -49,6 +49,7 @@ local cur_nid_str = nid_fmt(node_id)
 
 <script>
 window.mnCurrentNodeId = "<%=cur_nid_str%>";
+document.addEventListener('DOMContentLoaded', function() { mnRunDiagnose(); });
 </script>
 
 <%+footer%>

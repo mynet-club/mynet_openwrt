@@ -16,9 +16,10 @@ function shellquote(s) {
 
 function run(cmd) {
 	const p = popen(cmd);
-	const out = p ? trim(p.read('all') ?? '') : '';
-	if (p) p.close();
-	return out;
+	if (!p)
+		return { out: '', code: -1 };
+	const out = trim(p.read('all') ?? '');
+	return { out: out, code: p.close() };
 }
 
 // 固定方法表：只读映射；argv 逐动作写死（不接受任意 argv）
@@ -123,7 +124,13 @@ function call(name, req) {
 		cmd += `-X POST -H 'Content-Type: application/json' --data ${shellquote(sprintf('%J', data))} `;
 	}
 
-	const out = run(cmd + shellquote(url));
+	let result;
+	try { result = run(cmd + shellquote(url)); }
+	catch (err) { return { success: false, error: 'daemon-unavailable' }; }
+	// HTTP 头已到也可能读 body 超时；必须同时检查 curl 退出状态。
+	if (result.code !== 0)
+		return { success: false, error: result.code == 28 ? 'timeout' : 'daemon-unavailable' };
+	const out = result.out;
 	const idx = rindex(out, '\n');
 	if (idx < 0)
 		return { success: false, error: 'daemon-unavailable' };
@@ -140,9 +147,16 @@ function call(name, req) {
 	if (substr(code, 0, 1) != '2')
 		return { success: false, error: 'upstream', status: +code, detail: substr(body, 0, 200) };
 
-	// localapi 自身已返回 {success,data} 信封 → 原样透传，避免 data.data 双层
-	try { return json(body); }
-	catch (e2) { return { success: true, raw: body }; }
+	let envelope;
+	try { envelope = json(body); }
+	catch (e2) { return { success: false, error: 'bad-json' }; }
+	// connect 返回 {success,stage,message,steps}，不强制要求 data。
+	// 不依赖宿主缺失的类型函数：JSON 对象起始符 + 严格布尔判定。
+	if (substr(trim(body), 0, 1) != '{' ||
+	    (envelope.success !== true && envelope.success !== false))
+		return { success: false, error: 'invalid-envelope' };
+	// 保留业务失败和原始字段，不再把非法 JSON 包装为成功。
+	return envelope;
 }
 
 const methods = {

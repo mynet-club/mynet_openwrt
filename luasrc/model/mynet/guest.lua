@@ -440,51 +440,12 @@ end
 -- @param filename  string  原始文件名（可选，用于检测格式）
 -- @return table preview_data, nil  |  nil, string error
 function M.import_preview(tar_path, filename)
-    if not util.file_exists(tar_path) then
-        return nil, "file not found"
-    end
-
-    -- 创建临时解压目录
-    local tmp_dir = "/tmp/mynet_import_" .. os.time()
-    os.execute("rm -rf '" .. tmp_dir .. "' && mkdir -p '" .. tmp_dir .. "'")
-
-    -- 按格式解压
-    local ext = (filename or tar_path):lower()
-    local _, code
-    if ext:match("%.zip$") then
-        _, code = util.exec_status(
-            "unzip -o -q '" .. tar_path .. "' -d '" .. tmp_dir .. "' 2>&1")
-    else
-        _, code = util.exec_status(
-            "tar xzf '" .. tar_path .. "' -C '" .. tmp_dir .. "' 2>&1")
-    end
-    if code ~= 0 then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "failed to extract archive"
-    end
-
-    -- 智能查找配置文件：在解压目录中递归搜索
-    local function find_file(name)
-        local result = util.trim(util.exec(
-            "find '" .. tmp_dir .. "' -name '" .. name .. "' -type f 2>/dev/null | head -1") or "")
-        if result ~= "" then return result end
-        return nil
-    end
-
-    local node_conf_path = find_file("node.conf")
-    if not node_conf_path then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "node.conf not found in archive"
-    end
-
-    -- 解析 node.conf → 提取 nodeid
-    local node_content = util.read_file(node_conf_path) or ""
-    local nodeid_str = node_content:match("^%s*nodeid%s+(%d+)")
-                    or node_content:match("\n%s*nodeid%s+(%d+)")
-    if not nodeid_str then
-        os.execute("rm -rf '" .. tmp_dir .. "'")
-        return nil, "node.conf does not contain a valid 'nodeid' line"
-    end
+    local tmp_dir, err, failed_tmp = util.extract_import(tar_path, filename, "guest")
+    if not tmp_dir then return nil, err, failed_tmp end
+    local bundle, berr = util.import_files(tmp_dir, "guest")
+    if not bundle then return nil, berr, tmp_dir end
+    local function find_file(name) return bundle.files[name] end
+    local node_content, nodeid_str = bundle.node_conf, bundle.node_id
 
     local route_conf_path   = find_file("route.conf")
     local address_conf_path = find_file("address.conf")
@@ -530,9 +491,7 @@ function M.import_preview(tar_path, filename)
 
     -- 查找对端公钥（ed25519/ 目录中的 .public 文件，排除自身）
     local peer_keys = {}
-    local ed_result = util.exec(
-        "find '" .. tmp_dir .. "' -path '*/ed25519/*.public' -type f 2>/dev/null") or ""
-    for ed_path in ed_result:gmatch("[^\n]+") do
+    for _, ed_path in ipairs(bundle.peers) do
         local fname = ed_path:match("([^/]+)%.public$")
         if fname and fname ~= nodeid_str then
             local pk_hex = util.trim(util.read_file(ed_path) or "")
@@ -560,7 +519,6 @@ function M.import_preview(tar_path, filename)
         route_peers    = route_peers,
         has_private_key = priv_key_hex ~= "",
         has_public_key  = pub_key_hex ~= "",
-        priv_fingerprint = fingerprint(priv_key_hex),
         pub_fingerprint  = fingerprint(pub_key_hex),
         peer_keys       = peer_keys,
     }
@@ -572,47 +530,16 @@ end
 -- @param node_id   string  节点 ID（字符串）
 -- @return bool, string|nil
 function M.import_apply(tmp_dir, node_id)
-    if not tmp_dir or not util.file_exists(tmp_dir) then
-        return false, "temp dir not found (expired?)"
+    local bundle, err = util.import_files(tmp_dir, "guest", node_id)
+    if not bundle then return false, err end
+    local active = util.load_mode_info()
+    if active and (active.form ~= "local" or active.node_id ~= bundle.node_id or active.active.driver == "wireguard") then
+        return false, "请先激活目标本地 GNB 节点，再导入离线配置；当前节点未改动"
     end
-
-    local nid_s    = util.int_str(node_id)
+    local nid_s = bundle.node_id
     local conf_dir = GNB_CONF_DIR .. "/" .. nid_s
-
-    -- 创建目标目录
-    os.execute("mkdir -p '" .. conf_dir .. "/security'")
-    os.execute("mkdir -p '" .. conf_dir .. "/ed25519'")
-
-    -- 智能复制：从临时目录中找到文件并复制到目标
-    local function copy_found(name, dest)
-        local src = util.trim(util.exec(
-            "find '" .. tmp_dir .. "' -name '" .. name .. "' -type f 2>/dev/null | head -1") or "")
-        if src ~= "" then
-            os.execute("cp -f '" .. src .. "' '" .. dest .. "'")
-            return true
-        end
-        return false
-    end
-
-    copy_found("node.conf",    conf_dir .. "/node.conf")
-    copy_found("route.conf",   conf_dir .. "/route.conf")
-    copy_found("address.conf", conf_dir .. "/address.conf")
-
-    -- 复制密钥
-    copy_found(nid_s .. ".private", conf_dir .. "/security/" .. nid_s .. ".private")
-    copy_found(nid_s .. ".public",  conf_dir .. "/security/" .. nid_s .. ".public")
-    -- 私钥权限
-    os.execute("chmod 600 '" .. conf_dir .. "/security/" .. nid_s .. ".private' 2>/dev/null")
-
-    -- 复制对端公钥（ed25519/*.public）
-    local ed_files = util.exec(
-        "find '" .. tmp_dir .. "' -path '*/ed25519/*.public' -type f 2>/dev/null") or ""
-    for ed_path in ed_files:gmatch("[^\n]+") do
-        local fname = ed_path:match("([^/]+%.public)$")
-        if fname then
-            os.execute("cp -f '" .. ed_path .. "' '" .. conf_dir .. "/ed25519/" .. fname .. "'")
-        end
-    end
+    local copied, copy_err = util.copy_import(bundle, conf_dir)
+    if not copied then return false, copy_err end
 
     -- 更新 guest.json — 根据 route.conf 中的对端构建节点列表
     local route_content = util.read_file(conf_dir .. "/route.conf") or ""
@@ -651,15 +578,25 @@ function M.import_apply(tmp_dir, node_id)
         created_at    = os.date("!%Y-%m-%dT%H:%M:%SZ"),
         nodes         = nodes,
     }
-    M.save_config(g)
+    local previous = util.read_file(GUEST_FILE)
+    local saved, save_err = M.save_config(g)
+    if not saved then return false, save_err end
 
-    -- 生成 mynet.conf
-    cfg.generate_mynet_conf(tonumber(nid_s) or 0)
-
-    -- 清理临时目录
-    os.execute("rm -rf '" .. tmp_dir .. "'")
-
-    return true, nil
+    local configured, config_err = cfg.generate_mynet_conf(nid_s)
+    if not configured then
+        local restored, restore_err
+        if previous ~= nil then
+            restored, restore_err = util.write_file(GUEST_FILE, previous)
+        else
+            restored, restore_err = os.remove(GUEST_FILE)
+        end
+        if not restored then
+            return false, tostring(config_err) .. "; guest config rollback failed: " .. tostring(restore_err)
+        end
+        return false, config_err
+    end
+    local cleaned, clean_err = util.cleanup_import(tmp_dir, "guest")
+    return true, not cleaned and clean_err or nil
 end
 
 return M

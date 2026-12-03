@@ -1,0 +1,72 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+// Executes the bridge's JS-compatible subset with ucode/transport stubs, not a rpcd host.
+const source = fs.readFileSync(path.join(__dirname, '../luasrc/usr/lib/rpcd/ucode/mynet.uc'), 'utf8')
+    .replace("import { popen } from 'fs';", '');
+function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
+    const commands = [];
+    const context = {
+        popen(cmd) {
+            commands.push(cmd);
+            return { read: () => `${body}\n${status}`, close: () => exit };
+        },
+        trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
+        sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
+        substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
+        match: (s, re) => s.match(re), length: v => v.length,
+    };
+    return { methods: vm.runInNewContext(`(function(){${source}})()`, context).mynet, commands };
+}
+for (const [label, body, status, exit, error] of [
+    ['non-JSON', '<html>gateway</html>', 200, 0, 'bad-json'],
+    ['null', 'null', 200, 0, 'invalid-envelope'],
+    ['array', '[]', 200, 0, 'invalid-envelope'],
+    ['missing success', '{}', 200, 0, 'invalid-envelope'],
+    ['string success', '{"success":"true"}', 200, 0, 'invalid-envelope'],
+    ['boolean', 'true', 200, 0, 'invalid-envelope'],
+    ['truncated success', '{"success":true}', 200, 28, 'timeout'],
+    ['failed transport', '{"success":true}', 200, 7, 'daemon-unavailable'],
+    ['failed close', '{"success":true}', 200, null, 'daemon-unavailable'],
+    ['conflict', '{}', 409, 0, 'operation-in-progress'],
+    ['unauthorized', '{}', 401, 0, 'session-rejected'],
+    ['forbidden', '{}', 403, 0, 'session-rejected'],
+    ['server error', '{}', 500, 0, 'upstream'],
+]) {
+    test(label, () => {
+        const res = bridge(body, status, exit).methods.status.call({});
+        assert.equal(res.success, false); assert.equal(res.error, error);
+    });
+}
+test('business failure stays failure', () => {
+    const res = bridge('{"success":false,"message":"rejected"}').methods.status.call({});
+    assert.equal(res.success, false); assert.equal(res.message, 'rejected');
+});
+test('connect without data remains valid', () => {
+    const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
+    assert.equal(res.success, true); assert.equal(res.stage, 'ready');
+});
+test('method table remains nineteen entries', () => assert.equal(Object.keys(bridge().methods).length, 19));
+test('String booleans and field whitelist', () => {
+    const b = bridge();
+    b.methods.apply.call({args:{start:'false',injected:'x'}});
+    assert.match(b.commands[0], /"start":false/); assert.doesNotMatch(b.commands[0], /injected/);
+});
+test('policy JSON stays nested', () => {
+    const b = bridge();
+    b.methods['proxy-set'].call({args:{policy:'{"enabled":false}'}});
+    assert.match(b.commands[0], /"policy":\{"enabled":false\}/);
+});
+test('unknown service never invokes transport', () => {
+    const b = bridge();
+    assert.equal(b.methods.service.call({args:{action:'status;id'}}).success, false);
+    assert.equal(b.commands.length, 0);
+});
+test('route apply uses fixed Go argv', () => {
+    const b = bridge(); b.methods['route-apply'].call({args:{argv:'evil'}});
+    assert.match(b.commands[0], /"argv":\["apply","--auto"\]/);
+    assert.doesNotMatch(b.commands[0], /evil/);
+});

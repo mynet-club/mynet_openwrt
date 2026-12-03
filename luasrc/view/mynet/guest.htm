@@ -19,16 +19,9 @@ local local_nid = nid_fmt(g.local_node_id)
 var _gBase = '<%=api_base%>/';
 
 function mnGuestFetch(action, method, body, cb) {
-    var opts = { method: method || 'GET', credentials: 'same-origin' };
-    if (body && method === 'POST') {
-        var fd = new FormData();
-        for (var k in body) fd.append(k, body[k]);
-        opts.body = fd;
-    }
-    fetch(_gBase + action, opts)
-        .then(function(r) { return r.json(); })
-        .then(function(d) { cb && cb(d); })
-        .catch(function(e) { cb && cb({ success: false, message: e.toString() }); });
+    mnFetch(_gBase + action, method || 'GET', body,
+        function(d) { if (cb) cb(d); },
+        function(e) { if (cb) cb({ success: false, message: e }); });
 }
 
 
@@ -209,10 +202,10 @@ function mnShowImportPreview(d) {
         ? '<span class="mn-badge mn-badge-ok">&#10003;</span>'
         : '<span class="mn-badge mn-badge-warn">&mdash;</span> <%:Missing%>';
     document.getElementById('mn-ip-priv').innerHTML = d.has_private_key
-        ? '<span class="mn-badge mn-badge-ok">&#10003;</span> <code class="mn-muted">' + (d.priv_fingerprint || '') + '</code>'
+        ? '<span class="mn-badge mn-badge-ok">已配置</span>'
         : '<span class="mn-badge mn-badge-warn">&mdash;</span> <%:Missing%>';
     document.getElementById('mn-ip-pub').innerHTML = d.has_public_key
-        ? '<span class="mn-badge mn-badge-ok">&#10003;</span> <code class="mn-muted">' + (d.pub_fingerprint || '') + '</code>'
+        ? '<span class="mn-badge mn-badge-ok">&#10003;</span> <code class="mn-muted">' + _esc(d.pub_fingerprint || '') + '</code>'
         : '<span class="mn-badge mn-badge-warn">&mdash;</span> <%:Missing%>';
     var peersHtml = '';
     if (d.peer_keys && d.peer_keys.length > 0) {
@@ -243,10 +236,14 @@ function mnImportConfirm() {
     mnGuestFetch('guest_import', 'POST', {
         step: 'apply',
         tmp_dir: _importData.tmp_dir,
-        node_id: _importData.node_id,
-        tar_path: _importData.tar_path
+        node_id: _importData.node_id
     }, function(d) {
         if (d && d.success) {
+            if (d.warning) {
+                errEl.textContent = '配置已导入；临时文件清理失败：' + d.warning;
+                errEl.style.display = '';
+                return;
+            }
             location.reload();
         } else {
             errEl.textContent = (d && d.message) || '<%:Import failed%>';

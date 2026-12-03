@@ -240,7 +240,9 @@ function M.dir_exists(path)
 end
 
 function M.ensure_dir(path)
-    os.execute("mkdir -p " .. M.shell_escape(path))
+    local _, code = M.exec_status("mkdir -p " .. M.shell_escape(path))
+    if code ~= 0 then return false, "cannot create directory: " .. path end
+    return true
 end
 
 function M.read_file(path)
@@ -251,24 +253,265 @@ function M.read_file(path)
     return c
 end
 
--- 写文件（自动创建父目录）
+-- 同目录原子替换：mktemp 从创建时即为 0600，失败不截断原配置。
+-- 普通配置也使用 0600，避免调用者漏标敏感文件造成私钥暴露窗口。
 function M.write_file(path, content)
     local dir = path:match("(.+)/[^/]+$")
-    if dir then M.ensure_dir(dir) end
-    local f = io.open(path, "w")
-    if not f then return false, "cannot write: " .. path end
-    f:write(content)
-    f:close()
+    if dir then
+        local ok, err = M.ensure_dir(dir)
+        if not ok then return false, err end
+    end
+    local out, code = M.exec_status("umask 077; mktemp " .. M.shell_escape(path .. ".XXXXXX"))
+    local tmp = M.trim(out or "")
+    if code ~= 0 or tmp:sub(1, #path + 1) ~= path .. "."
+        or not tmp:sub(#path + 2):match("^%w%w%w%w%w%w$") then
+        return false, "cannot create temporary file: " .. path
+    end
+    local function fail(err)
+        os.remove(tmp)
+        return false, err
+    end
+    local _, chmod_code = M.exec_status("chmod 600 " .. M.shell_escape(tmp))
+    if chmod_code ~= 0 then return fail("cannot chmod: " .. path) end
+    local f, err = io.open(tmp, "wb")
+    if not f then return fail(err or ("cannot write: " .. path)) end
+    local written, werr = f:write(content)
+    local closed, cerr = f:close()
+    if not written then return fail(werr or ("write failed: " .. path)) end
+    if not closed then return fail(cerr or ("close failed: " .. path)) end
+    local renamed, rerr = os.rename(tmp, path)
+    if not renamed then return fail(rerr or ("rename failed: " .. path)) end
     return true
 end
 
--- 写文件并设置权限 0600（敏感文件：credential / private key）
 function M.write_file_secure(path, content)
-    local ok, err = M.write_file(path, content)
-    if ok then
-        os.execute("chmod 600 '" .. path .. "' 2>/dev/null")
+    return M.write_file(path, content)
+end
+
+-- 导入包只把白名单成员的 stdout 写成普通文件；绝不让 tar/unzip 写归档路径。
+-- 路径与类型先完整验证，再解出配置/密钥；临时目录只在应用成功后清理。
+local function import_relative(name)
+    if type(name) ~= "string" or name:sub(1, 1) == "/" or name:find("[^%w_./%-]") then return nil end
+    while name:sub(1, 2) == "./" do name = name:sub(3) end
+    name = name:gsub("/$", "")
+    if name == "" or name == "." then return "" end
+    if name:sub(1, 1) == "-" or name:find("//", 1, true) then return nil end
+    for part in name:gmatch("[^/]+") do
+        if part == "." or part == ".." then return nil end
     end
-    return ok, err
+    return name
+end
+
+local function import_wanted(name)
+    local base = name:match("([^/]+)$") or ""
+    return base == "node.conf" or base == "route.conf" or base == "address.conf"
+        or base:match("^%d+%.private$") or base:match("^%d+%.public$")
+end
+
+function M.valid_import_dir(path, kind)
+    local prefix = kind == "node" and "/tmp/mynet_node_import_" or "/tmp/mynet_import_"
+    return type(path) == "string" and path:sub(1, #prefix) == prefix
+        and path:sub(#prefix + 1):match("^%w%w%w%w%w%w$") ~= nil
+end
+
+-- ZIP central-directory 元数据用于拒绝链接、特殊文件、加密/ZIP64/多卷包。
+-- 解码不依赖 bit 库，兼容目标 Lua 5.1。
+local function zip_members(path)
+    local f = io.open(path, "rb")
+    if not f then return nil, "cannot read zip" end
+    local data = f:read(8 * 1024 * 1024 + 1)
+    f:close()
+    if not data or #data > 8 * 1024 * 1024 then return nil, "zip too large" end
+    local function le(pos, n)
+        if pos < 1 or pos + n - 1 > #data then return nil end
+        local v = 0
+        for i = n - 1, 0, -1 do v = v * 256 + data:byte(pos + i) end
+        return v
+    end
+    local eocd
+    for p = #data - 21, math.max(1, #data - 65557), -1 do
+        if data:sub(p, p + 3) == "PK\005\006" and p + 21 + (le(p + 20, 2) or -1) == #data then
+            eocd = p; break
+        end
+    end
+    if not eocd or le(eocd + 4, 2) ~= 0 or le(eocd + 6, 2) ~= 0
+        or le(eocd + 8, 2) ~= le(eocd + 10, 2) then return nil, "unsupported zip directory" end
+    local count, size, offset = le(eocd + 10, 2), le(eocd + 12, 4), le(eocd + 16, 4)
+    if count > 4096 or offset + size ~= eocd - 1 then return nil, "invalid zip directory" end
+    local members, pos = {}, offset + 1
+    for _ = 1, count do
+        if data:sub(pos, pos + 3) ~= "PK\001\002" or pos + 45 >= eocd then
+            return nil, "invalid zip entry"
+        end
+        local nl, xl, cl = le(pos + 28, 2), le(pos + 30, 2), le(pos + 32, 2)
+        local mode = math.floor(le(pos + 38, 4) / 65536)
+        local kind = math.floor(mode / 4096) % 16
+        if (kind ~= 0 and kind ~= 8 and kind ~= 4) or le(pos + 8, 2) % 2 ~= 0
+            or le(pos + 34, 2) ~= 0 or le(pos + 24, 4) > 2 * 1024 * 1024 then
+            return nil, "unsupported zip entry type/size"
+        end
+        local name = data:sub(pos + 46, pos + 45 + nl)
+        pos = pos + 46 + nl + xl + cl
+        if pos > eocd then return nil, "truncated zip entry" end
+        members[#members + 1] = { name = name, directory = kind == 4 or name:sub(-1) == "/" }
+    end
+    if pos ~= eocd then return nil, "invalid zip directory size" end
+    return members
+end
+
+function M.extract_import(archive, filename, kind)
+    if type(archive) ~= "string" or archive:sub(1, 1) ~= "/" or archive:find("%z")
+        or not M.file_exists(archive) then return nil, "file not found" end
+    local zipped = (filename or archive):lower():match("%.zip$") ~= nil
+    local members, err
+    if zipped then
+        members, err = zip_members(archive)
+    else
+        local names, code = M.exec_status("tar -tzf " .. M.shell_escape(archive))
+        if code ~= 0 then return nil, "cannot list archive" end
+        local types, tcode = M.exec_status("tar -tvzf " .. M.shell_escape(archive))
+        if tcode ~= 0 then return nil, "cannot inspect archive" end
+        for line in (types or ""):gmatch("[^\n]+") do
+            local t = line:sub(1, 1)
+            if t ~= "-" and t ~= "d" then return nil, "archive links/special files are not allowed" end
+        end
+        members = {}
+        for name in (names or ""):gmatch("[^\n]+") do
+            members[#members + 1] = { name = name, directory = name:sub(-1) == "/" }
+        end
+    end
+    if not members then return nil, err end
+    if #members == 0 or #members > 4096 then return nil, "invalid archive entry count" end
+    local seen, selected = {}, {}
+    for _, item in ipairs(members) do
+        local rel = import_relative(item.name)
+        if not rel or seen[rel] then return nil, "unsafe or duplicate archive path" end
+        seen[rel] = true
+        if not item.directory and rel ~= "" and import_wanted(rel) then
+            selected[#selected + 1] = { name = item.name, relative = rel }
+        end
+    end
+    local prefix = kind == "node" and "/tmp/mynet_node_import_" or "/tmp/mynet_import_"
+    local out, code = M.exec_status("umask 077; mktemp -d " .. M.shell_escape(prefix .. "XXXXXX"))
+    local tmp = M.trim(out or "")
+    if code ~= 0 or not M.valid_import_dir(tmp, kind) then return nil, "mktemp failed" end
+    for _, item in ipairs(selected) do
+        local dest = tmp .. "/" .. item.relative
+        local ok, derr = M.ensure_dir(dest:match("(.+)/[^/]+$"))
+        if not ok then return nil, derr, tmp end
+        -- ulimit 限制解压炸弹；不回显任何成员内容（可能是私钥）。
+        local cmd = zipped and "unzip -p " or "tar -xOzf "
+        local _, rc = M.exec_status("(umask 077; ulimit -f 4096 && " .. cmd
+            .. M.shell_escape(archive) .. " " .. M.shell_escape(item.name)
+            .. " > " .. M.shell_escape(dest) .. ")")
+        if rc ~= 0 then return nil, "failed to extract archive member", tmp end
+    end
+    return tmp
+end
+
+-- 重新验证服务端临时树：不信任客户端路径/节点 ID，不跟随链接，不用 find/cp shell。
+function M.import_files(tmp, kind, expected_id)
+    if not M.valid_import_dir(tmp, kind) then return nil, "invalid import directory" end
+    local fs = require("nixio.fs")
+    local root = fs.lstat(tmp)
+    if not root or root.type ~= "dir" then return nil, "temp dir not found (expired?)" end
+    local paths, count = {}, 0
+    local function walk(dir, depth)
+        if depth > 16 then return false, "import tree too deep" end
+        local iter = fs.dir(dir)
+        if not iter then return false, "cannot list import directory" end
+        for name in iter do
+            if name ~= "." and name ~= ".." then
+                if import_relative(name) ~= name or name:find("/", 1, true) then return false, "unsafe import path" end
+                count = count + 1
+                if count > 4096 then return false, "too many import files" end
+                local p = dir .. "/" .. name
+                local st = fs.lstat(p)
+                if not st then return false, "cannot stat import file" end
+                if st.type == "dir" then
+                    local ok, err = walk(p, depth + 1)
+                    if not ok then return false, err end
+                elseif st.type == "reg" then
+                    if (st.size or 0) > 2 * 1024 * 1024 then return false, "import file too large" end
+                    paths[#paths + 1] = p
+                else
+                    return false, "import links/special files are not allowed"
+                end
+            end
+        end
+        return true
+    end
+    local ok, err = walk(tmp, 0)
+    if not ok then return nil, err end
+    local files, peers = {}, {}
+    for _, path in ipairs(paths) do
+        local name = path:match("([^/]+)$")
+        if import_wanted(name) then
+            if files[name] and (not name:match("%.public$")
+                or M.read_file(files[name]) ~= M.read_file(path)) then
+                return nil, "ambiguous import file: " .. name
+            end
+            files[name] = path
+            if path:match("/ed25519/%d+%.public$") then peers[#peers + 1] = path end
+        end
+    end
+    local nc = files["node.conf"] and M.read_file(files["node.conf"])
+    local nodeid = nc and ("\n" .. nc .. "\n"):match("\n[ \t]*nodeid[ \t]+(%d+)[ \t\r]*\n")
+    if not nodeid or nodeid:match("^0+$") then return nil, "node.conf missing valid nodeid" end
+    if expected_id ~= nil and (not M.validate_node_id(expected_id) or M.int_str(expected_id) ~= nodeid) then
+        return nil, "import node ID mismatch"
+    end
+    local iface = nc:match("^%s*ifname%s+(%S+)") or nc:match("\n%s*ifname%s+(%S+)")
+    if iface and (#iface > 15 or not iface:match("^[%w_.%-]+$")) then return nil, "invalid interface name" end
+    for _, name in ipairs({ "node.conf", "route.conf", "address.conf", nodeid .. ".private", nodeid .. ".public" }) do
+        if not files[name] or M.read_file(files[name]) == nil then return nil, "missing required file: " .. name end
+    end
+    for _, spec in ipairs({ { nodeid .. ".private", 128 }, { nodeid .. ".public", 64 } }) do
+        if not M.validate_hex(M.trim(M.read_file(files[spec[1]]) or ""), spec[2]) then
+            return nil, "invalid key file: " .. spec[1]
+        end
+    end
+    return { files = files, peers = peers, node_id = nodeid, node_conf = nc }
+end
+
+function M.copy_import(bundle, dest)
+    -- 每一级均拒绝链接，防旧目录或被替换目录把写入带出节点树。
+    local fs = require("nixio.fs")
+    local current = ""
+    for part in dest:gmatch("[^/]+") do
+        current = current .. "/" .. part
+        local st = fs.lstat(current)
+        if st and st.type ~= "dir" then return false, "unsafe destination directory" end
+    end
+    local names = { "node.conf", "route.conf", "address.conf" }
+    local id = bundle.node_id
+    local copies = {}
+    for _, name in ipairs(names) do copies[#copies + 1] = { bundle.files[name], dest .. "/" .. name } end
+    for _, suffix in ipairs({ ".private", ".public" }) do
+        copies[#copies + 1] = { bundle.files[id .. suffix], dest .. "/security/" .. id .. suffix }
+    end
+    copies[#copies + 1] = { bundle.files[id .. ".public"], dest .. "/ed25519/" .. id .. ".public" }
+    for _, path in ipairs(bundle.peers) do
+        copies[#copies + 1] = { path, dest .. "/ed25519/" .. path:match("([^/]+)$") }
+    end
+    for _, sub in ipairs({ "/security", "/ed25519" }) do
+        local st = fs.lstat(dest .. sub)
+        if st and st.type ~= "dir" then return false, "unsafe destination directory" end
+    end
+    for _, pair in ipairs(copies) do
+        local content = M.read_file(pair[1])
+        if content == nil then return false, "cannot read import file" end
+        local ok, err = M.write_file_secure(pair[2], content)
+        if not ok then return false, err end
+    end
+    return true
+end
+
+function M.cleanup_import(tmp, kind)
+    if not M.valid_import_dir(tmp, kind) then return false, "invalid import directory" end
+    local _, code = M.exec_status("rm -rf " .. M.shell_escape(tmp))
+    if code ~= 0 then return false, "cannot clean import directory" end
+    return true
 end
 
 -- 加载 JSON 文件 → Lua table
@@ -300,7 +543,7 @@ end
 
 -- 校验 node_id：纯数字字符串或 number
 function M.validate_node_id(v)
-    if type(v) == "number" then return true end
+    if type(v) == "number" then return v > 0 and v < math.huge and v == math.floor(v) end
     if type(v) == "string" and v:match("^%d+$") then return true end
     return false
 end
@@ -596,7 +839,8 @@ function M.load_mode_info()
             local nid  = d.active and d.active.node_id or nil
             return {
                 form    = form,
-                node_id = (nid and nid ~= "") and M.int_str(nid) or nil,
+                node_id = (M.validate_node_id(nid) and not tostring(nid):match("^0+$"))
+                    and (type(nid) == "string" and nid or M.int_str(nid)) or nil,
                 active  = d.active or {},
                 raw     = d,
             }
@@ -608,9 +852,7 @@ end
 -- 当前节点 (node_id, form)：mode.json 优先，回落 mynet.conf 的 NODE_ID
 function M.active_node_id()
     local mi = M.load_mode_info()
-    if mi and mi.node_id and mi.node_id ~= "0" then
-        return mi.node_id, mi.form
-    end
+    if mi then return mi.node_id, mi.form end
     local conf = M.parse_bash_conf(M.VPN_CONF) or {}
     if conf.NODE_ID and conf.NODE_ID ~= "" then
         local n = tonumber(conf.NODE_ID)
@@ -627,6 +869,8 @@ function M.resolve_gnb_conf_root(node_id)
     local nid, form = M.active_node_id()
     if node_id then nid = M.int_str(node_id) end
     form = form or "local"
+    -- 存在 mode.json 时不跨 form/旧树猜测；缺失目录是未配置，不是切换授权。
+    if M.load_mode_info() then return M.CONF_DIR .. "/" .. form end
 
     local seen, roots = {}, {}
     for _, r in ipairs({

@@ -20,7 +20,9 @@ M.MYNETD_JSON             = util.CONF_DIR .. "/mynetd.json"
 
 function M.get_mode()
     local data = util.load_json_file(util.CONFIG_FILE)
-    return data and data.mode or nil
+    if data and data.mode then return data.mode end
+    local mi = util.load_mode_info()
+    return mi and (mi.form == "online" and "mynet" or "guest") or nil
 end
 
 function M.set_mode(mode)
@@ -35,15 +37,17 @@ end
 -- 返回: true（已配置）/ false（未配置或不完整）
 -- ─────────────────────────────────────────────────────────────
 function M.is_mynet_configured()
-    -- 1. mynet.conf 存在且有有效 NODE_ID
     local node_id = M.get_node_id()
     if not node_id or node_id == "0" then return false end
-    -- 2. 网络区已确定（zone.json 或 v2 的 mode.json/profile.json）
+    local mi = util.load_mode_info()
+    if mi then
+        if mi.form == "online" and (not mi.active.tenant_id or mi.active.tenant_id == "") then return false end
+        local dir = util.CONF_DIR .. "/" .. mi.form .. "/" .. node_id
+        local name = M.get_vpn_type() == "wireguard" and "wg.conf" or "node.conf"
+        return util.file_exists(dir .. "/" .. name)
+    end
     local zone = M.get_effective_zone(node_id)
-    if not zone or tostring(zone.zone_id) == "0" then return false end
-    -- 3. mynet.conf 文件存在
-    if not util.file_exists(util.VPN_CONF) then return false end
-    return true
+    return zone ~= nil and tostring(zone.zone_id) ~= "0" and util.file_exists(util.VPN_CONF)
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -159,34 +163,20 @@ function M.save_current_zone(zone_id, zone_name)
     })
 end
 
--- 有效网络区：zone.json 优先；缺失时从 v2 权威（mode.json active + profile.json）
--- 推导。v2 里「网络区」即 tenant（界面沿用 zone 命名，见 zone.lua 注释）。
--- 只读，不写盘（GET 不带副作用）。
+-- mode.json 的 active tenant 优先；仅旧布局读取 zone.json。只读，不写盘。
 function M.get_effective_zone(node_id)
-    local z = M.load_current_zone()
-    if z and tostring(z.zone_id) ~= "0" and z.zone_name and z.zone_name ~= "" then
-        return z
-    end
-
-    local mi = util.load_mode_info and util.load_mode_info() or nil
-    local active = mi and mi.active or nil
-    if active and active.tenant_id and util.int_str(active.tenant_id) ~= "0" then
-        local tid = util.int_str(active.tenant_id)
-        if tid:match("^%d+$") then
-            local prof = util.load_json_file(
-                util.CONF_DIR .. "/" .. (mi.form or "online") .. "/" .. tid .. "/profile.json")
-            local name = prof and (prof.tenant_name or prof.name) or ""
-            if name ~= "" then
-                return {
-                    zone_id   = tid,
-                    zone_name = name,
-                    tenant_id = tid,
-                    derived   = true,
-                }
-            end
-        end
-    end
-    return z
+    local mi = util.load_mode_info()
+    if not mi then return M.load_current_zone() end
+    local tid = mi.active.tenant_id
+    if mi.form ~= "online" or not tid or tostring(tid) == "0" then return nil end
+    tid = tostring(tid)
+    if not tid:match("^[%w_%-]+$") then return nil end
+    -- profile 是租户元数据；驱动文件仍在 conf/<form>/<nodeId>/，不嵌套 tenant。
+    local prof = util.load_json_file(util.CONF_DIR .. "/online/" .. tid .. "/profile.json")
+    return {
+        zone_id = tid, tenant_id = tid, derived = true,
+        zone_name = prof and (prof.tenant_name or prof.name) or tid,
+    }
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -201,20 +191,31 @@ end
 
 -- 快捷：VPN 类型（gnb 或 wireguard）
 function M.get_vpn_type()
+    local mi = util.load_mode_info()
+    if mi then return mi.active.driver == "wireguard" and "wireguard" or "gnb" end
     return M.load_vpn_conf().VPN_TYPE or "gnb"
 end
 
--- 快捷：VPN 网络接口名
+-- 新布局以激活节点唯一目录中的原生配置为准，不猜 /var/run 投影。
 function M.get_vpn_interface()
+    local mi = util.load_mode_info()
+    if mi then
+        local id = M.get_node_id()
+        if not id then return nil end
+        -- wg.conf 不声明设备名，不从长 node ID 猜接口。
+        if M.get_vpn_type() == "wireguard" then return nil end
+        local content = util.read_file(util.CONF_DIR .. "/" .. mi.form .. "/" .. id .. "/node.conf") or ""
+        local iface = content:match("^%s*ifname%s+(%S+)") or content:match("\n%s*ifname%s+(%S+)")
+        if iface and #iface <= 15 and iface:match("^[%w_.%-]+$") then return iface end
+        return nil
+    end
     return M.load_vpn_conf().VPN_INTERFACE or "gnb_tun"
 end
 
--- 快捷：mynet.conf 中配置的 NODE_ID（十进制字符串或 nil）
--- 注意：返回 string 而非 number，避免 Lua tostring() 产生科学计数法
+-- mode.json 是当前节点权威；仅无 mode.json 时兼容 mynet.conf。
 function M.get_node_id()
-    local v = M.load_vpn_conf().NODE_ID
-    if not v or v == "" then return nil end
-    return util.int_str(tonumber(v) or 0)
+    local id = util.active_node_id()
+    return id
 end
 
 -- 写入 mynet.conf 中的 NODE_ID（保留其余行不变）
@@ -245,6 +246,13 @@ end
 -- ─────────────────────────────────────────────────────────────
 function M.generate_mynet_conf(node_id)
     local nid_str = util.int_str(node_id or 0)
+    local active = util.load_mode_info()
+    if active then
+        if active.node_id ~= nid_str then
+            return false, "active node must be changed through the Go executor"
+        end
+        return true
+    end
     local vpn_type = M.get_vpn_type()
     local mynet_home = util.MYNET_HOME
 
