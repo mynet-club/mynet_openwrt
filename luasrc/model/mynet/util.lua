@@ -231,6 +231,14 @@ function M.file_exists(path)
     return false
 end
 
+-- 目录存在性。不能用 file_exists：fopen 对目录也能成功打开（Linux 上 open(O_RDONLY)
+-- 不报错，read 才报 EISDIR），会把目录误判成存在——这里拿它检「目录」会假阳。
+function M.dir_exists(path)
+    if not path or path == "" then return false end
+    local rc = os.execute("test -d " .. M.shell_escape(path))
+    return rc == 0 or rc == true
+end
+
 function M.ensure_dir(path)
     os.execute("mkdir -p " .. M.shell_escape(path))
 end
@@ -566,5 +574,119 @@ function M.nodeface_sign(method, path, ts, body, pub_hex)
     local sig_hex = M.hmac_sha256(pub_hex, sign_msg)
     return sig_hex and M.hex_to_base64(sig_hex) or nil
 end
+
+-- ─────────────────────────────────────────────────────────────
+-- 布局解析（配置树 v2+）
+--
+-- 执行器（mynet）把「每节点唯一存放位」放在 <home>/conf/<form>/<nodeid>/
+-- （form = local | online，见 mynet_agent/shared/utils/paths.go D4-E 段），
+-- 二进制统一在 <prefix>/bin（OpenWrt 即 /usr/bin）。旧 driver/gnb 布局只作
+-- 回退，供未迁移节点使用。
+--
+-- 本模块下面的常量为**加载期解析结果**（LuCI 每次请求新起一个 Lua 解释器，
+-- 等价于按请求解析），其余模块仍然按 `<root>/<nodeid>` 拼路径，语义不变。
+-- ─────────────────────────────────────────────────────────────
+
+-- 读 mode.json（conf/ 优先，旧 home 根只读兼容）
+function M.load_mode_info()
+    for _, p in ipairs({ M.CONF_DIR .. "/mode.json", M.MYNET_HOME .. "/mode.json" }) do
+        local d = M.load_json_file(p)
+        if d then
+            local form = (d.mode == "online") and "online" or "local"
+            local nid  = d.active and d.active.node_id or nil
+            return {
+                form    = form,
+                node_id = (nid and nid ~= "") and M.int_str(nid) or nil,
+                active  = d.active or {},
+                raw     = d,
+            }
+        end
+    end
+    return nil
+end
+
+-- 当前节点 (node_id, form)：mode.json 优先，回落 mynet.conf 的 NODE_ID
+function M.active_node_id()
+    local mi = M.load_mode_info()
+    if mi and mi.node_id and mi.node_id ~= "0" then
+        return mi.node_id, mi.form
+    end
+    local conf = M.parse_bash_conf(M.VPN_CONF) or {}
+    if conf.NODE_ID and conf.NODE_ID ~= "" then
+        local n = tonumber(conf.NODE_ID)
+        if n and n > 0 then
+            return M.int_str(n), (mi and mi.form) or "local"
+        end
+    end
+    return nil, (mi and mi.form) or "local"
+end
+
+-- gnb 节点配置根（含 <nodeid>/ 子目录的那一层）。调用方仍拼 "/<nodeid>"。
+-- 顺序：conf/<form> → conf/online → conf/local → driver/gnb/conf。
+function M.resolve_gnb_conf_root(node_id)
+    local nid, form = M.active_node_id()
+    if node_id then nid = M.int_str(node_id) end
+    form = form or "local"
+
+    local seen, roots = {}, {}
+    for _, r in ipairs({
+        M.CONF_DIR .. "/" .. form,
+        M.CONF_DIR .. "/online",
+        M.CONF_DIR .. "/local",
+        M.GNB_DRIVER_ROOT .. "/conf",
+    }) do
+        if not seen[r] then seen[r] = true; roots[#roots + 1] = r end
+    end
+
+    if nid and nid ~= "" and nid ~= "0" then
+        for _, r in ipairs(roots) do
+            local nd = r .. "/" .. nid
+            if M.dir_exists(nd) then return r end
+        end
+    end
+    -- 不知道 node_id 时：取第一个已有节点目录的根
+    for _, r in ipairs(roots) do
+        if M.dir_exists(r) then
+            local h = io.popen("ls -d " .. M.shell_escape(r) .. "/*/node.conf 2>/dev/null")
+            local hit = h and h:read("*l")
+            if h then h:close() end
+            if hit and hit ~= "" then return r end
+        end
+    end
+    return roots[1]
+end
+
+-- 在 PATH 与系统常见位里找可执行文件（文件存在即可，不判 +x：OpenWrt ipk 必 +x）
+function M.find_bin(name)
+    if not name or name == "" then return nil end
+    local dirs = {}
+    for d in (os.getenv("PATH") or ""):gmatch("[^:]+") do dirs[#dirs + 1] = d end
+    for _, d in ipairs({
+        "/usr/sbin", "/usr/bin", "/sbin", "/bin",
+        "/opt/mynet/bin", M.GNB_DRIVER_ROOT .. "/bin",
+    }) do
+        dirs[#dirs + 1] = d
+    end
+    for _, d in ipairs(dirs) do
+        local p = d .. "/" .. name
+        if M.file_exists(p) then return p end
+    end
+    return nil
+end
+
+do
+    local nid = M.active_node_id()
+    M.GNB_CONF_DIR = M.resolve_gnb_conf_root(nid)
+
+    local gnb_bin = M.find_bin("gnb")
+    if gnb_bin then
+        M.GNB_BIN_PATH = gnb_bin
+        M.GNB_BIN_DIR  = gnb_bin:match("^(.*)/[^/]+$") or M.GNB_BIN_DIR
+    end
+end
+
+function M.gnb_ctl_bin() return M.find_bin("gnb_ctl") end
+function M.gnb_bin_path() return M.GNB_BIN_PATH or M.find_bin("gnb") end
+function M.gnb_node_dir(node_id) return M.GNB_CONF_DIR .. "/" .. M.int_str(node_id) end
 
 return M

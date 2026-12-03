@@ -38,8 +38,8 @@ function M.is_mynet_configured()
     -- 1. mynet.conf 存在且有有效 NODE_ID
     local node_id = M.get_node_id()
     if not node_id or node_id == "0" then return false end
-    -- 2. zone 已选择
-    local zone = M.load_current_zone()
+    -- 2. 网络组已确定（zone.json 或 v2 的 mode.json/profile.json）
+    local zone = M.get_effective_zone(node_id)
     if not zone or tostring(zone.zone_id) == "0" then return false end
     -- 3. mynet.conf 文件存在
     if not util.file_exists(util.VPN_CONF) then return false end
@@ -109,18 +109,27 @@ function M.save_gnb_config(gnb_root, gnb_bin_path, system_gnb_path, use_system_g
 end
 
 -- 获取当前有效的 gnb 可执行文件路径
--- use_system_gnb=true → system_gnb_path；否则 → gnb_bin_path
+-- 顺序：显式配置（system）→ 配置路径 → PATH 解析（v2 起二进制归 <prefix>/bin）
 function M.get_gnb_bin()
     local gc = M.load_gnb_config()
-    if gc.use_system_gnb then
+    if gc.use_system_gnb and util.file_exists(gc.system_gnb_path) then
+        return gc.system_gnb_path
+    end
+    if gc.gnb_bin_path and util.file_exists(gc.gnb_bin_path) then
+        return gc.gnb_bin_path
+    end
+    local found = util.find_bin and util.find_bin("gnb") or nil
+    if found then return found end
+    if gc.system_gnb_path and util.file_exists(gc.system_gnb_path) then
         return gc.system_gnb_path
     end
     return gc.gnb_bin_path
 end
 
--- 获取 gnb 节点配置根目录（即 gnb_root/conf）
+-- 获取 gnb 节点配置根目录（含 <nodeid>/ 子目录的那一层）
+-- v2 布局下即 <home>/conf/<form>；旧 driver/gnb/conf 只作回退（util 加载期已解析）
 function M.get_gnb_conf_root()
-    return M.load_gnb_config().gnb_root .. "/conf"
+    return util.GNB_CONF_DIR
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -143,6 +152,36 @@ function M.save_current_zone(zone_id, zone_name)
         zone_name  = zone_name  or "",
         updated_at = util.format_time(util.time_now()),
     })
+end
+
+-- 有效网络组：zone.json 优先；缺失时从 v2 权威（mode.json active + profile.json）
+-- 推导。v2 里「网络组」即 tenant（界面沿用 zone 命名，见 zone.lua 注释）。
+-- 只读，不写盘（GET 不带副作用）。
+function M.get_effective_zone(node_id)
+    local z = M.load_current_zone()
+    if z and tostring(z.zone_id) ~= "0" and z.zone_name and z.zone_name ~= "" then
+        return z
+    end
+
+    local mi = util.load_mode_info and util.load_mode_info() or nil
+    local active = mi and mi.active or nil
+    if active and active.tenant_id and util.int_str(active.tenant_id) ~= "0" then
+        local tid = util.int_str(active.tenant_id)
+        if tid:match("^%d+$") then
+            local prof = util.load_json_file(
+                util.CONF_DIR .. "/" .. (mi.form or "online") .. "/" .. tid .. "/profile.json")
+            local name = prof and (prof.tenant_name or prof.name) or ""
+            if name ~= "" then
+                return {
+                    zone_id   = tid,
+                    zone_name = name,
+                    tenant_id = tid,
+                    derived   = true,
+                }
+            end
+        end
+    end
+    return z
 end
 
 -- ─────────────────────────────────────────────────────────────

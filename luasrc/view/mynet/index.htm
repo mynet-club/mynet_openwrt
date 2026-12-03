@@ -159,10 +159,10 @@
                 <td class="td" style="text-align:center">
                     <% if zone and zone.zone_name and zone.zone_name ~= "" then %>
                     <strong><%=pcdata(zone.zone_name)%></strong>
-                    &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard?tab=zone')%>"><%:Change Group%></a>
+                    &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=zone"><%:Change Group%></a>
                     <% else %>
                     <span class="mn-muted"><%:No group selected.%></span>
-                    &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard?tab=zone')%>"><%:Select Group%></a>
+                    &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=zone"><%:Select Group%></a>
                     <% end %>
                 </td>
             </tr>

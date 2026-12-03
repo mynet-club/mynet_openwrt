@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+- **路径解析：Lua 薄壳对齐执行器 v2 布局** — `util.lua` 新增加载期解析：gnb 节点配置根按 `mode.json` 解析为 `<home>/conf/<form>`（online/local），旧 `driver/gnb/conf` 只作回退；`gnb`/`gnb_ctl` 二进制改为 PATH + `<prefix>/bin` 查找。修复设备已升级到 v2 后仍按 `driver/gnb/bin|conf` 判定导致的四类误报：
+  - Dashboard「gnb_ctl missing」+ 误触发自动下载（实际 `/usr/bin/gnb_ctl` 在位）
+  -「GNB 服务已停止」与运行态矛盾（pid/conf 目录不匹配，`mynet service status gnb` 实为 running）
+  -「Config files incomplete」误报（node.conf/route.conf/密钥已在 `conf/online/<nodeId>/`）
+  -「网络组」未选择（无 `zone.json`；改由 `mode.json` active + `profile.json` 推导 tenant）
+- **index/node 页「选择/切换网络组」链接** — `build_url('...wizard?tab=zone')` 把查询串当路径段，生成失效链接；改为 `build_url('...wizard') .. '?tab=zone'`（node 页同理）
+- **gnb_ctl 调用** — 统一用绝对路径 `gnb_ctl -s -b <map>`，不再 `cd driver/gnb && ./bin/gnb_ctl`
+
 ## v2.1.8 (2026-04-21)
 
 ### Bug Fixes

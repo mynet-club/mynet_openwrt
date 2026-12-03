@@ -297,8 +297,10 @@ local function json_err(msg, code)
 end
 
 -- 获取当前区域上下文（模板公共数据）
+-- zone.json 优先；缺失时由 v2 权威（mode.json + profile.json）推导
 local function zone_ctx()
-    return cfg_m.load_current_zone() or { zone_id = "0", zone_name = "" }
+    local z = cfg_m.get_effective_zone and cfg_m.get_effective_zone(cfg_m.get_node_id()) or nil
+    return z or cfg_m.load_current_zone() or { zone_id = "0", zone_name = "" }
 end
 
 -- get_mynetd_status → 委托给 system_m
@@ -309,12 +311,11 @@ end
 -- 查询 gnb peer 状态（运行 gnb_ctl -s），返回 nodes 列表和原始输出
 -- 文件不存在时返回 nil, nil
 local function gnb_ctl_query(node_id)
-    local root    = util.GNB_DRIVER_ROOT
-    local ctl     = root .. "/bin/gnb_ctl"
+    local ctl     = util.gnb_ctl_bin()
     local mapfile = util.GNB_CONF_DIR .. "/" .. util.int_str(node_id) .. "/gnb.map"
-    if not util.file_exists(ctl) or not util.file_exists(mapfile) then return nil, nil end
-    local out = util.exec("cd '" .. root .. "' && ./bin/gnb_ctl -s -b 'conf/"
-        .. util.int_str(node_id) .. "/gnb.map' 2>&1") or ""
+    if not ctl or not util.file_exists(mapfile) then return nil, nil end
+    local out = util.exec(util.shell_escape(ctl) .. " -s -b "
+        .. util.shell_escape(mapfile) .. " 2>&1") or ""
     return sys_m.parse_gnb_nodes(out), out
 end
 
@@ -690,12 +691,20 @@ function action_settings()
     local is_guest = c.guest == true
     local gnb = cfg_m.load_gnb_config()
     local system_gnb_exists = util.file_exists(gnb.system_gnb_path)
-    local bundled_gnb_exists = util.file_exists(gnb.gnb_bin_path)
+    local bundled_gnb_path  = gnb.gnb_bin_path
+    local bundled_gnb_exists = util.file_exists(bundled_gnb_path)
+    -- v2：驱动二进制统一 <prefix>/bin（OpenWrt=/usr/bin）。旧内置位不存在时，
+    -- 展示实际解析到的二进制，避免「未找到 + 使用中」自相矛盾。
+    local effective_bin = cfg_m.get_gnb_bin()
+    if not bundled_gnb_exists and effective_bin and util.file_exists(effective_bin) then
+        bundled_gnb_path   = effective_bin
+        bundled_gnb_exists = true
+    end
 
     -- 获取各 GNB 二进制版本
     local bundled_gnb_version = ""
     if bundled_gnb_exists then
-        bundled_gnb_version = util.trim(util.exec(gnb.gnb_bin_path .. " 2>&1 | head -1") or "")
+        bundled_gnb_version = util.trim(util.exec(bundled_gnb_path .. " 2>&1 | head -1") or "")
     end
     local system_gnb_version = ""
     if system_gnb_exists then
@@ -709,7 +718,7 @@ function action_settings()
         mynet_home           = util.MYNET_HOME,
         use_system_gnb       = gnb.use_system_gnb,
         system_gnb_path      = gnb.system_gnb_path,
-        gnb_bin_path         = gnb.gnb_bin_path,
+        gnb_bin_path         = bundled_gnb_path,
         system_gnb_exists    = system_gnb_exists,
         bundled_gnb_exists   = bundled_gnb_exists,
         bundled_gnb_version  = bundled_gnb_version,
@@ -789,7 +798,7 @@ function action_wizard()
         return
     end
 
-    local zone    = cfg_m.load_current_zone()
+    local zone    = cfg_m.get_effective_zone(node_id)
     local has_zone = zone and tostring(zone.zone_id) ~= "0"
 
     -- 加载 zones（永远需要）
@@ -930,13 +939,12 @@ function action_service()
     local gnb_nodes, gnb_err, gnb_raw, gnb_ctl_path, gnb_map_path
     if active_tab == "peers" then
         local node_id  = cfg_m.get_node_id()
-        local gnb_root = util.GNB_DRIVER_ROOT
-        gnb_ctl_path   = gnb_root .. "/bin/gnb_ctl"
+        gnb_ctl_path   = util.gnb_ctl_bin()
         gnb_map_path   = (node_id and util.int_str(node_id) ~= "0")
-            and gnb_root .. "/conf/" .. util.int_str(node_id) .. "/gnb.map" or nil
+            and util.GNB_CONF_DIR .. "/" .. util.int_str(node_id) .. "/gnb.map" or nil
 
-        if not util.file_exists(gnb_ctl_path) then
-            gnb_err = "gnb_ctl not found: " .. gnb_ctl_path
+        if not gnb_ctl_path then
+            gnb_err = "gnb_ctl not found in PATH (/usr/bin, /usr/sbin, prefix/bin)"
         elseif not gnb_map_path or not util.file_exists(gnb_map_path) then
             gnb_err = gnb_map_path and ("gnb.map not found: " .. gnb_map_path) or "No node_id configured"
         else
@@ -1788,49 +1796,50 @@ function api_diagnose()
     add("gnb_binary", gnb_exists,
         gnb_exists and gnb_bin or ("not found: " .. gnb_bin))
 
-    -- 3. gnb_ctl 存在
-    local gnb_ctl = util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl"
-    local ctl_exists = util.file_exists(gnb_ctl)
+    -- 3. gnb_ctl 存在（v2 起归 <prefix>/bin，不再固定 driver/gnb/bin）
+    local gnb_ctl = util.gnb_ctl_bin()
+    local ctl_exists = gnb_ctl ~= nil
     add("gnb_ctl", ctl_exists,
-        ctl_exists and gnb_ctl or ("not found: " .. gnb_ctl))
+        ctl_exists and gnb_ctl or "not found in PATH (/usr/bin, /usr/sbin, prefix/bin)")
 
     if has_nid then
         local n = util.int_str(node_id)
+        local ndir = util.GNB_CONF_DIR .. "/" .. n
 
         -- 4. node.conf
-        local nc_path = cfg_m.get_gnb_conf_root() .. "/" .. n .. "/node.conf"
+        local nc_path = ndir .. "/node.conf"
         local nc = util.read_file(nc_path) or ""
         add("node.conf", nc ~= "",
             nc ~= "" and nc_path or ("missing: " .. nc_path))
 
         -- 5. route.conf
-        local rc_path = util.GNB_CONF_DIR .. "/" .. n .. "/route.conf"
+        local rc_path = ndir .. "/route.conf"
         local rc = util.read_file(rc_path) or ""
         add("route.conf", rc ~= "",
             rc ~= "" and rc_path or ("missing: " .. rc_path))
 
         -- 6. address.conf
-        local ac_path = util.GNB_CONF_DIR .. "/" .. n .. "/address.conf"
+        local ac_path = ndir .. "/address.conf"
         local ac = util.read_file(ac_path) or ""
         add("address.conf", ac ~= "",
             ac ~= "" and ac_path or ("missing (non-fatal): " .. ac_path))
 
         -- 7. 私钥
-        local pk_path = util.GNB_CONF_DIR .. "/" .. n .. "/security/" .. n .. ".private"
+        local pk_path = ndir .. "/security/" .. n .. ".private"
         local pk = util.trim(util.read_file(pk_path) or "")
         local pk_ok = #pk == 128 and pk:match("^[0-9a-fA-F]+$") ~= nil
         add("private_key", pk_ok,
             pk_ok and pk_path or ("missing or invalid: " .. pk_path))
 
         -- 8. 公钥
-        local pub_path = util.GNB_CONF_DIR .. "/" .. n .. "/security/" .. n .. ".public"
+        local pub_path = ndir .. "/security/" .. n .. ".public"
         local pub = util.trim(util.read_file(pub_path) or "")
         local pub_ok = #pub == 64 and pub:match("^[0-9a-fA-F]+$") ~= nil
         add("public_key", pub_ok,
             pub_ok and pub_path or ("missing or invalid: " .. pub_path))
 
         -- 9. peer keys
-        local pk_out = util.exec("ls " .. util.GNB_CONF_DIR .. "/" .. n .. "/ed25519/*.public 2>/dev/null | wc -l") or "0"
+        local pk_out = util.exec("ls " .. ndir .. "/ed25519/*.public 2>/dev/null | wc -l") or "0"
         local pk_count = tonumber(util.trim(pk_out)) or 0
         add("peer_keys", pk_count > 0,
             pk_count > 0 and (pk_count .. " peer(s)") or "no peer keys")
@@ -1841,7 +1850,7 @@ function api_diagnose()
             running and "running" or "not running")
 
         -- 11. GNB 日志最后几行是否有报错
-        local log_path = util.GNB_CONF_DIR .. "/" .. n .. "/gnb.log"
+        local log_path = ndir .. "/gnb.log"
         local log_tail = util.trim(util.exec("tail -20 " .. log_path .. " 2>/dev/null") or "")
         local has_error = log_tail:lower():find("error") or log_tail:lower():find("fatal")
         add("gnb_log", not has_error,
@@ -1914,15 +1923,14 @@ function api_gnb_monitor_data()
     if not require_local_api() then return end
 
     local node_id = cfg_m.get_node_id()
-    local gnb_root = util.GNB_DRIVER_ROOT
-    local gnb_ctl  = gnb_root .. "/bin/gnb_ctl"
+    local gnb_ctl  = util.gnb_ctl_bin()
 
     if not node_id or util.int_str(node_id) == "0" then
         json_ok({ success = false, message = "No node_id configured" })
         return
     end
-    if not util.file_exists(gnb_ctl) then
-        json_ok({ success = false, message = "gnb_ctl not found" })
+    if not gnb_ctl then
+        json_ok({ success = false, message = "gnb_ctl not found in PATH" })
         return
     end
 

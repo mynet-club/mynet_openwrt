@@ -108,7 +108,7 @@ function M.check_deps()
 
     -- 5. gnb_ctl 二进制（在 start_auto_install 里处理，这里仅状态记录）
     local gnb_ok = M.check_gnb_exists()
-    step("gnb_ctl", gnb_ok, gnb_ok and (util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl") or "未安装，将自动下载")
+    step("gnb_ctl", gnb_ok, gnb_ok and (util.gnb_ctl_bin() or "已安装") or "未安装，将自动下载")
 
     return result
 end
@@ -268,9 +268,9 @@ function M.is_install_running()
     return false
 end
 
--- check_gnb_exists: gnb_ctl 是否存在
+-- check_gnb_exists: gnb_ctl 是否存在（v2 起归 <prefix>/bin，PATH 里找得到即算在位）
 function M.check_gnb_exists()
-    return util.file_exists(util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl")
+    return util.gnb_ctl_bin() ~= nil
 end
 
 -- get_status: 返回安装状态（供 api_gnb_install_status 使用）
@@ -299,7 +299,7 @@ function M.get_status()
         gnb_arch   = plat.gnb_arch,
         os_name    = plat.os_name,
         uname_m    = plat.uname_m,
-        gnb_bin    = gnb_ok and (util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl") or nil,
+        gnb_bin    = gnb_ok and util.gnb_ctl_bin() or nil,
     }
 end
 

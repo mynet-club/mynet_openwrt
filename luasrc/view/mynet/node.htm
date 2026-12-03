@@ -83,7 +83,7 @@ local list_base = luci.dispatcher.build_url('admin/services/mynet/node') .. '?ta
     <% if cur_nid_str == "0" or cur_nid_str == "" then %>
     <div class="alert-message warning">
         <%:No node configured.%>
-        &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard?tab=node')%>"><%:→ Wizard%></a>
+        &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=node"><%:→ Wizard%></a>
     </div>
     <% else %>
 

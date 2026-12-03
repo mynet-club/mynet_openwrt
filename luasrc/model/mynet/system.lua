@@ -63,23 +63,33 @@ local function check_ssl()
     return false, "curl lacks HTTPS/SSL support (install curl with libopenssl)"
 end
 
--- 检查 gnb_ctl 是否存在
+-- 检查 gnb_ctl 是否存在（系统 PATH 优先：v2 起二进制归 <prefix>/bin）
 local function check_gnb_ctl(node_id)
-    local ctl = util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl"
-    if util.file_exists(ctl) then return true, nil, ctl end
-    return false, "gnb_ctl not found at " .. ctl, ctl
+    local ctl = util.gnb_ctl_bin and util.gnb_ctl_bin() or util.find_bin("gnb_ctl")
+    if ctl then return true, nil, ctl end
+    return false, "gnb_ctl not found in PATH (/usr/bin, /usr/sbin, prefix/bin)", nil
 end
 
--- 检查 gnb 主进程是否在运行（通过 pid 文件或 pgrep）
+-- 检查 gnb 主进程是否在运行（pid 文件 → 执行器 status → pgrep）
 local function check_gnb_process(node_id)
     if not node_id or util.int_str(node_id) == "0" then
         return false, "no node_id configured"
     end
-    local pid_file = util.GNB_DRIVER_ROOT .. "/conf/" .. util.int_str(node_id) .. "/gnb.pid"
+    local pid_file = util.GNB_CONF_DIR .. "/" .. util.int_str(node_id) .. "/gnb.pid"
     local pid_str = util.trim(util.read_file(pid_file) or "")
     if pid_str ~= "" then
         local _, code = util.exec_status("kill -0 " .. pid_str .. " 2>/dev/null")
         if code == 0 then return true, nil, pid_str end
+    end
+    -- 执行器是生命周期权威（`mynet service status gnb` → "gnb running=true ..."）
+    local bin = util.mynet_bin()
+    if bin then
+        local out = util.exec("MYNET_HOME='" .. util.MYNET_HOME .. "' '" .. bin
+            .. "' service status gnb 2>/dev/null") or ""
+        if out:find("running=true", 1, true) then
+            local pid = util.trim(util.exec("pgrep gnb 2>/dev/null") or ""):match("^(%d+)")
+            return true, nil, pid
+        end
     end
     local out, code = util.exec_status("pgrep gnb 2>/dev/null")
     if code == 0 and util.trim(out or "") ~= "" then
@@ -619,12 +629,11 @@ function M.collect_metrics(node_id)
     local iface = cfg_m.get_vpn_interface()
     local peer_count = 0
     if nid and util.int_str(nid) ~= "0" then
-        local gnb_ctl = util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl"
+        local gnb_ctl = util.gnb_ctl_bin()
         local gnb_map = util.GNB_CONF_DIR .. "/" .. util.int_str(nid) .. "/gnb.map"
-        if util.file_exists(gnb_ctl) and util.file_exists(gnb_map) then
-            local out = util.exec("cd '" .. util.GNB_DRIVER_ROOT
-                .. "' && ./bin/gnb_ctl -s -b 'conf/" .. util.int_str(nid)
-                .. "/gnb.map' 2>/dev/null | grep -c '^node '") or "0"
+        if gnb_ctl and util.file_exists(gnb_map) then
+            local out = util.exec(util.shell_escape(gnb_ctl) .. " -s -b "
+                .. util.shell_escape(gnb_map) .. " 2>/dev/null | grep -c '^node '") or "0"
             peer_count = tonumber(util.trim(out)) or 0
         end
     end
@@ -784,13 +793,12 @@ function M.run_daemon_heartbeat()
 
     -- 对端数（gnb_ctl map，失败则为 0）
     local peer_count = 0
-    local gnb_ctl  = util.GNB_DRIVER_ROOT .. "/bin/gnb_ctl"
+    local gnb_ctl  = util.gnb_ctl_bin()
     local gnb_map  = util.GNB_CONF_DIR .. "/" .. nid_str .. "/gnb.map"
-    if util.file_exists(gnb_ctl) and util.file_exists(gnb_map) then
+    if gnb_ctl and util.file_exists(gnb_map) then
         local out = util.exec(
-            "cd '" .. util.GNB_DRIVER_ROOT
-            .. "' && ./bin/gnb_ctl -s -b 'conf/" .. nid_str
-            .. "/gnb.map' 2>/dev/null | grep -c '^node '") or "0"
+            util.shell_escape(gnb_ctl) .. " -s -b " .. util.shell_escape(gnb_map)
+            .. " 2>/dev/null | grep -c '^node '") or "0"
         peer_count = tonumber(util.trim(out)) or 0
     end
 
