@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.1.9 (2026-12-03)
 
 ### Bug Fixes
 - **路径解析：Lua 薄壳对齐执行器 v2 布局** — `util.lua` 新增加载期解析：gnb 节点配置根按 `mode.json` 解析为 `<home>/conf/<form>`（online/local），旧 `driver/gnb/conf` 只作回退；`gnb`/`gnb_ctl` 二进制改为 PATH + `<prefix>/bin` 查找。修复设备已升级到 v2 后仍按 `driver/gnb/bin|conf` 判定导致的四类误报：
