@@ -4,14 +4,15 @@
 <h2><%:Plugins%></h2>
 
 <%
-local is_guest      = is_guest or false
-local proxy_url     = luci.dispatcher.build_url('admin/services/mynet/proxy')
-local login_url     = luci.dispatcher.build_url('admin/services/mynet/login')
-local log_url       = luci.dispatcher.build_url('admin/services/mynet/service') .. '?tab=log'
-local restart_url   = luci.dispatcher.build_url('admin/services/mynet/api/mynetd_restart')
-local mynetd_status = mynetd_status or 'stopped'
-local gw_info       = gw_info or {}
-local metrics       = metrics or {}
+local is_guest               = is_guest or false
+local proxy_url              = luci.dispatcher.build_url('admin/services/mynet/proxy')
+local login_url              = luci.dispatcher.build_url('admin/services/mynet/login')
+local log_url                = luci.dispatcher.build_url('admin/services/mynet/service') .. '?tab=log'
+local toggle_url             = luci.dispatcher.build_url('admin/services/mynet/api/remote_monitor_toggle')
+local mynetd_status          = mynetd_status or 'stopped'
+local remote_monitor_enabled = (remote_monitor_enabled ~= false)
+local gw_info                = gw_info or {}
+local metrics                = metrics or {}
 
 local gw_connected  = (gw_info.connected == true)
 local gw_addr       = gw_info.gateway or ''
@@ -61,28 +62,34 @@ end
             <% end %>
         </div>
 
-        <!-- Remote Monitoring (mynetd heartbeat & telemetry) -->
+        <!-- Remote Monitoring Policy (mynetd core heartbeat & remote command execution) -->
         <div style="padding:14px 0;border-bottom:1px solid #eee">
-            <div style="display:flex;align-items:center;gap:12px">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
                 <span style="font-size:1.5em">&#128225;</span>
-                <div style="flex:1">
+                <div style="flex:1;min-width:240px">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                        <strong><%:Remote Monitoring%>（mynetd 心跳与远控）</strong>
+                        <strong><%:Remote Monitoring%>（远程监控与指令响应）</strong>
+                        <span id="remote-policy-badge" class="mn-badge <%=remote_monitor_enabled and 'mn-badge-ok' or 'mn-badge-warn'%>">
+                            <%=remote_monitor_enabled and '已允许远程监控与指令' or '已拒绝远程指令'%>
+                        </span>
                         <% if gw_connected then %>
-                        <span class="mn-badge mn-badge-ok">● 已连接</span>
+                        <span class="mn-badge mn-badge-ok">mynetd 网关在线</span>
                         <% elseif mynetd_status == 'running' then %>
-                        <span class="mn-badge mn-badge-warn">● 重连中</span>
+                        <span class="mn-badge mn-badge-warn">mynetd 重连中</span>
                         <% else %>
-                        <span class="mn-badge mn-badge-err">● 未运行</span>
+                        <span class="mn-badge mn-badge-err">mynetd 未运行</span>
                         <% end %>
                     </div>
                     <p class="mn-hint" style="margin-bottom:0">
-                        通过 <code>mynetd</code> 维持云端网关长连接，实时上报节点心跳、流量与系统指标并响应云端指令。
+                        <code>mynetd</code> 为本机核心守护进程始终保持运行；此处仅控制是否接受 MyNet 云端远程监控与执行云端下发的运维指令。
                     </p>
                 </div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500">
+                        <input type="checkbox" id="chk-remote-monitor" <%=remote_monitor_enabled and 'checked' or ''%> onchange="toggleRemoteMonitor(this)">
+                        <span>接受监控与远程指令</span>
+                    </label>
                     <a class="cbi-button" href="<%=log_url%>">日志</a>
-                    <button type="button" class="cbi-button cbi-button-action" id="btn-restart-mynetd" onclick="restartMynetd(this)">重启 mynetd</button>
                 </div>
             </div>
 
@@ -125,26 +132,37 @@ end
 </div>
 
 <script>
-function restartMynetd(btn) {
+function toggleRemoteMonitor(cb) {
     var msg = document.getElementById('mynetd-op-msg');
-    btn.disabled = true;
-    btn.textContent = '重启中...';
-    if (msg) msg.textContent = '正在重启 mynetd 守护进程...';
-    fetch('<%=restart_url%>', { method: 'POST', credentials: 'same-origin' })
+    var badge = document.getElementById('remote-policy-badge');
+    var enabled = cb.checked;
+    cb.disabled = true;
+    if (msg) msg.textContent = '正在保存策略...';
+    fetch('<%=toggle_url%>', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'enabled=' + (enabled ? '1' : '0')
+    })
         .then(function(r) { return r.json(); })
         .then(function(d) {
+            cb.disabled = false;
             if (d && d.success) {
-                if (msg) msg.textContent = '✓ mynetd 已重启，正在刷新状态...';
-                setTimeout(function() { location.reload(); }, 1800);
+                if (badge) {
+                    badge.className = 'mn-badge ' + (enabled ? 'mn-badge-ok' : 'mn-badge-warn');
+                    badge.textContent = enabled ? '已允许远程监控与指令' : '已拒绝远程指令';
+                }
+                if (msg) msg.textContent = enabled
+                    ? '✓ 已开启：允许云端监控与远程指令执行'
+                    : '✓ 已关闭：mynetd 保持运行，但将拒绝云端下发的远程运维指令';
             } else {
-                btn.disabled = false;
-                btn.textContent = '重启 mynetd';
-                if (msg) msg.textContent = '✗ ' + ((d && d.message) || '重启失败');
+                cb.checked = !enabled;
+                if (msg) msg.textContent = '✗ ' + ((d && d.message) || '保存失败');
             }
         })
         .catch(function(e) {
-            btn.disabled = false;
-            btn.textContent = '重启 mynetd';
+            cb.disabled = false;
+            cb.checked = !enabled;
             if (msg) msg.textContent = '✗ 请求失败: ' + e;
         });
 }

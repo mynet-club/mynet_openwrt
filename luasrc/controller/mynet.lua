@@ -144,6 +144,9 @@ function index()
     entry({"admin", "services", "mynet", "api", "mynetd_start"},   call("api_mynetd_start")        ).dependent = false
     entry({"admin", "services", "mynet", "api", "mynetd_stop"},    call("api_mynetd_stop")         ).dependent = false
     entry({"admin", "services", "mynet", "api", "mynetd_restart"}, call("api_mynetd_restart")      ).dependent = false
+    entry({"admin", "services", "mynet", "api", "remote_monitor_toggle"}, call("api_remote_monitor_toggle")).dependent = false
+    entry({"admin", "services", "mynet", "api", "os_route_add"},   call("api_os_route_add")         ).dependent = false
+    entry({"admin", "services", "mynet", "api", "os_route_del"},   call("api_os_route_del")         ).dependent = false
 
     -- GNB Monitor（已合并到 Service 页，保留路由）
     entry({"admin", "services", "mynet", "gnb"},
@@ -622,59 +625,68 @@ function action_node()
         http.redirect(disp.build_url("admin/services/mynet/wizard"))
         return
     end
-    local node_info  = nil
-    local node_err   = nil
-    local local_cfgs = {}
-    local priv_key   = nil
-    local peer_keys  = {}
-    local peer_count = 0
-    local active_count = 0
+    local node_info     = nil
+    local node_err      = nil
+    local local_cfgs    = {}
+    local priv_key      = nil
+    local peer_keys     = {}
+    local peer_count    = 0
+    local active_count  = 0
+    local gnb_nodes     = {}
+    local endpoint_tree = { self_node = nil, endpoints = {}, total_subnets = 0 }
 
     -- 当前节点详情
     if node_id and util.int_str(node_id) ~= "0" then
         if not is_guest then
             node_info, node_err = node_m.get_single_node(node_id)
+            -- v2 免密运行态下路由器不常驻用户 JWT；401 不算故障，不弹红字报错
+            if node_err and (tostring(node_err):find("401") or tostring(node_err):lower():find("unauthenticated")) then
+                node_err = nil
+            end
         end
         local_cfgs           = node_m.read_local_configs(node_id)
         priv_key             = node_m.get_private_key(node_id)
         peer_keys            = node_m.get_peer_keys(node_id)
         peer_count           = #peer_keys
 
-        -- 获取活跃对端数量
-        local gnb_nodes = gnb_ctl_query(node_id) or {}
+        -- 获取活跃对端数量与树形端节点/子网视图
+        gnb_nodes = gnb_ctl_query(node_id) or {}
         for _, n in ipairs(gnb_nodes) do
             if not n.is_local and (n.conn_status == "Direct" or n.conn_status == "InDirect") then
                 active_count = active_count + 1
             end
         end
+        endpoint_tree = node_m.get_endpoint_tree(node_id, gnb_nodes)
     end
 
     -- 获取 VPN 接口信息
     local router_info = sys_m.collect_router_info(node_id)
 
-    -- Tab 切换 (config / list)
-    local node_tab = http.formvalue("tab") or "config"
+    -- Tab 切换（对齐 PC 端：peers=对端节点 / tree=节点与子网树 / config=配置与密钥；兼容 list=peers）
+    local node_tab = http.formvalue("tab") or "peers"
+    if node_tab == "list" then node_tab = "peers" end
     local local_peers = nil
     if node_id and util.int_str(node_id) ~= "0" then
         local_peers = node_m.get_local_peers(node_id)
     end
 
     tmpl.render("mynet/node", {
-        zone         = zone,
-        node_id      = node_id,
-        node_info    = node_info,
-        node_err     = node_err,
-        local_cfgs   = local_cfgs,
-        priv_key     = priv_key,
-        peer_keys    = peer_keys,
-        peer_count   = peer_count,
-        active_count = active_count,
-        vpn_status   = node_m.get_vpn_service_status(),
-        user_email   = c.user_email,
-        is_guest     = is_guest,
-        router_info  = router_info,
-        node_tab     = node_tab,
-        local_peers  = local_peers,
+        zone          = zone,
+        node_id       = node_id,
+        node_info     = node_info,
+        node_err      = node_err,
+        local_cfgs    = local_cfgs,
+        priv_key      = priv_key,
+        peer_keys     = peer_keys,
+        peer_count    = peer_count,
+        active_count  = active_count,
+        vpn_status    = node_m.get_vpn_service_status(),
+        user_email    = c.user_email,
+        is_guest      = is_guest,
+        router_info   = router_info,
+        node_tab      = node_tab,
+        local_peers   = local_peers,
+        endpoint_tree = endpoint_tree,
     })
 end
 
@@ -776,8 +788,25 @@ function action_wizard()
         return
     end
 
-    -- 未登录 → 始终显示 landing 选择页，不自动跳转
+    -- 未登录（无用户 JWT）：若设备已通过 v2 认领/配置完成，展示「已绑定运行态」而非弹回空白首页
     if not has_cred then
+        if cfg_m.is_mynet_configured() and cfg_m.get_mode() ~= "guest" then
+            local gw_info = nil
+            local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+            if b_ok and bridge then
+                local st = bridge.status()
+                if type(st) == "table" and type(st.data) == "table" then
+                    gw_info = st.data.gateway
+                end
+            end
+            tmpl.render("mynet/wizard", {
+                active_tab = "bound",
+                node_id    = node_id,
+                zone       = zone_ctx(),
+                gw_info    = gw_info,
+            })
+            return
+        end
         local gnb_bin = cfg_m.get_gnb_bin()
         tmpl.render("mynet/wizard", {
             active_tab    = "landing",
@@ -847,7 +876,7 @@ function action_wizard()
     })
 end
 
--- 向导：选择节点并写入配置（POST）
+-- 向导：选择节点并写入配置（POST，优先走 v2 桥）
 function action_wizard_select_node()
     local c, err = auth_m.ensure_valid()
     if not c then
@@ -863,17 +892,29 @@ function action_wizard_select_node()
         return
     end
 
-    -- 写入完整 mynet.conf（含 NODE_ID + 所有路径配置）
-    cfg_m.generate_mynet_conf(node_id_num)
-    -- 下载节点配置文件（优先 bundle API）
-    node_m.refresh_configs_bundle(node_id_num)
+    -- v2 优先走桥切换节点；桥不可用时回落旧路径
+    local switched = false
+    local z = zone_ctx()
+    local tenant = z and tostring(z.zone_id or "") or ""
+    local mod_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if tenant ~= "" and tenant ~= "0" and mod_ok and bridge then
+        local res = bridge.active({ tenant = tenant, node = util.int_str(node_id_num), setup_only = true })
+        if res and res.success then
+            bridge.switch_node(util.int_str(node_id_num))
+            switched = true
+        end
+    end
+    if not switched then
+        cfg_m.generate_mynet_conf(node_id_num)
+        node_m.refresh_configs_bundle(node_id_num)
+    end
 
     -- 支持自定义跳转（仅限本站路径）
     if redirect_to ~= "" and redirect_to:match("^/cgi%-bin/luci/") then
         http.redirect(redirect_to)
         return
     end
-    http.redirect(disp.build_url("admin/services/mynet/wizard") .. "?tab=node")
+    http.redirect(disp.build_url("admin/services/mynet/index"))
 end
 
 -- ─────────────────────────────────────────────────────────────
@@ -919,6 +960,7 @@ function action_service()
 
     local is_guest = c.guest == true
     local enable_out      = util.trim(util.exec("/etc/init.d/mynet enabled 2>/dev/null && echo enabled || echo disabled") or "")
+    local tun_iface       = cfg_m.get_vpn_interface()
 
     local valid_tabs = { status=true, network=true, peers=true, log=true, diagnose=true }
     local active_tab = http.formvalue("tab") or "status"
@@ -926,11 +968,27 @@ function action_service()
     if active_tab == "route" or active_tab == "firewall" then active_tab = "network" end
     if not valid_tabs[active_tab] then active_tab = "status" end
 
-    -- 网络相关数据（network 标签按需加载：路由 + NAT 状态 + 防火墙区域）
-    local route_conf, ip_route, nat_outbound, nat_inbound, fw_info
+    -- mynetd 核心状态（status 标签展示）
+    local mynetd_st, mynetd_pid = sys_m.get_mynetd_status()
+    local gw_info = nil
+    local remote_monitor_enabled = cfg_m.get_remote_monitor_policy()
+    if active_tab == "status" then
+        local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+        if b_ok and bridge then
+            local st = bridge.status()
+            if type(st) == "table" and type(st.data) == "table" then
+                gw_info = st.data.gateway
+                if mynetd_st ~= "running" then mynetd_st = "running" end
+            end
+        end
+    end
+
+    -- 网络相关数据（network 标签按需加载：结构化系统路由 + route.conf + NAT + 防火墙）
+    local route_conf, ip_route, os_routes, nat_outbound, nat_inbound, fw_info
     if active_tab == "network" then
         route_conf = util.trim(util.read_file(util.CONF_DIR .. "/route.conf") or "")
         ip_route   = util.trim(util.exec("ip route show 2>/dev/null") or "")
+        os_routes  = node_m.parse_system_routes(ip_route, tun_iface)
         nat_outbound, nat_inbound = read_nat_state()
         fw_info = sys_m.collect_firewall_info()
     end
@@ -970,31 +1028,37 @@ function action_service()
     end
 
     tmpl.render("mynet/service", {
-        active_tab         = active_tab,
-        vpn_status         = node_m.get_vpn_service_status(),
-        vpn_iface          = node_m.get_vpn_interface_status(),
-        enable_status      = enable_out,
-        user_email         = c.user_email,
-        is_guest           = is_guest,
+        active_tab             = active_tab,
+        vpn_status             = node_m.get_vpn_service_status(),
+        vpn_iface              = node_m.get_vpn_interface_status(),
+        tun_iface              = tun_iface,
+        enable_status          = enable_out,
+        user_email             = c.user_email,
+        is_guest               = is_guest,
+        mynetd_status          = mynetd_st,
+        mynetd_pid             = mynetd_pid,
+        gw_info                = gw_info,
+        remote_monitor_enabled = remote_monitor_enabled,
         -- 网络数据
-        route_conf          = route_conf,
-        ip_route            = ip_route,
-        nat_outbound        = nat_outbound,
-        nat_inbound         = nat_inbound,
-        fw_info             = fw_info,
+        route_conf             = route_conf,
+        ip_route               = ip_route,
+        os_routes              = os_routes,
+        nat_outbound           = nat_outbound,
+        nat_inbound            = nat_inbound,
+        fw_info                = fw_info,
         -- GNB Peers 数据
-        gnb_nodes           = gnb_nodes,
-        gnb_err             = gnb_err,
-        gnb_raw             = gnb_raw,
-        gnb_ctl             = gnb_ctl_path,
-        gnb_map             = gnb_map_path,
-        gnb_ts              = os.time(),
+        gnb_nodes              = gnb_nodes,
+        gnb_err                = gnb_err,
+        gnb_raw                = gnb_raw,
+        gnb_ctl                = gnb_ctl_path,
+        gnb_map                = gnb_map_path,
+        gnb_ts                 = os.time(),
         -- Log 数据
-        log_content         = log_content,
-        log_path            = log_path,
-        log_lines           = log_lines,
+        log_content            = log_content,
+        log_path               = log_path,
+        log_lines              = log_lines,
         -- Diagnose 数据
-        diag_node_id        = diag_node_id,
+        diag_node_id           = diag_node_id,
     })
 end
 
@@ -2081,12 +2145,72 @@ function action_plugin()
     end
 
     tmpl.render("mynet/plugin", {
-        is_guest      = (c.guest == true),
-        mynetd_status = mynetd_st,
-        mynetd_pid    = mynetd_pid,
-        gw_info       = gw_info,
-        metrics       = metrics,
+        is_guest               = (c.guest == true),
+        mynetd_status          = mynetd_st,
+        mynetd_pid             = mynetd_pid,
+        gw_info                = gw_info,
+        metrics                = metrics,
+        remote_monitor_enabled = cfg_m.get_remote_monitor_policy(),
     })
+end
+
+function api_remote_monitor_toggle()
+    if not require_local_api() then return end
+    local v = util.trim(http.formvalue("enabled") or "")
+    local enabled = (v == "1" or v == "true")
+    local ok, err = cfg_m.set_remote_monitor_policy(enabled)
+    if not ok then
+        json_err(err or "save policy failed", 500); return
+    end
+    json_ok({ success = true, enabled = enabled })
+end
+
+function api_os_route_add()
+    if not require_local_api() then return end
+    local dest = util.trim(http.formvalue("dest") or "")
+    local dev  = util.trim(http.formvalue("dev") or "")
+    local via  = util.trim(http.formvalue("via") or "")
+    if dest == "" or not dest:match("^[%d%./]+$") then
+        json_err("目标网段/IP 格式无效", 400); return
+    end
+    if dev == "" and via == "" then
+        json_err("请指定出接口或网关 IP", 400); return
+    end
+    if dev ~= "" and not dev:match("^[%w%._%-]+$") then
+        json_err("网卡名格式无效", 400); return
+    end
+    if via ~= "" and not via:match("^[%d%.]+$") then
+        json_err("网关 IP 格式无效", 400); return
+    end
+    local cmd = "ip route replace " .. util.shell_escape(dest)
+    if via ~= "" then cmd = cmd .. " via " .. util.shell_escape(via) end
+    if dev ~= "" then cmd = cmd .. " dev " .. util.shell_escape(dev) end
+    local out, code = util.exec_status(cmd .. " 2>&1")
+    if code ~= 0 then
+        json_err(util.trim(out or "添加路由失败"), 500); return
+    end
+    json_ok({ success = true, message = "已添加系统路由 " .. dest })
+end
+
+function api_os_route_del()
+    if not require_local_api() then return end
+    local dest = util.trim(http.formvalue("dest") or "")
+    local dev  = util.trim(http.formvalue("dev") or "")
+    if dest == "" or dest == "default" or dest == "0.0.0.0/0" or dest:match("^127%.") or dest:match("^169%.254") then
+        json_err("受保护的系统路由禁止删除", 400); return
+    end
+    if not dest:match("^[%d%./]+$") then
+        json_err("目标路由格式无效", 400); return
+    end
+    local cmd = "ip route del " .. util.shell_escape(dest)
+    if dev ~= "" and dev ~= "—" and dev:match("^[%w%._%-]+$") then
+        cmd = cmd .. " dev " .. util.shell_escape(dev)
+    end
+    local out, code = util.exec_status(cmd .. " 2>&1")
+    if code ~= 0 then
+        json_err(util.trim(out or "删除路由失败"), 500); return
+    end
+    json_ok({ success = true, message = "已删除系统路由 " .. dest })
 end
 
 function action_proxy()

@@ -64,7 +64,7 @@ msgstr "自动安装"
 
 #: view/mynet/index.htm view/mynet/node.htm
 msgid "Change Group"
-msgstr "切换网络组"
+msgstr "切换网络区"
 
 #: view/mynet/index.htm
 msgid "Config sync across nodes"
@@ -112,7 +112,7 @@ msgstr "无依赖信息"
 
 #: view/mynet/index.htm
 msgid "No group selected."
-msgstr "未选择网络组。"
+msgstr "未选择网络区。"
 
 #: view/mynet/index.htm view/mynet/node.htm view/mynet/node_manager.htm view/mynet/service.htm view/mynet/status.htm view/mynet/wizard.htm
 msgid "Node ID"
@@ -164,7 +164,7 @@ msgstr "运行中"
 
 #: view/mynet/index.htm view/mynet/node.htm view/mynet/wizard.htm
 msgid "Select Group"
-msgstr "选择网络组"
+msgstr "选择网络区"
 
 #: view/mynet/index.htm view/mynet/proxy.htm view/mynet/service.htm
 msgid "Start"
@@ -188,7 +188,7 @@ msgstr "当前处于离线模式。登录 MyNet 可获得："
 
 #: view/mynet/index.htm view/mynet/node.htm view/mynet/status.htm view/mynet/wizard.htm
 msgid "Group"
-msgstr "网络组"
+msgstr "网络区"
 
 #: view/mynet/index.htm
 msgid "no forwarding"
@@ -404,7 +404,7 @@ msgstr "上一页"
 
 #: view/mynet/node_manager.htm
 msgid "Select group first"
-msgstr "请先选择网络组"
+msgstr "请先选择网络区"
 
 #: view/mynet/node_manager.htm
 msgid "Switch"
@@ -448,19 +448,19 @@ msgstr "下一步：配置节点"
 
 #: view/mynet/wizard.htm
 msgid "Next: Select Group"
-msgstr "下一步：选择网络组"
+msgstr "下一步：选择网络区"
 
 #: view/mynet/wizard.htm
 msgid "No nodes found in this group."
-msgstr "该网络组中未找到节点。"
+msgstr "该网络区中未找到节点。"
 
 #: view/mynet/wizard.htm
 msgid "No groups found. Check your connection."
-msgstr "未找到网络组。请检查网络连接。"
+msgstr "未找到网络区。请检查网络连接。"
 
 #: view/mynet/wizard.htm
 msgid "Please select a group first."
-msgstr "请先选择一个网络组。"
+msgstr "请先选择一个网络区。"
 
 #: view/mynet/wizard.htm
 msgid "Selected"
@@ -480,11 +480,11 @@ msgstr "有效"
 
 #: view/mynet/wizard.htm
 msgid "Group ID"
-msgstr "网络组 ID"
+msgstr "网络区 ID"
 
 #: view/mynet/wizard.htm
 msgid "Group Name"
-msgstr "网络组名称"
+msgstr "网络区名称"
 
 #: view/mynet/settings.htm
 msgid "API Server"
@@ -588,7 +588,7 @@ msgstr "负载均值"
 
 #: view/mynet/status.htm
 msgid "No group selected"
-msgstr "未选择网络组"
+msgstr "未选择网络区"
 
 #: view/mynet/status.htm view/mynet/service.htm view/mynet/log.htm
 msgid "Refresh"
@@ -1116,7 +1116,7 @@ msgstr "公钥"
 
 #: view/mynet/index.htm
 msgid "Current group"
-msgstr "当前网络组"
+msgstr "当前网络区"
 
 #: view/mynet/service.htm
 msgid "Enable Inbound NAT"

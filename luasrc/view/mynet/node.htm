@@ -6,37 +6,81 @@
 <h2><%:Node%></h2>
 
 <%
--- 辅助：node_id 格式化为整数字符串
 local util_m = require("luci.model.mynet.util")
 local nid_fmt = util_m.nid_fmt
+local fmt_bytes = util_m.fmt_bytes
 local cur_nid_str = nid_fmt(node_id)
 local vpn_running = (vpn_status == "running")
+local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
 
-local valid_tab = { config=true, list=true }
-local tab = node_tab or "config"
-if not valid_tab[tab] then tab = "config" end
+local valid_tab = { peers=true, tree=true, config=true }
+local tab = node_tab or "peers"
+if not valid_tab[tab] then tab = "peers" end
 
-local peers = local_peers or {}
-local peer_total = #peers
-local list_base = luci.dispatcher.build_url('admin/services/mynet/node') .. '?tab=list'
+local tree = endpoint_tree or { endpoints = {}, total_subnets = 0 }
+local endpoints = tree.endpoints or {}
+local total_subnets = tonumber(tree.total_subnets) or 0
+local node_url = luci.dispatcher.build_url('admin/services/mynet/node')
+
+local function conn_badge(st)
+    if st == "Direct" or st == "Local" then return "mn-badge-ok", "直连" end
+    if st == "InDirect" then return "mn-badge-warn", "中继" end
+    if st == "Offline" then return "mn-badge-err", "离线" end
+    return "", "未知"
+end
 %>
 
+<!-- ═══════════════════════ 顶部本机节点摘要（学习 PC 端主次分明布局）═══════════════════════ -->
+<div class="cbi-section">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <strong style="font-size:1.05em">本机节点</strong>
+            <% if has_node then %>
+            <code>#<%=cur_nid_str%></code>
+            <% if router_info and router_info.vpn_iface then %>
+            <span class="mn-muted mn-small"><code><%=pcdata(router_info.vpn_iface)%></code><% if router_info.vpn_ip then %> · <code><%=pcdata(router_info.vpn_ip)%></code><% end %></span>
+            <% end %>
+            <% if zone and zone.zone_name and zone.zone_name ~= "" then %>
+            <span class="mn-badge">网络区: <%=pcdata(zone.zone_name)%></span>
+            <% end %>
+            <span class="mn-badge <%=vpn_running and 'mn-badge-ok' or 'mn-badge-err'%>"><%=vpn_running and '● GNB 运行中' or '● GNB 已停止'%></span>
+            <% else %>
+            <span class="mn-badge mn-badge-warn">未配置节点</span>
+            <% end %>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="mn-muted mn-small">对端 <strong><%=#endpoints%></strong> · 活跃 <strong class="mn-running"><%=tostring(active_count or 0)%></strong> · 下挂子网 <strong><%=total_subnets%></strong></span>
+            <% if not is_guest then %>
+            <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=zone">&#8644; 切换节点 / 网络区</a>
+            <% else %>
+            <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/guest')%>">&#8644; <%:Change Node%></a>
+            <% end %>
+        </div>
+    </div>
+    <% if node_err then %>
+    <div style="padding:0 1.25rem .75rem">
+        <span class="mn-muted mn-small"><%=pcdata(util_m.friendly_api_error(node_err) or node_err)%></span>
+    </div>
+    <% end %>
+</div>
+
 <ul class="tabs">
-    <li<%= tab=='config' and ' class="active"' or '' %>><a href="<%=luci.dispatcher.build_url('admin/services/mynet/node')%>?tab=config"><%:Config%></a></li>
-    <li<%= tab=='list' and ' class="active"' or '' %>><a href="<%=luci.dispatcher.build_url('admin/services/mynet/node')%>?tab=list"><%:Node List%> <span class="mn-muted mn-small">(<%=peer_total%>)</span></a></li>
+    <li<%= tab=='peers' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=peers">对端节点 <span class="mn-muted mn-small">(<%=#endpoints%>)</span></a></li>
+    <li<%= tab=='tree' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=tree">节点与子网树 <span class="mn-muted mn-small">(<%=total_subnets%>)</span></a></li>
+    <li<%= tab=='config' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=config">配置与密钥</a></li>
 </ul>
 
-<% if tab == "list" then %>
-<!-- ═══════════════════════ 节点列表（本地 route.conf） ═══════════════════════ -->
+<% if tab == "peers" then %>
+<!-- ═══════════════════════ Tab 1: 独立对端节点列表（不混入子网段）═══════════════════════ -->
 <div class="cbi-section">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
-        <h3 style="margin:0;padding:0"><%:Node List%></h3>
-        <span class="mn-muted mn-small"><%=peer_total%> <%:nodes%> &middot; <%:Current%>: <code>#<%=cur_nid_str%></code></span>
+        <h3 style="margin:0;padding:0">对端节点</h3>
+        <span class="mn-muted mn-small">仅展示端节点（下挂 LAN 网段见「节点与子网树」）</span>
     </div>
 
-    <% if peer_total == 0 then %>
+    <% if #endpoints == 0 then %>
     <p class="mn-muted mn-section-body"><%:No peers found in route.conf.%>
-        <% if not node_id or nid_fmt(node_id) == "0" then %>
+        <% if not has_node then %>
         &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>"><%:Configure node first%></a>
         <% end %>
     </p>
@@ -47,23 +91,30 @@ local list_base = luci.dispatcher.build_url('admin/services/mynet/node') .. '?ta
                 <tr class="tr">
                     <th class="th"><%:Node ID%></th>
                     <th class="th"><%:Virtual IP%></th>
-                    <th class="th"></th>
+                    <th class="th">链路</th>
+                    <th class="th">时延</th>
+                    <th class="th">下挂子网</th>
+                    <th class="th">流量 (Rx / Tx)</th>
                 </tr>
             </thead>
             <tbody>
-            <% for _, p in ipairs(peers) do
-                local nid_s  = p.node_id or "0"
-                local vip    = p.virtual_ip or ""
-                local is_cur = p.is_self
+            <% for _, ep in ipairs(endpoints) do
+                local bcls, blbl = conn_badge(ep.conn_status)
+                local sub_n = #(ep.lan_subnets or {})
             %>
-            <tr class="tr <%=is_cur and 'mn-gnb-local' or ''%>">
-                <td class="td"><code>#<%=pcdata(nid_s)%></code></td>
-                <td class="td"><code><%=pcdata(vip ~= "" and vip or "—")%></code></td>
+            <tr class="tr">
+                <td class="td"><code>#<%=pcdata(ep.node_id)%></code></td>
+                <td class="td"><code><%=pcdata(ep.virtual_ip or "—")%></code></td>
+                <td class="td"><span class="mn-badge <%=bcls%>"><%=blbl%></span></td>
+                <td class="td"><%=ep.latency_ms and (pcdata(ep.latency_ms) .. " ms") or "—"%></td>
                 <td class="td">
-                    <% if is_cur then %>
-                    <span class="mn-badge mn-badge-ok"><%:Current%></span>
+                    <% if sub_n > 0 then %>
+                    <a href="<%=node_url%>?tab=tree" class="mn-badge" style="text-decoration:none">+<%=sub_n%> 子网</a>
+                    <% else %>
+                    <span class="mn-muted">—</span>
                     <% end %>
                 </td>
+                <td class="td mn-muted mn-small"><code><%=fmt_bytes(ep.in_bytes or 0)%> / <%=fmt_bytes(ep.out_bytes or 0)%></code></td>
             </tr>
             <% end %>
             </tbody>
@@ -72,136 +123,57 @@ local list_base = luci.dispatcher.build_url('admin/services/mynet/node') .. '?ta
     <% end %>
 </div>
 
-<% else %>
-
-<!-- ═══════════════════════ 节点信息面板 ═══════════════════════ -->
+<% elseif tab == "tree" then %>
+<!-- ═══════════════════════ Tab 2: 节点与下挂 LAN 子网树（圆角 └─ 层次）═══════════════════════ -->
 <div class="cbi-section">
-    <h3><%:Current Node%></h3>
-    <div class="mn-section-body">
-
-
-    <% if cur_nid_str == "0" or cur_nid_str == "" then %>
-    <div class="alert-message warning">
-        <%:No node configured.%>
-        &nbsp;<a href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=node"><%:→ Wizard%></a>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
+        <h3 style="margin:0;padding:0">节点与子网树</h3>
+        <span class="mn-muted mn-small"><%=#endpoints%> 个对端节点 · <%=total_subnets%> 个下挂 LAN 子网</span>
     </div>
+
+    <div class="mn-section-body">
+    <% if #endpoints == 0 then %>
+        <p class="mn-muted">暂无对端节点或子网路由。</p>
     <% else %>
-
-    <table class="table" style="width:100%">
-        <tr class="tr">
-            <th class="th" style="width:10em"><%:Node ID%></th>
-            <td class="td">
-                <code>#<%=cur_nid_str%></code>
-                <% if not is_guest then %>
-                &nbsp;<a class="mn-muted mn-small" href="<%=luci.dispatcher.build_url('admin/services/mynet/wizard')%>?tab=zone">&#8644; <%:Change Node%></a>
-                <% else %>
-                &nbsp;<a class="mn-muted mn-small" href="<%=luci.dispatcher.build_url('admin/services/mynet/guest')%>">&#8644; <%:Change Node%></a>
+        <% for _, ep in ipairs(endpoints) do
+            local bcls, blbl = conn_badge(ep.conn_status)
+            local subs = ep.lan_subnets or {}
+        %>
+        <div style="margin-bottom:10px">
+            <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;background:rgba(148,163,184,0.10);flex-wrap:wrap">
+                <strong><code>#<%=pcdata(ep.node_id)%></code></strong>
+                <span class="mn-muted mn-small"><code><%=pcdata(ep.virtual_ip or "—")%></code></span>
+                <span class="mn-badge <%=bcls%>"><%=blbl%></span>
+                <% if ep.latency_ms then %><span class="mn-muted mn-small"><%=pcdata(ep.latency_ms)%> ms</span><% end %>
+                <span style="margin-left:auto" class="mn-muted mn-small">
+                    <%=#subs > 0 and (tostring(#subs) .. " 个下挂网段") or "无下挂网段"%>
+                </span>
+            </div>
+            <% if #subs > 0 then %>
+            <div style="padding-left:18px;margin-top:4px">
+                <% for _, s in ipairs(subs) do %>
+                <div style="display:flex;align-items:center;margin-bottom:4px">
+                    <svg width="22" height="24" viewBox="0 0 22 24" style="flex-shrink:0;margin-right:4px" aria-hidden="true">
+                        <path d="M 4 0 L 4 10 Q 4 16 10 16 L 20 16" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                    <div style="flex:1;display:flex;align-items:center;justify-content:space-between;padding:5px 10px;border-radius:6px;background:rgba(148,163,184,0.08)">
+                        <span><code><strong><%=pcdata(s.cidr)%></strong></code> &nbsp;<span class="mn-muted mn-small">经 <%=pcdata(s.via or ep.virtual_ip or "")%></span></span>
+                        <span class="mn-badge mn-badge-ok">LAN 子网</span>
+                    </div>
+                </div>
                 <% end %>
-            </td>
-        </tr>
-        <% if node_info then %>
-        <tr class="tr">
-            <th class="th"><%:Node Name%></th>
-            <td class="td"><strong><%=pcdata(node_info.node_name or node_info.name or "—")%></strong>
-                <% if node_info.node_remarks and node_info.node_remarks ~= "" then %>
-                &nbsp;<span class="mn-muted mn-small"><%=pcdata(node_info.node_remarks)%></span>
-                <% end %>
-            </td>
-        </tr>
-        <tr class="tr">
-            <th class="th"><%:GNB Type%></th>
-            <td class="td"><span class="mn-badge"><%=pcdata(node_info.vpn_type or "—")%></span></td>
-        </tr>
-        <tr class="tr">
-            <th class="th"><%:Virtual IP%></th>
-            <td class="td"><code><%=pcdata(node_info.virtual_ip or "—")%></code></td>
-        </tr>
-        <tr class="tr">
-            <th class="th"><%:Node Status%></th>
-            <td class="td">
-                <%
-                local nst = node_info.status or ""
-                local online = (nst == "online" or node_info.is_active)
-                %>
-                <span class="mn-dot <%=online and 'mn-dot-green' or 'mn-dot-gray'%>"></span>
-                <%=pcdata(nst ~= "" and nst or "—")%>
-            </td>
-        </tr>
-        <% else %>
-        <tr class="tr">
-            <td class="td" colspan="2">
-                <% if node_err then %>
-                <%
-                    local util_m = util_m or require("luci.model.mynet.util")
-                    local friendly = util_m.friendly_api_error(node_err)
-                %>
-                <span class="mn-muted mn-small"><%=pcdata(friendly or node_err)%></span>
-                <% else %>
-                <span class="mn-muted mn-small">…</span>
-                <% end %>
-            </td>
-        </tr>
+            </div>
+            <% end %>
+        </div>
         <% end %>
-
-        <!-- Listen Port -->
-        <% if node_info and node_info.listen_port then %>
-        <tr class="tr">
-            <th class="th"><%:Listen Port%></th>
-            <td class="td"><code><%=pcdata(tostring(node_info.listen_port))%></code></td>
-        </tr>
-        <% end %>
-
-        <!-- NIC -->
-        <% if router_info and router_info.vpn_iface then %>
-        <tr class="tr">
-            <th class="th"><%:NIC%></th>
-            <td class="td"><code><%=pcdata(router_info.vpn_iface)%></code>
-                <% if router_info.vpn_ip then %>&nbsp;<span class="mn-muted"><%=pcdata(router_info.vpn_ip)%></span><% end %>
-            </td>
-        </tr>
-        <% end %>
-
-        <!-- Key params -->
-        <% if node_info and node_info.mtu then %>
-        <tr class="tr"><th class="th">MTU</th><td class="td"><code><%=pcdata(tostring(node_info.mtu))%></code></td></tr>
-        <% end %>
-        <% if node_info and node_info.multi_socket then %>
-        <tr class="tr"><th class="th"><%:Multi Socket%></th><td class="td"><%=node_info.multi_socket and "✓" or "—"%></td></tr>
-        <% end %>
-
-        <!-- Peers -->
-        <tr class="tr">
-            <th class="th"><%:Peers%></th>
-            <td class="td">
-                <strong><%=tostring(peer_count or 0)%></strong> <%:configured%>
-                &emsp;<strong class="mn-running"><%=tostring(active_count or 0)%></strong> <%:active%>
-            </td>
-        </tr>
-
-        <!-- GNB status -->
-        <tr class="tr">
-            <th class="th">GNB</th>
-            <td class="td">
-                <span id="mn-vpn-dot" class="mn-dot <%=vpn_running and 'mn-dot-green' or 'mn-dot-red'%>"></span>
-                <% if vpn_running then %>
-                <span id="mn-vpn-label" class="mn-dep-ok"><%:Running%></span>
-                <% else %>
-                <span id="mn-vpn-label" class="mn-dep-fail"><%:Stopped%></span>
-                <% end %>
-            </td>
-        </tr>
-    </table>
-    <% end %> <!-- end node configured block -->
+    <% end %>
     </div>
 </div>
 
-<!-- ═══════════ GNB 配置区（始终显示 node.conf，其余仅当已配置节点时）═══════════ -->
-<%
-local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
-%>
-
+<% else %>
+<!-- ═══════════════════════ Tab 3: 配置与密钥（高级维护区）═══════════════════════ -->
 <div class="cbi-section">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem;flex-wrap:wrap;gap:8px">
         <h3 style="margin:0;padding:0"><%:GNB Configuration Files%></h3>
         <div style="display:flex;align-items:center;gap:6px">
             <% if has_node then %>
@@ -223,33 +195,11 @@ local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
         <%:No node configured. Paste your node.conf below to set up this device. The node ID will be extracted automatically.%>
     </div>
     <% else %>
-    <!-- 配置文件状态摘要 -->
     <table class="table" style="margin:0 1.25rem;width:calc(100% - 2.5rem)">
         <tr class="tr">
-            <td class="td" style="width:33%">
-                node.conf
-                <% if local_cfgs.node_conf_ok then %>
-                <span class="mn-badge mn-badge-ok">&#10003;</span>
-                <% else %>
-                <span class="mn-badge mn-badge-warn">&mdash;</span>
-                <% end %>
-            </td>
-            <td class="td" style="width:33%">
-                route.conf
-                <% if local_cfgs.route_conf_ok then %>
-                <span class="mn-badge mn-badge-ok">&#10003;</span>
-                <% else %>
-                <span class="mn-badge mn-badge-warn">&mdash;</span>
-                <% end %>
-            </td>
-            <td class="td" style="width:33%">
-                address.conf
-                <% if local_cfgs.address_conf_ok then %>
-                <span class="mn-badge mn-badge-ok">&#10003;</span>
-                <% else %>
-                <span class="mn-badge mn-badge-warn">&mdash;</span>
-                <% end %>
-            </td>
+            <td class="td" style="width:33%">node.conf <span class="mn-badge <%=local_cfgs.node_conf_ok and 'mn-badge-ok' or 'mn-badge-warn'%>"><%=local_cfgs.node_conf_ok and '&#10003;' or '&mdash;'%></span></td>
+            <td class="td" style="width:33%">route.conf <span class="mn-badge <%=local_cfgs.route_conf_ok and 'mn-badge-ok' or 'mn-badge-warn'%>"><%=local_cfgs.route_conf_ok and '&#10003;' or '&mdash;'%></span></td>
+            <td class="td" style="width:33%">address.conf <span class="mn-badge <%=local_cfgs.address_conf_ok and 'mn-badge-ok' or 'mn-badge-warn'%>"><%=local_cfgs.address_conf_ok and '&#10003;' or '&mdash;'%></span></td>
         </tr>
     </table>
     <% end %>
@@ -259,237 +209,128 @@ local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
         <summary class="cbi-button" style="margin:8px 0;cursor:pointer">&#9881; <%:Advanced: Edit Config Files%></summary>
     <% end %>
 
-    <!-- node.conf（第一个，最重要） -->
     <div class="mn-config-block" id="mn-cfg-node">
         <div class="mn-config-header">
             <span class="mn-config-name">node.conf</span>
-            <% if has_node then %>
-                <% if local_cfgs.node_conf_ok then %>
-                <span class="mn-badge mn-badge-ok" title="<%:File present%>">&#10003;</span>
-                <% else %>
-                <span class="mn-badge mn-badge-warn" title="<%:File empty or missing%>">&mdash;</span>
-                <% end %>
-            <% end %>
             <span class="mn-muted mn-small"><%:GNB node config%></span>
             <div style="display:flex;align-items:center;gap:6px">
                 <span class="mn-config-status" id="mn-cfg-node-status"></span>
                 <% if has_node and not is_guest then %>
-                <button class="cbi-button"
-                    onclick="mnNodeRefreshConfig('node', this)">&#8635; <%:Update%></button>
+                <button class="cbi-button" onclick="mnNodeRefreshConfig('node', this)">&#8635; <%:Update%></button>
                 <% end %>
                 <% if has_node then %>
-                <button class="cbi-button"
-                    id="mn-view-btn-node"
-                    data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide"
-                    onclick="mnToggle('mn-edit-node', this)">&#9660; <%:Edit%></button>
+                <button class="cbi-button" id="mn-view-btn-node" data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide" onclick="mnToggle('mn-edit-node', this)">&#9660; <%:Edit%></button>
                 <% end %>
             </div>
         </div>
         <div<%= has_node and ' class="mn-hidden"' or '' %> id="mn-edit-node">
-            <textarea class="cbi-input-textarea" id="mn-ta-node" rows="10" spellcheck="false" style="width:100%;font-family:monospace;font-size:.85em"
-                placeholder="nodeid 1001&#10;listen 9001&#10;mtu 1450"
-            ><%=pcdata((local_cfgs.node_conf and local_cfgs.node_conf ~= "") and local_cfgs.node_conf or "")%></textarea>
+            <textarea class="cbi-input-textarea" id="mn-ta-node" rows="10" spellcheck="false" style="width:100%;font-family:monospace;font-size:.85em" placeholder="nodeid 1001&#10;listen 9001&#10;mtu 1450"><%=pcdata((local_cfgs.node_conf and local_cfgs.node_conf ~= "") and local_cfgs.node_conf or "")%></textarea>
             <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
                 <button class="cbi-button cbi-button-apply" onclick="mnNodeSaveConfig('node')">&#10003; <%:Save%></button>
-                <span class="mn-muted mn-small" id="mn-node-hint">
-                    <% if not has_node then %>
-                    <%:Paste node.conf content and save. The nodeid line will set the current node.%>
-                    <% end %>
-                </span>
             </div>
         </div>
     </div>
 
     <% if has_node then %>
-    <!-- route.conf -->
     <div class="mn-config-block" id="mn-cfg-route">
         <div class="mn-config-header">
             <span class="mn-config-name">route.conf</span>
-            <% if local_cfgs.route_conf_ok then %>
-            <span class="mn-badge mn-badge-ok" title="<%:File present%>">&#10003;</span>
-            <% else %>
-            <span class="mn-badge mn-badge-warn" title="<%:File empty or missing%>">&mdash;</span>
-            <% end %>
             <span class="mn-muted mn-small"><%:GNB routing rules%></span>
             <div style="display:flex;align-items:center;gap:6px">
                 <span class="mn-config-status" id="mn-cfg-route-status"></span>
                 <% if not is_guest then %>
-                <button class="cbi-button"
-                    onclick="mnNodeRefreshConfig('route', this)">&#8635; <%:Update%></button>
+                <button class="cbi-button" onclick="mnNodeRefreshConfig('route', this)">&#8635; <%:Update%></button>
                 <% end %>
-                <button class="cbi-button"
-                    id="mn-view-btn-route"
-                    data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide"
-                    onclick="mnToggle('mn-edit-route', this)">&#9660; <%:Edit%></button>
+                <button class="cbi-button" id="mn-view-btn-route" data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide" onclick="mnToggle('mn-edit-route', this)">&#9660; <%:Edit%></button>
             </div>
         </div>
         <div class="mn-hidden" id="mn-edit-route">
             <textarea class="cbi-input-textarea" id="mn-ta-route" rows="8" spellcheck="false" style="width:100%;font-family:monospace;font-size:.85em"><%=pcdata(local_cfgs.route_conf ~= "" and local_cfgs.route_conf or "")%></textarea>
             <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
                 <button class="cbi-button cbi-button-apply" onclick="mnNodeSaveConfig('route')">&#10003; <%:Save%></button>
-                <span class="mn-muted mn-small"><%:Login to sync changes to other nodes%></span>
             </div>
         </div>
     </div>
 
-    <!-- address.conf -->
     <div class="mn-config-block" id="mn-cfg-address">
         <div class="mn-config-header">
             <span class="mn-config-name">address.conf</span>
-            <% if local_cfgs.address_conf_ok then %>
-            <span class="mn-badge mn-badge-ok" title="<%:File present%>">&#10003;</span>
-            <% else %>
-            <span class="mn-badge mn-badge-warn" title="<%:File empty or missing%>">&mdash;</span>
-            <% end %>
             <span class="mn-muted mn-small"><%:Service address index%></span>
             <div style="display:flex;align-items:center;gap:6px">
                 <span class="mn-config-status" id="mn-cfg-address-status"></span>
                 <% if not is_guest then %>
-                <button class="cbi-button"
-                    onclick="mnNodeRefreshConfig('address', this)">&#8635; <%:Update%></button>
+                <button class="cbi-button" onclick="mnNodeRefreshConfig('address', this)">&#8635; <%:Update%></button>
                 <% end %>
-                <button class="cbi-button"
-                    id="mn-view-btn-address"
-                    data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide"
-                    onclick="mnToggle('mn-edit-address', this)">&#9660; <%:Edit%></button>
-                <button class="cbi-button cbi-button-apply mn-hidden" id="mn-save-btn-address"
-                    onclick="mnNodeSaveConfig('address')">&#10003; <%:Save%></button>
+                <button class="cbi-button" id="mn-view-btn-address" data-label-expand="&#9660; Edit" data-label-collapse="&#9650; Hide" onclick="mnToggle('mn-edit-address', this)">&#9660; <%:Edit%></button>
             </div>
         </div>
         <div class="mn-hidden" id="mn-edit-address">
             <textarea class="cbi-input-textarea" id="mn-ta-address" rows="8" spellcheck="false" style="width:100%;font-family:monospace;font-size:.85em"><%=pcdata(local_cfgs.address_conf ~= "" and local_cfgs.address_conf or "")%></textarea>
             <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
                 <button class="cbi-button cbi-button-apply" onclick="mnNodeSaveConfig('address')">&#10003; <%:Save%></button>
-                <span class="mn-muted mn-small"><%:Login to sync changes to other nodes%></span>
             </div>
         </div>
     </div>
-
     </details>
     <% end %>
-</div><!-- cbi-section GNB configs -->
+</div>
 
 <% if has_node then %>
-<!-- ═══════════════════════ GNB 密钥 & 对端公钥 (Tab) ═══════════════════════ -->
 <div class="cbi-section">
     <ul class="tabs" id="mn-key-tabs">
         <li class="active"><a href="javascript:void(0)" onclick="mnSwitchTab('keys', this.parentNode)"><%:GNB Crypt Keys%></a></li>
         <li><a href="javascript:void(0)" onclick="mnSwitchTab('peers', this.parentNode)"><%:Peer Public Keys%> (<%=#peer_keys%>)</a></li>
     </ul>
 
-    <!-- Tab: GNB 密钥 -->
     <div id="mn-tab-keys" style="display:block;padding:0 1.25rem 1rem">
-
     <%
-    local pkey      = priv_key or ""
-    local pkey_show = ""
-    if pkey ~= "" and #pkey >= 16 then
-        pkey_show = pkey:sub(1,8) .. "******" .. pkey:sub(-8)
-    elseif pkey ~= "" then
-        pkey_show = "****"
-    end
-    local util_m = require("luci.model.mynet.util")
-    local pub_key_path  = string.format("%s/%s/security/%s.public",
-        util_m.GNB_CONF_DIR, nid_fmt(node_id), nid_fmt(node_id))
+    local pkey = priv_key or ""
+    local pkey_show = (#pkey >= 16) and (pkey:sub(1,8) .. "******" .. pkey:sub(-8)) or (pkey ~= "" and "****" or "")
+    local pub_key_path = string.format("%s/%s/security/%s.public", util_m.GNB_CONF_DIR, cur_nid_str, cur_nid_str)
     local pub_key_raw = util_m.trim(util_m.read_file(pub_key_path) or "")
-    local priv_key_ok = pkey ~= ""
-    local pub_key_ok  = pub_key_raw ~= ""
-    local priv_key_fname = nid_fmt(node_id) .. ".private"
-    local pub_key_fname  = nid_fmt(node_id) .. ".public"
-    local pub_preview = pub_key_ok
-        and (pub_key_raw:len() >= 16
-             and pub_key_raw:sub(1,8).."******"..pub_key_raw:sub(-8)
-             or  pub_key_raw)
-        or ""
+    local pub_preview = (#pub_key_raw >= 16) and (pub_key_raw:sub(1,8) .. "******" .. pub_key_raw:sub(-8)) or pub_key_raw
     %>
-    <div class="mn-config-block">
         <table class="table" style="width:100%;margin:0">
             <tr class="tr">
-                <th class="th" style="white-space:nowrap"><%:Private Key%> <span class="mn-muted mn-small">(<%=pcdata(priv_key_fname)%>)</span></th>
-                <td class="td">
-                    <% if priv_key_ok then %>
-                    <code class="mn-muted mn-small"><%=pcdata(pkey_show)%></code>
-                    <% else %>
-                    <span class="mn-badge mn-badge-warn">&mdash; <%:missing%></span>
-                    <% end %>
-                </td>
+                <th class="th" style="white-space:nowrap"><%:Private Key%> <span class="mn-muted mn-small">(<%=cur_nid_str%>.private)</span></th>
+                <td class="td"><% if pkey ~= "" then %><code class="mn-muted mn-small"><%=pcdata(pkey_show)%></code><% else %><span class="mn-badge mn-badge-warn">&mdash; <%:missing%></span><% end %></td>
             </tr>
             <tr class="tr">
-                <th class="th" style="white-space:nowrap"><%:Public Key%> <span class="mn-muted mn-small">(<%=pcdata(pub_key_fname)%>)</span></th>
-                <td class="td">
-                    <% if pub_key_ok then %>
-                    <code class="mn-muted mn-small"><%=pcdata(pub_preview)%></code>
-                    <% else %>
-                    <span class="mn-badge mn-badge-warn">&mdash; <%:missing%></span>
-                    <% end %>
-                </td>
+                <th class="th" style="white-space:nowrap"><%:Public Key%> <span class="mn-muted mn-small">(<%=cur_nid_str%>.public)</span></th>
+                <td class="td"><% if pub_key_raw ~= "" then %><code class="mn-muted mn-small"><%=pcdata(pub_preview)%></code><% else %><span class="mn-badge mn-badge-warn">&mdash; <%:missing%></span><% end %></td>
             </tr>
         </table>
-
         <div style="margin-top:10px">
             <div style="display:flex;gap:6px;margin-bottom:10px">
-                <button id="mn-keymode-file-btn" class="cbi-button"
-                    onclick="mnKeyMode('file')">&#128194; <%:Upload File%></button>
-                <button id="mn-keymode-paste-btn" class="cbi-button"
-                    onclick="mnKeyMode('paste')">&#9000; <%:Paste Hex%></button>
-                <button id="mn-keymode-gen-btn" class="cbi-button"
-                    onclick="mnKeyMode('gen')">&#128273; <%:Generate New%></button>
+                <button id="mn-keymode-file-btn" class="cbi-button" onclick="mnKeyMode('file')">&#128194; <%:Upload File%></button>
+                <button id="mn-keymode-paste-btn" class="cbi-button" onclick="mnKeyMode('paste')">&#9000; <%:Paste Hex%></button>
+                <button id="mn-keymode-gen-btn" class="cbi-button" onclick="mnKeyMode('gen')">&#128273; <%:Generate New%></button>
             </div>
-
             <div id="mn-keymode-file" class="mn-hidden">
-                <div style="margin-bottom:6px">
-                    <input type="file" id="mn-privkey-file" accept=".key,.txt,.private">
-                </div>
-                <div style="display:flex;align-items:center;gap:8px">
-                    <button class="cbi-button cbi-button-apply" onclick="mnNodeSavePrivKey('file')">&#8659; <%:Import%></button>
-                    <span id="mn-privkey-status" class="mn-muted mn-small"></span>
-                </div>
+                <input type="file" id="mn-privkey-file" accept=".key,.txt,.private" style="margin-bottom:6px">
+                <div><button class="cbi-button cbi-button-apply" onclick="mnNodeSavePrivKey('file')">&#8659; <%:Import%></button> <span id="mn-privkey-status" class="mn-muted mn-small"></span></div>
             </div>
-
             <div id="mn-keymode-paste" class="mn-hidden">
-                <div style="margin-bottom:6px">
-                    <textarea id="mn-privkey-input" class="cbi-input-textarea"
-                        rows="2" style="width:100%;font-family:monospace;font-size:.85em" placeholder="128-char hex (GNB ed25519 private key)..."></textarea>
-                </div>
-                <div style="display:flex;align-items:center;gap:8px">
-                    <button class="cbi-button cbi-button-apply" onclick="mnNodeSavePrivKey('paste')">&#8659; <%:Import%></button>
-                    <span id="mn-privkey-paste-status" class="mn-muted mn-small"></span>
-                </div>
+                <textarea id="mn-privkey-input" class="cbi-input-textarea" rows="2" style="width:100%;font-family:monospace;font-size:.85em;margin-bottom:6px" placeholder="128-char hex (GNB ed25519 private key)..."></textarea>
+                <div><button class="cbi-button cbi-button-apply" onclick="mnNodeSavePrivKey('paste')">&#8659; <%:Import%></button> <span id="mn-privkey-paste-status" class="mn-muted mn-small"></span></div>
             </div>
-
             <div id="mn-keymode-gen" class="mn-hidden">
-                <p class="mn-muted mn-small" style="margin:0 0 8px">
-                    &#9888; <%:This will replace the existing key. All peers will need to re-exchange public keys.%>
-                </p>
-                <div style="display:flex;align-items:center;gap:8px">
-                    <button class="cbi-button cbi-button-action" onclick="mnNodeGenKey()">&#128273; <%:Generate &amp; Upload%></button>
-                    <span id="mn-genkey-status" class="mn-muted mn-small"></span>
-                </div>
+                <p class="mn-muted mn-small" style="margin:0 0 8px">&#9888; <%:This will replace the existing key. All peers will need to re-exchange public keys.%></p>
+                <div><button class="cbi-button cbi-button-action" onclick="mnNodeGenKey()">&#128273; <%:Generate &amp; Upload%></button> <span id="mn-genkey-status" class="mn-muted mn-small"></span></div>
             </div>
         </div>
     </div>
 
-    </div><!-- end mn-tab-keys -->
-
-    <!-- Tab: 对端公钥 -->
     <div id="mn-tab-peers" style="display:none;padding:0 1.25rem 1rem">
-        <div style="margin-bottom:8px;">
-            <span class="mn-muted mn-small"><%:Node%> #<%=cur_nid_str%> / <%=#peer_keys%> <%:peers%></span>
-        </div>
-
         <% if #peer_keys == 0 then %>
         <p class="mn-muted mn-small"><%:No peer keys found in conf directory.%></p>
         <% else %>
         <div style="overflow-x:auto">
             <table class="table" style="width:100%">
-                <tr class="tr">
-                    <th class="th"><%:Peer ID%></th>
-                    <th class="th"><%:Public Key (hex)%></th>
-                </tr>
-                <% for _, pk in ipairs(peer_keys) do %>
-                <%
-                local kh = pk.key_hex or ""
-                local kh_show = #kh >= 16 and kh:sub(1,8).."******"..kh:sub(-8) or kh
+                <tr class="tr"><th class="th"><%:Peer ID%></th><th class="th"><%:Public Key (hex)%></th></tr>
+                <% for _, pk in ipairs(peer_keys) do
+                    local kh = pk.key_hex or ""
+                    local kh_show = #kh >= 16 and kh:sub(1,8).."******"..kh:sub(-8) or kh
                 %>
                 <tr class="tr">
                     <td class="td"><code class="mn-muted"><%=pcdata(pk.peer_id)%></code></td>
@@ -499,32 +340,26 @@ local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
             </table>
         </div>
         <% end %>
-    </div><!-- end mn-tab-peers -->
+    </div>
 </div>
+<% end %>
+<% end %>
 
-<% end %> <!-- end node configured GNB block -->
-
-<!-- ═══════════════════════ 底部操作栏 ═══════════════════════ -->
 <div class="cbi-page-actions">
     <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/index')%>">&#8592; <%:Dashboard%></a>
-    <a class="cbi-button" href="<%=luci.dispatcher.build_url('admin/services/mynet/node')%>?tab=list"><%:Node Manager%> &#8594;</a>
     <span id="mn-node-global-status" class="mn-muted mn-small"></span>
 </div>
 
 <div id="mn-toast" class="mn-toast mn-hidden"></div>
 
 <script>
-// 当前节点 ID（字符串，避免科学计数法）
 window.mnCurrentNodeId = "<%=cur_nid_str%>";
 
-// ─── 导入配置包 ───
 window.mnNodeImportFile = function(input) {
     var file = input.files && input.files[0];
     input.value = '';
     if (!file) return;
-
-    var name = file.name.toLowerCase();
-    if (!/\.(tar\.gz|tgz|gz|zip)$/.test(name)) {
+    if (!/\.(tar\.gz|tgz|gz|zip)$/.test(file.name.toLowerCase())) {
         mnShowToast('<%:Unsupported format. Please select .tar.gz / .tgz / .gz / .zip%>', 'error');
         return;
     }
@@ -532,43 +367,19 @@ window.mnNodeImportFile = function(input) {
         mnShowToast('<%:File too large (max 750KB)%>', 'error');
         return;
     }
-
     var reader = new FileReader();
     reader.onload = function() {
         var b64 = reader.result.split(',')[1] || '';
         mnShowToast('<%:Parsing config package…%>');
-        mnFetch(_mnApiBase() + 'node_import', 'POST',
-            { step: 'preview', file_data: b64, filename: file.name },
+        mnFetch(_mnApiBase() + 'node_import', 'POST', { step: 'preview', file_data: b64, filename: file.name },
             function(data) {
-                if (!data.node_id) {
-                    mnShowToast(data.message || '<%:Parse failed%>', 'error');
-                    return;
-                }
-                var msg = '<%:Node%> #' + data.node_id + '\n';
-                msg += '  node.conf: ' + (data.has_node_conf ? '✓' : '✗') + '\n';
-                msg += '  route.conf: ' + (data.has_route ? '✓' : '✗') + '\n';
-                msg += '  address.conf: ' + (data.has_address ? '✓' : '✗') + '\n';
-                msg += '  <%:Private Key%>: ' + (data.has_private_key ? '✓' : '✗') + '\n';
-                msg += '  <%:Public Key%>: ' + (data.has_public_key ? '✓' : '✗') + '\n';
-                if (data.peer_key_count > 0) msg += '  <%:Peer Keys%>: ' + data.peer_key_count + '\n';
-                if (data.is_different_node) {
-                    msg += '\n⚠ <%:Current node is%> #' + data.current_node_id + ', <%:will switch to%> #' + data.node_id;
-                }
-                msg += '\n<%:Confirm import?%>';
-                if (!confirm(msg)) {
-                    mnShowToast('<%:Cancelled%>');
-                    return;
-                }
-                mnShowToast('<%:Importing…%>');
-                mnFetch(_mnApiBase() + 'node_import', 'POST',
-                    { step: 'apply', tmp_dir: data.tmp_dir, node_id: data.node_id, archive_path: data.archive_path || '' },
+                if (!data.node_id) { mnShowToast(data.message || '<%:Parse failed%>', 'error'); return; }
+                var msg = 'Node #' + data.node_id + '\nnode.conf: ' + (data.has_node_conf ? '✓' : '✗') + '  route.conf: ' + (data.has_route ? '✓' : '✗') + '\nConfirm import?';
+                if (!confirm(msg)) return;
+                mnFetch(_mnApiBase() + 'node_import', 'POST', { step: 'apply', tmp_dir: data.tmp_dir, node_id: data.node_id, archive_path: data.archive_path || '' },
                     function(res) {
-                        if (res.success) {
-                            mnShowToast('<%:Config package imported, node%> #' + res.node_id, 'success');
-                            setTimeout(function() { location.reload(); }, 1500);
-                        } else {
-                            mnShowToast(res.message || '<%:Import failed%>', 'error');
-                        }
+                        if (res.success) { mnShowToast('Imported #' + res.node_id, 'success'); setTimeout(function() { location.reload(); }, 1500); }
+                        else mnShowToast(res.message || 'Import failed', 'error');
                     },
                     function(err) { mnShowToast(err, 'error'); }
                 );
@@ -579,87 +390,33 @@ window.mnNodeImportFile = function(input) {
     reader.readAsDataURL(file);
 };
 
-// 节点列表切换
-window.mnNodeSwitchTo = function(nid) {
-    mnApi('node_switch', { node_id: nid });
-    setTimeout(function(){ location.reload(); }, 2000);
-};
-
-// 保存配置文件到本地
 window.mnNodeSaveConfig = function(configType) {
     var ta = document.getElementById('mn-ta-' + configType);
     if (!ta) return;
-    var content = ta.value;
-
-    // node.conf 客户端校验：必须包含 nodeid 行
-    if (configType === 'node') {
-        var m = content.match(/^\s*nodeid\s+(\d+)/m);
-        if (!m) {
-            mnShowToast('<%:node.conf must contain a nodeid line (e.g. nodeid 1001)%>', 'error');
-            return;
-        }
-    }
-
-    // route.conf 校验：第一条记录的 nodeid 应与当前节点一致
-    if (configType === 'route' && window.mnCurrentNodeId && window.mnCurrentNodeId !== '0') {
-        var lines = content.split('\n');
-        for (var i = 0; i < lines.length; i++) {
-            var line = lines[i].replace(/#.*$/, '').trim();
-            if (!line) continue;
-            var parts = line.split('|');
-            if (parts.length >= 3 && parts[0].trim() !== window.mnCurrentNodeId) {
-                if (!confirm('<%:route.conf first record node ID%> (' + parts[0].trim() + ') <%:does not match current node%> (' + window.mnCurrentNodeId + ').\\n<%:Save anyway?%>')) {
-                    return;
-                }
-            }
-            break;
-        }
-    }
-
-    var url = _mnApiBase() + 'node_save_conf';
-    mnFetch(url, 'POST', { config_type: configType, content: content },
+    mnFetch(_mnApiBase() + 'node_save_conf', 'POST', { config_type: configType, content: ta.value },
         function(data) {
-            if (!data.success) {
-                mnShowToast(data.message || 'Error', 'error');
-                return;
-            }
-            if (data.node_id_set) {
-                mnShowToast('<%:node.conf saved, current node set to%> #' + data.node_id_set);
-                setTimeout(function(){ location.reload(); }, 1500);
-            } else {
-                mnShowToast(data.message || 'OK');
-                if (data.warning) {
-                    setTimeout(function(){ mnShowToast(data.warning, 'error'); }, 2000);
-                }
-            }
+            if (!data.success) { mnShowToast(data.message || 'Error', 'error'); return; }
+            mnShowToast(data.message || 'OK');
+            if (data.node_id_set) setTimeout(function(){ location.reload(); }, 1500);
         },
-        function(err) {
-            mnShowToast(err, 'error');
-        }
+        function(err) { mnShowToast(err, 'error'); }
     );
 };
 
-// node.htm 版本的 mnSwitchTab — 覆盖 mynet.js 全局版本
-// 必须在 DOMContentLoaded 中定义，因为 mynet.js 用 defer 加载会在内联脚本之后执行
 document.addEventListener('DOMContentLoaded', function() {
     window.mnSwitchTab = function(tabName, liEl) {
         var tabs = ['keys', 'peers'];
-    for (var i = 0; i < tabs.length; i++) {
-        var panel = document.getElementById('mn-tab-' + tabs[i]);
-        if (panel) panel.style.display = (tabs[i] === tabName) ? 'block' : 'none';
-    }
-    // update tab active state
-    var tabUl = document.getElementById('mn-key-tabs');
-    if (tabUl) {
-        var lis = tabUl.getElementsByTagName('li');
-        for (var j = 0; j < lis.length; j++) {
-            lis[j].className = (lis[j] === liEl) ? 'active' : '';
+        for (var i = 0; i < tabs.length; i++) {
+            var panel = document.getElementById('mn-tab-' + tabs[i]);
+            if (panel) panel.style.display = (tabs[i] === tabName) ? 'block' : 'none';
         }
-    }
-};
-}); // end DOMContentLoaded
+        var tabUl = document.getElementById('mn-key-tabs');
+        if (tabUl) {
+            var lis = tabUl.getElementsByTagName('li');
+            for (var j = 0; j < lis.length; j++) lis[j].className = (lis[j] === liEl) ? 'active' : '';
+        }
+    };
+});
 </script>
-
-<% end %>
 
 <%+footer%>

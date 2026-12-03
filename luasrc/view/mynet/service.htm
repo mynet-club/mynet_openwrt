@@ -7,9 +7,10 @@
 local valid_tabs = { status=true, network=true, peers=true, log=true, diagnose=true }
 local tab = active_tab or "status"
 if not valid_tabs[tab] then tab = "status" end
-local base_url = luci.dispatcher.build_url('admin/services/mynet/service')
-local op_url   = luci.dispatcher.build_url('admin/services/mynet/service/op')
-local api_base = luci.dispatcher.build_url('admin/services/mynet/api')
+local base_url   = luci.dispatcher.build_url('admin/services/mynet/service')
+local op_url     = luci.dispatcher.build_url('admin/services/mynet/service/op')
+local api_base   = luci.dispatcher.build_url('admin/services/mynet/api')
+local plugin_url = luci.dispatcher.build_url('admin/services/mynet/plugin')
 
 local util_m = require("luci.model.mynet.util")
 local nid_fmt = util_m.nid_fmt
@@ -34,30 +35,63 @@ end
 <% end %>
 
 <ul class="tabs">
-    <li<%= tab=='status' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=status"><%:GNB Management%></a></li>
-    <li<%= tab=='network' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=network"><%:Network Management%></a></li>
+    <li<%= tab=='status' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=status">服务管理</a></li>
+    <li<%= tab=='network' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=network">网络与路由</a></li>
     <li<%= tab=='peers' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=peers"><%:Link Monitoring%></a></li>
     <li<%= tab=='log' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=log"><%:Log%></a></li>
     <li<%= tab=='diagnose' and ' class="active"' or '' %>><a href="<%=base_url%>?tab=diagnose"><%:Diagnostics%></a></li>
 </ul>
 
 <% if tab == 'status' then %>
-<!-- ══════ GNB Service ══════ -->
+<!-- ══════ 核心守护进程 mynetd（只读状态，策略在插件页配置）══════ -->
 <div class="cbi-section">
-    <h3><%:mynet (GNB Service)%></h3>
-    <%
-    local is_enabled = enable_status and enable_status:find("enabled")
-    %>
+    <h3>核心守护进程（mynetd）</h3>
     <table class="table">
         <tr class="tr">
-            <th class="th" style="width:10em"><%:Init Script%></th>
+            <th class="th" style="width:11em">运行态</th>
+            <td class="td">
+                <span class="mn-dot <%=mynetd_status=='running' and 'mn-dot-green' or 'mn-dot-red'%>"></span>
+                <strong class="<%=mynetd_status=='running' and 'mn-running' or 'mn-stopped'%>"><%=mynetd_status=='running' and '运行中' or '未运行'%></strong>
+                <% if mynetd_pid then %>&nbsp;<span class="mn-muted mn-small">(PID <%=pcdata(tostring(mynetd_pid))%>)</span><% end %>
+            </td>
+        </tr>
+        <tr class="tr">
+            <th class="th">云端网关通道</th>
+            <td class="td">
+                <% if gw_info and gw_info.connected then %>
+                <span class="mn-badge mn-badge-ok">● 已连接</span>
+                &nbsp;<code><%=pcdata(gw_info.gateway or "")%></code>
+                <% else %>
+                <span class="mn-badge mn-badge-warn">● 未连接</span>
+                <% end %>
+            </td>
+        </tr>
+        <tr class="tr">
+            <th class="th">远程监控与指令</th>
+            <td class="td">
+                <span class="mn-badge <%=(remote_monitor_enabled ~= false) and 'mn-badge-ok' or 'mn-badge-warn'%>">
+                    <%=(remote_monitor_enabled ~= false) and '已允许' or '已拒绝'%>
+                </span>
+                &nbsp;<a class="mn-small" href="<%=plugin_url%>">前往「插件 → 远程监控」调整策略</a>
+            </td>
+        </tr>
+    </table>
+</div>
+
+<!-- ══════ GNB 隧道服务 ══════ -->
+<div class="cbi-section">
+    <h3><%:mynet (GNB Service)%></h3>
+    <% local is_enabled = enable_status and enable_status:find("enabled") %>
+    <table class="table">
+        <tr class="tr">
+            <th class="th" style="width:11em"><%:Init Script%></th>
             <td class="td"><code>/etc/init.d/mynet</code></td>
         </tr>
         <tr class="tr">
             <th class="th"><%:Status%></th>
             <td class="td">
                 <span class="mn-dot <%=vpn_status=='running' and 'mn-dot-green' or 'mn-dot-gray'%>"></span>
-                <strong class="<%=vpn_status=='running' and 'mn-running' or 'mn-stopped'%>"><%=pcdata(vpn_status or "unknown")%></strong>
+                <strong class="<%=vpn_status=='running' and 'mn-running' or 'mn-stopped'%>"><%=vpn_status=='running' and '运行中' or '已停止'%></strong>
             </td>
         </tr>
         <tr class="tr">
@@ -82,14 +116,10 @@ end
 <div class="cbi-section">
     <h3><%:GNB Interface%></h3>
     <table class="table" style="width:100%">
-        <tr class="tr"><th class="th" style="width:10em"><%:Interface%></th><td class="td"><code><%=pcdata(vpn_iface.interface or "")%></code></td></tr>
+        <tr class="tr"><th class="th" style="width:11em"><%:Interface%></th><td class="td"><code><%=pcdata(vpn_iface.interface or "")%></code></td></tr>
         <tr class="tr"><th class="th"><%:State%></th><td class="td"><%=pcdata(vpn_iface.state or "")%></td></tr>
-        <% if vpn_iface.mtu then %>
-        <tr class="tr"><th class="th">MTU</th><td class="td"><%=vpn_iface.mtu%></td></tr>
-        <% end %>
-        <% if vpn_iface.flags then %>
-        <tr class="tr"><th class="th"><%:Flags%></th><td class="td"><code><%=pcdata(vpn_iface.flags)%></code></td></tr>
-        <% end %>
+        <% if vpn_iface.mtu then %><tr class="tr"><th class="th">MTU</th><td class="td"><%=vpn_iface.mtu%></td></tr><% end %>
+        <% if vpn_iface.flags then %><tr class="tr"><th class="th"><%:Flags%></th><td class="td"><code><%=pcdata(vpn_iface.flags)%></code></td></tr><% end %>
     </table>
 </div>
 <% end %>
@@ -114,15 +144,12 @@ end
             <tr class="tr">
                 <th class="th"><%:Node ID%></th>
                 <th class="th"><%:Tun IPv4%></th>
-                <th class="th"><%:Tun IPv6%></th>
                 <th class="th"><%:WAN (IPv4:Port)%></th>
-                <th class="th"><%:WAN IPv6%></th>
                 <th class="th"><%:Latency%></th>
                 <th class="th"><%:Conn%></th>
                 <th class="th"><%:Rx%></th>
                 <th class="th"><%:Tx%></th>
                 <th class="th"><%:Addrs%></th>
-                <th class="th"><%:Detect%></th>
             </tr>
         </thead>
         <tbody id="gnb-tbody">
@@ -132,9 +159,7 @@ end
                     <%=n.is_local and '<span class="mn-badge-local">[local]</span>' or ''%>
                 </td>
                 <td class="td"><code><%=pcdata(n.tun_ipv4 ~= "" and n.tun_ipv4 or "—")%></code></td>
-                <td class="td"><code class="mn-muted"><%=pcdata(n.tun_ipv6 ~= "" and n.tun_ipv6 or "—")%></code></td>
                 <td class="td"><code><%=pcdata(n.wan_ipv4 ~= "" and n.wan_ipv4 ~= "0.0.0.0:0" and n.wan_ipv4 or "—")%></code></td>
-                <td class="td"><code class="mn-muted"><%=pcdata(n.wan_ipv6 ~= "" and n.wan_ipv6 or "—")%></code></td>
                 <td class="td <%=lat_str(n.ipv4_latency) ~= '—' and 'mn-running' or 'mn-muted'%>">
                     <%=lat_str(n.ipv4_latency ~= 0 and n.ipv4_latency or n.ipv6_latency)%>
                 </td>
@@ -142,7 +167,6 @@ end
                 <td class="td mn-muted"><small><%=fmt_bytes(n.in_bytes)%></small></td>
                 <td class="td mn-muted"><small><%=fmt_bytes(n.out_bytes)%></small></td>
                 <td class="td"><%=tostring(n.avail_addrs or 0)%></td>
-                <td class="td"><%=n.detect_count > 0 and ('<span class="mn-warn">'.. tostring(n.detect_count) ..'</span>') or '0'%></td>
             </tr>
         <% end %>
         </tbody>
@@ -155,76 +179,120 @@ end
     <button class="cbi-button cbi-button-action" id="gnb-auto-toggle" onclick="mnGNBToggleAuto(this)"><%:Auto (60s)%></button>
 </div>
 
-<% if gnb_raw and gnb_raw ~= "" then %>
-<div class="cbi-section" style="margin-top:12px">
-    <h3><%:Raw Output%></h3>
-    <pre class="mn-pre" style="margin:0 1.25rem 1rem"><%=pcdata(gnb_raw)%></pre>
-</div>
-<% end %>
-
 <% elseif tab == 'network' then %>
-<!-- ══════ Network (Route + NAT) ══════ -->
+<!-- ══════ 网络与路由（对齐 PC 端：结构化系统路由表 + 增删 + 折叠原文 + 防火墙/NAT）══════ -->
+<%
+local routes_list = os_routes or {}
+local mynet_route_cnt = 0
+for _, r in ipairs(routes_list) do
+    if r.is_mynet then mynet_route_cnt = mynet_route_cnt + 1 end
+end
+%>
 
-<!-- route.conf -->
 <div class="cbi-section">
-    <h3><%:route.conf%> <span class="mn-muted mn-small">(/etc/mynet/conf/route.conf)</span></h3>
-    <div class="mn-section-body">
-<% if route_conf and route_conf ~= "" then %>
-        <pre class="mn-pre"><%=pcdata(route_conf)%></pre>
-<% else %>
-        <p class="mn-muted"><%:No route.conf found. Refresh node config from Node page.%></p>
-<% end %>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h3 style="margin:0;padding:0">系统路由表</h3>
+            <button type="button" class="cbi-button cbi-button-action" id="mn-rt-filter-all" onclick="mnFilterRoutes('all')">全部 (<%=#routes_list%>)</button>
+            <button type="button" class="cbi-button" id="mn-rt-filter-mynet" onclick="mnFilterRoutes('mynet')">仅 MyNet (<%=mynet_route_cnt%>)</button>
+            <input type="text" id="mn-rt-search" class="cbi-input-text" style="width:170px" placeholder="搜索目标/网关/网卡" oninput="mnFilterRoutes()">
+        </div>
+        <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="cbi-button cbi-button-apply" onclick="mnToggleAddRoute()">+ 添加系统路由</button>
+            <button type="button" onclick="mnSvcOp({service:'network',op:'reload_route',tab:'network'},this)" class="cbi-button cbi-button-action">&#8635; 应用 MyNet 路由</button>
+        </div>
     </div>
-    <div class="cbi-page-actions">
-        <button onclick="mnSvcOp({service:'network',op:'reload_route',tab:'network'},this)" class="cbi-button cbi-button-action">&#8635; <%:Apply route.sh%></button>
+
+    <!-- 内联添加系统路由表单 -->
+    <div id="mn-add-route-box" style="display:none;margin:0 1.25rem 12px;padding:10px 12px;border-radius:6px;background:rgba(148,163,184,0.10)">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="text" id="mn-rt-dest" class="cbi-input-text" style="width:180px" placeholder="目标 CIDR (如 192.168.50.0/24)">
+            <input type="text" id="mn-rt-via" class="cbi-input-text" style="width:150px" placeholder="网关 IP (可选)">
+            <input type="text" id="mn-rt-dev" class="cbi-input-text" style="width:120px" value="<%=pcdata(tun_iface or '')%>" placeholder="网卡接口">
+            <button type="button" class="cbi-button cbi-button-apply" onclick="mnAddOsRoute(this)">确认添加</button>
+            <button type="button" class="cbi-button" onclick="mnToggleAddRoute()">取消</button>
+        </div>
     </div>
+
+    <div style="overflow-x:auto;padding:0 1.25rem 1rem">
+        <table class="table" id="mn-os-routes-table" style="width:100%;font-size:.9em">
+            <thead>
+                <tr class="tr">
+                    <th class="th">目标网段 / 主机</th>
+                    <th class="th">下一跳网关</th>
+                    <th class="th">出接口</th>
+                    <th class="th">协议</th>
+                    <th class="th" style="text-align:right">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+            <% for _, r in ipairs(routes_list) do %>
+                <tr class="tr mn-rt-row" data-mynet="<%=r.is_mynet and '1' or '0'%>" data-text="<%=pcdata((r.destination .. ' ' .. r.gateway .. ' ' .. r.iface):lower())%>">
+                    <td class="td"><code><%=pcdata(r.destination)%></code></td>
+                    <td class="td"><code><%=pcdata(r.gateway)%></code></td>
+                    <td class="td">
+                        <% if r.is_mynet then %>
+                        <span class="mn-badge mn-badge-ok"><%=pcdata(r.iface)%></span>
+                        <% else %>
+                        <code><%=pcdata(r.iface)%></code>
+                        <% end %>
+                    </td>
+                    <td class="td mn-muted mn-small"><%=pcdata(r.proto ~= "" and r.proto or "—")%></td>
+                    <td class="td" style="text-align:right">
+                        <% if r.deletable then %>
+                        <button type="button" class="cbi-button cbi-button-remove" style="padding:2px 8px"
+                            onclick="mnDelOsRoute('<%=pcdata(r.destination)%>', '<%=pcdata(r.iface)%>', this)">删除</button>
+                        <% else %>
+                        <span class="mn-muted mn-small" title="<%=pcdata(r.protect_reason)%>">&#128274; 受保护</span>
+                        <% end %>
+                    </td>
+                </tr>
+            <% end %>
+            </tbody>
+        </table>
+    </div>
+
+    <details style="padding:0 1.25rem 1rem">
+        <summary class="cbi-button" style="cursor:pointer">查看 route.conf 与原始 ip route</summary>
+        <div style="margin-top:8px">
+            <% if route_conf and route_conf ~= "" then %>
+            <div class="mn-muted mn-small" style="margin-bottom:4px">/etc/mynet/conf/route.conf</div>
+            <pre class="mn-pre" style="max-height:240px"><%=pcdata(route_conf)%></pre>
+            <% end %>
+            <% if ip_route and ip_route ~= "" then %>
+            <div class="mn-muted mn-small" style="margin:8px 0 4px">ip route show</div>
+            <pre class="mn-pre" style="max-height:240px"><%=pcdata(ip_route)%></pre>
+            <% end %>
+        </div>
+    </details>
 </div>
 
-<!-- Kernel Routing Table -->
+<!-- 防火墙与 NAT -->
 <div class="cbi-section">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
-        <h3 style="margin:0;padding:0"><%:Kernel Routing Table%></h3>
-        <a href="<%=base_url%>?tab=network" class="cbi-button">&#8635;</a>
-    </div>
-    <div class="mn-section-body">
-<% if ip_route and ip_route ~= "" then %>
-        <pre class="mn-pre"><%=pcdata(ip_route)%></pre>
-<% else %>
-        <p class="mn-muted"><%:Unable to read routing table.%></p>
-<% end %>
-    </div>
-</div>
-
-<!-- NAT Settings -->
-<div class="cbi-section">
-    <h3><%:Firewall Zone%></h3>
+    <h3><%:Firewall Zone%> &amp; <%:NAT Settings%></h3>
     <table class="table">
         <tr class="tr">
-            <th class="th" style="width:10em"><%:Zone Status%></th>
+            <th class="th" style="width:11em"><%:Zone Status%></th>
             <td class="td">
-                <% if fw_info and fw_info.mynet_zone_exists then %>
-                <span class="mn-dep-ok">mynet zone ✓</span>
-                <% else %>
-                <span class="mn-dep-fail">mynet zone ✗</span>
-                <% end %>
+                <span class="<%=fw_info and fw_info.mynet_zone_exists and 'mn-dep-ok' or 'mn-dep-fail'%>">mynet zone <%=fw_info and fw_info.mynet_zone_exists and '✓' or '✗'%></span>
                 &nbsp;
-                <% if fw_info and fw_info.mynet_masq then %>
-                <span class="mn-dep-ok">masq ✓</span>
-                <% else %>
-                <span class="mn-dep-fail">masq ✗</span>
+                <span class="<%=fw_info and fw_info.mynet_masq and 'mn-dep-ok' or 'mn-dep-fail'%>">masq <%=fw_info and fw_info.mynet_masq and '✓' or '✗'%></span>
+                <% if fw_info and #(fw_info.forwards or {}) > 0 then %>
+                    &emsp;<% for _, fwd in ipairs(fw_info.forwards) do %><code class="mn-fw-rule"><%=pcdata(fwd.src .. " → " .. fwd.dest)%></code>&nbsp;<% end %>
                 <% end %>
             </td>
         </tr>
         <tr class="tr">
-            <th class="th"><%:Forwarding%></th>
+            <th class="th">NAT 开关</th>
             <td class="td">
-                <% if fw_info and #(fw_info.forwards or {}) > 0 then %>
-                    <% for _, fwd in ipairs(fw_info.forwards) do %>
-                    <code class="mn-fw-rule"><%=pcdata(fwd.src .. " → " .. fwd.dest)%></code>&nbsp;
-                    <% end %>
-                <% else %>
-                    <span class="mn-muted"><%:No forwarding rules configured%></span>
-                <% end %>
+                <label style="margin-right:16px;cursor:pointer">
+                    <input type="checkbox" <%=nat_outbound and 'checked' or ''%> onchange="mnToggleNat('outbound', this.checked)">
+                    <%:Enable Outbound NAT%>
+                </label>
+                <label style="cursor:pointer">
+                    <input type="checkbox" <%=nat_inbound and 'checked' or ''%> onchange="mnToggleNat('inbound', this.checked)">
+                    <%:Enable Inbound NAT%>
+                </label>
             </td>
         </tr>
     </table>
@@ -233,39 +301,14 @@ end
         <button onclick="mnSvcOp({service:'network',op:'fw_setup',tab:'network'},this)" class="cbi-button cbi-button-apply">&#9889; <%:Setup Firewall Zone%></button>
         <% else %>
         <button onclick="mnSvcOp({service:'network',op:'fw_apply_masq',tab:'network'},this)" class="cbi-button cbi-button-action">&#8635; <%:Re-apply Masq%></button>
-        <button onclick="if(confirm('<%:Remove mynet firewall zone? VPN traffic forwarding will stop working.%>'))mnSvcOp({service:'network',op:'fw_teardown',tab:'network'},this)" class="cbi-button cbi-button-remove"><%:Remove Firewall Zone%></button>
-        <% end %>
-    </div>
-</div>
-
-<!-- NAT Settings -->
-<div class="cbi-section">
-    <h3><%:NAT Settings%></h3>
-    <div style="padding:0 1.25rem 1rem;display:flex;flex-direction:column;gap:12px">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" <%=nat_outbound and 'checked' or ''%>
-                onchange="mnToggleNat('outbound', this.checked)">
-            <span><%:Enable Outbound NAT%></span>
-            <span class="mn-muted mn-small">(mynet zone masquerade)</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-            <input type="checkbox" <%=nat_inbound and 'checked' or ''%>
-                onchange="mnToggleNat('inbound', this.checked)">
-            <span><%:Enable Inbound NAT%></span>
-            <span class="mn-muted mn-small">(mynet → lan forwarding)</span>
-        </label>
-    </div>
-    <div class="cbi-page-actions">
-        <button onclick="mnSvcOp({service:'network',op:'reload_fw',tab:'network'},this)" class="cbi-button cbi-button-action">&#8635; <%:Apply firewall.sh%></button>
         <button onclick="mnSvcOp({service:'network',op:'reload_fw_commit',tab:'network'},this)" class="cbi-button"><%:fw reload (uci commit)%></button>
+        <% end %>
     </div>
 </div>
 
 <% elseif tab == 'log' then %>
 <!-- ══════ Log ══════ -->
-<%
-local lines = log_lines or 200
-%>
+<% local lines = log_lines or 200 %>
 <div class="cbi-section">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
         <h3 style="margin:0;padding:0"><%:Recent Log%> <span class="mn-muted mn-small">(<%=pcdata(log_path or "")%>)</span></h3>
@@ -276,7 +319,6 @@ local lines = log_lines or 200
                 <option value="500" <%=lines==500 and 'selected' or ''%>>500</option>
                 <option value="1000" <%=lines==1000 and 'selected' or ''%>>1000</option>
             </select>
-            <span class="mn-muted mn-small"><%:lines%></span>
             <a href="<%=base_url%>?tab=log&lines=<%=lines%>" class="cbi-button">&#8635; <%:Refresh%></a>
             <button id="mn-log-auto-btn" class="cbi-button cbi-button-action" onclick="mnLogToggleAuto(this)"><%:Auto (30s)%></button>
         </div>
@@ -292,9 +334,7 @@ local lines = log_lines or 200
 
 <% elseif tab == 'diagnose' then %>
 <!-- ══════ Diagnostics ══════ -->
-<%
-local cur_nid_str = nid_fmt(diag_node_id)
-%>
+<% local cur_nid_str = nid_fmt(diag_node_id) %>
 <div class="cbi-section">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
         <h3 style="margin:0;padding:0"><%:System Check%></h3>
@@ -303,34 +343,27 @@ local cur_nid_str = nid_fmt(diag_node_id)
     <p class="mn-muted mn-small" style="padding:0 1.25rem">
         <%:Checks file integrity, runtime status and GNB logs for node%> <code>#<%=cur_nid_str%></code>
     </p>
-
-    <!-- 结果表 -->
     <div id="mn-diag-result" style="display:none;padding:0 1.25rem">
         <table class="table" id="mn-diag-table" style="width:100%">
             <thead>
                 <tr class="tr">
-                    <th class="th" style="width:50%"><%:Check Item%></th>
-                    <th class="th" style="width:15%"><%:Result%></th>
+                    <th class="th" style="width:28%"><%:Check Item%></th>
+                    <th class="th" style="width:14%"><%:Result%></th>
                     <th class="th"><%:Detail%></th>
                 </tr>
             </thead>
             <tbody></tbody>
         </table>
     </div>
-
-    <!-- GNB 日志 -->
     <div id="mn-diag-log-section" style="display:none;padding:0 1.25rem 1rem">
         <h4><%:GNB Log (last 30 lines)%></h4>
         <pre id="mn-diag-log" class="mn-terminal"></pre>
     </div>
 </div>
-
-<% end %> <!-- tab -->
+<% end %>
 
 <div class="cbi-page-actions">
-    <a href="<%=luci.dispatcher.build_url('admin/services/mynet/index')%>" class="cbi-button">
-        &#8592; <%:Dashboard%>
-    </a>
+    <a href="<%=luci.dispatcher.build_url('admin/services/mynet/index')%>" class="cbi-button">&#8592; <%:Dashboard%></a>
 </div>
 
 <div id="mn-toast" class="mn-toast mn-hidden"></div>
@@ -339,8 +372,9 @@ local cur_nid_str = nid_fmt(diag_node_id)
 <script>
 (function(){
     var opUrl = '<%=op_url%>';
+    var apiBase = '<%=api_base%>/';
+    var _rtScope = 'all';
 
-    /* 通用 AJAX 操作：发送到 action_service_op，返回 JSON */
     window.mnSvcOp = function(params, btn) {
         if (btn) btn.disabled = true;
         params._ajax = '1';
@@ -348,7 +382,6 @@ local cur_nid_str = nid_fmt(diag_node_id)
             function(data) {
                 if (btn) btn.disabled = false;
                 mnShowToast(data.message || data.error || 'ok', data.success ? '' : 'error');
-                /* 状态类操作 1.5s 后刷新页面以更新面板数据 */
                 setTimeout(function(){ location.reload(); }, 1500);
             },
             function(err) {
@@ -358,102 +391,84 @@ local cur_nid_str = nid_fmt(diag_node_id)
         );
     };
 
-    window.mnSvcAutostart = function(cb, type) {
-        var op = cb.checked ? 'initd_enable' : 'initd_disable';
-        mnSvcOp({service:'network', op:op, tab:'status'}, null);
+    window.mnSvcAutostart = function(cb) {
+        mnSvcOp({service:'network', op: cb.checked ? 'initd_enable' : 'initd_disable', tab:'status'}, null);
     };
 
     window.mnToggleNat = function(natType, enabled) {
         mnSvcOp({service:'network', op:'set_nat', tab:'network', nat_type:natType, value:enabled?'1':'0'}, null);
     };
-})();
-</script>
-<% if tab == "peers" then %>
-<script>
-(function () {
-    var _autoTimer = null;
-    var _enabled   = false;
-    var _countdown = 60;
 
-    window.mnGNBToggleAuto = function (btn) {
-        _enabled = !_enabled;
-        btn.textContent = _enabled ? _t('Auto ON') + ' (60s)' : '<%:Auto (60s)%>';
-        if (_enabled) {
-            _countdown = 60;
-            _startCountdown();
-        } else {
-            clearInterval(_autoTimer);
-            document.getElementById('gnb-next-refresh').textContent = '';
+    window.mnFilterRoutes = function(scope) {
+        if (scope) _rtScope = scope;
+        var bAll = document.getElementById('mn-rt-filter-all');
+        var bMy  = document.getElementById('mn-rt-filter-mynet');
+        if (bAll) bAll.className = 'cbi-button' + (_rtScope === 'all' ? ' cbi-button-action' : '');
+        if (bMy)  bMy.className  = 'cbi-button' + (_rtScope === 'mynet' ? ' cbi-button-action' : '');
+        var kw = (document.getElementById('mn-rt-search') && document.getElementById('mn-rt-search').value || '').trim().toLowerCase();
+        var rows = document.querySelectorAll('.mn-rt-row');
+        for (var i = 0; i < rows.length; i++) {
+            var r = rows[i];
+            var okScope = (_rtScope === 'all' || r.getAttribute('data-mynet') === '1');
+            var okKw = (!kw || (r.getAttribute('data-text') || '').indexOf(kw) >= 0);
+            r.style.display = (okScope && okKw) ? '' : 'none';
         }
     };
 
+    window.mnToggleAddRoute = function() {
+        var box = document.getElementById('mn-add-route-box');
+        if (box) box.style.display = (box.style.display === 'none') ? '' : 'none';
+    };
+
+    window.mnAddOsRoute = function(btn) {
+        var dest = (document.getElementById('mn-rt-dest').value || '').trim();
+        var via  = (document.getElementById('mn-rt-via').value || '').trim();
+        var dev  = (document.getElementById('mn-rt-dev').value || '').trim();
+        if (!dest) { mnShowToast('请填写目标网段或 IP', 'error'); return; }
+        btn.disabled = true;
+        mnFetch(apiBase + 'os_route_add', 'POST', { dest: dest, via: via, dev: dev },
+            function(d) {
+                btn.disabled = false;
+                mnShowToast(d.message || 'ok', d.success ? '' : 'error');
+                if (d.success) setTimeout(function(){ location.reload(); }, 1000);
+            },
+            function(err) { btn.disabled = false; mnShowToast(err, 'error'); }
+        );
+    };
+
+    window.mnDelOsRoute = function(dest, dev, btn) {
+        if (!confirm('确认删除系统路由 ' + dest + ' (' + dev + ')？')) return;
+        btn.disabled = true;
+        mnFetch(apiBase + 'os_route_del', 'POST', { dest: dest, dev: dev },
+            function(d) {
+                btn.disabled = false;
+                mnShowToast(d.message || 'ok', d.success ? '' : 'error');
+                if (d.success) setTimeout(function(){ location.reload(); }, 1000);
+            },
+            function(err) { btn.disabled = false; mnShowToast(err, 'error'); }
+        );
+    };
+})();
+</script>
+
+<% if tab == "peers" then %>
+<script>
+(function () {
+    var _autoTimer = null, _enabled = false, _countdown = 60;
+    window.mnGNBToggleAuto = function (btn) {
+        _enabled = !_enabled;
+        btn.textContent = _enabled ? _t('Auto ON') + ' (60s)' : '<%:Auto (60s)%>';
+        if (_enabled) { _countdown = 60; _startCountdown(); }
+        else { clearInterval(_autoTimer); document.getElementById('gnb-next-refresh').textContent = ''; }
+    };
     function _startCountdown() {
         clearInterval(_autoTimer);
         _autoTimer = setInterval(function () {
             _countdown--;
             var el = document.getElementById('gnb-next-refresh');
             if (el) el.textContent = _t('next refresh in ') + _countdown + 's';
-            if (_countdown <= 0) {
-                clearInterval(_autoTimer);
-                _doRefresh();
-            }
+            if (_countdown <= 0) { clearInterval(_autoTimer); location.reload(); }
         }, 1000);
-    }
-
-    function _doRefresh() {
-        var base = _mnApiBase() + 'gnb_nodes';
-        fetch(base, { method: 'POST' })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (!data.success) return;
-                _renderTable(data.nodes || []);
-                if (document.getElementById('gnb-last-ts')) {
-                    document.getElementById('gnb-last-ts').textContent = new Date().toLocaleTimeString();
-                }
-                if (_enabled) {
-                    _countdown = 60;
-                    _startCountdown();
-                }
-            })
-            .catch(function (err) { mnShowToast(String(err), 'error'); });
-    }
-
-    function _fmtBytes(n) {
-        if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
-        if (n >= 1048576)    return (n / 1048576).toFixed(2) + ' MB';
-        if (n >= 1024)       return (n / 1024).toFixed(2) + ' KB';
-        return n + ' B';
-    }
-    function _connClass(s) {
-        if (s === 'Direct')   return 'mn-running';
-        if (s === 'InDirect') return 'mn-warn';
-        if (s === 'Local')    return 'mn-muted';
-        return 'mn-stopped';
-    }
-
-    function _renderTable(nodes) {
-        var tbody = document.getElementById('gnb-tbody');
-        if (!tbody) return;
-        var html = '';
-        nodes.forEach(function (n) {
-            var lat  = n.latency_ms ? n.latency_ms + ' ms' : '—';
-            var latCls = n.latency_ms ? 'mn-running' : 'mn-muted';
-            var localBadge = n.is_local ? '<span class="mn-badge-local">[local]</span>' : '';
-            html += '<tr class="tr ' + (n.is_local ? 'mn-gnb-local' : '') + '">'
-                + '<td class="td"><code>' + (n.node_id || '?') + '</code>' + localBadge + '</td>'
-                + '<td class="td"><code>' + (n.tun_ipv4 || '—') + '</code></td>'
-                + '<td class="td"><code class="mn-muted">' + (n.tun_ipv6 || '—') + '</code></td>'
-                + '<td class="td"><code>' + (n.wan_ipv4 && n.wan_ipv4 !== '0.0.0.0:0' ? n.wan_ipv4 : '—') + '</code></td>'
-                + '<td class="td"><code class="mn-muted">' + (n.wan_ipv6 || '—') + '</code></td>'
-                + '<td class="td ' + latCls + '">' + lat + '</td>'
-                + '<td class="td"><span class="' + _connClass(n.conn_status) + '">' + (n.conn_status || 'unknown') + '</span></td>'
-                + '<td class="td mn-muted"><small>' + _fmtBytes(n.in_bytes || 0) + '</small></td>'
-                + '<td class="td mn-muted"><small>' + _fmtBytes(n.out_bytes || 0) + '</small></td>'
-                + '<td class="td">' + (n.avail_addrs || 0) + '</td>'
-                + '<td class="td">' + (n.detect_count > 0 ? '<span class="mn-warn">' + n.detect_count + '</span>' : '0') + '</td>'
-                + '</tr>';
-        });
-        tbody.innerHTML = html || '<tr class="tr"><td class="td mn-muted" colspan="11">No peers</td></tr>';
     }
 }());
 </script>
@@ -462,58 +477,31 @@ local cur_nid_str = nid_fmt(diag_node_id)
 <% if tab == "log" then %>
 <script>
 (function(){
-    var _autoTimer = null;
-    var _enabled = false;
-    var _countdown = 30;
+    var _autoTimer = null, _enabled = false, _countdown = 30;
     var base = '<%=api_base%>/';
-
     window.mnLogToggleAuto = function(btn) {
         _enabled = !_enabled;
         btn.textContent = _enabled ? _t('Auto ON') + ' (30s)' : '<%:Auto (30s)%>';
-        if (_enabled) {
-            _countdown = 30;
-            _startCountdown();
-        } else {
-            clearInterval(_autoTimer);
-        }
+        if (_enabled) { _countdown = 30; _startCountdown(); }
+        else { clearInterval(_autoTimer); }
     };
-
     function _startCountdown() {
         clearInterval(_autoTimer);
         _autoTimer = setInterval(function(){
             _countdown--;
-            if (_countdown <= 0) {
-                clearInterval(_autoTimer);
-                _doRefresh();
-            }
+            if (_countdown <= 0) { clearInterval(_autoTimer); _doRefresh(); }
         }, 1000);
     }
-
     function _doRefresh() {
         var lines = document.getElementById('mn-log-lines').value || 200;
-        fetch(base + 'logs_tail', {
-            method: 'POST',
-            headers: {'Content-Type':'application/x-www-form-urlencoded'},
-            body: 'lines=' + lines
-        })
+        fetch(base + 'logs_tail', { method: 'POST', headers: {'Content-Type':'application/x-www-form-urlencoded'}, body: 'lines=' + lines })
         .then(function(r){ return r.json(); })
         .then(function(data){
-            if (data.log !== undefined) {
-                var el = document.getElementById('mn-log-content');
-                if (el) {
-                    el.textContent = data.log || '(empty)';
-                    el.scrollTop = el.scrollHeight;
-                }
-            }
-            if (_enabled) {
-                _countdown = 30;
-                _startCountdown();
-            }
-        })
-        .catch(function(err){ console.error('log refresh:', err); });
+            var el = document.getElementById('mn-log-content');
+            if (el && data.log !== undefined) { el.textContent = data.log || '(empty)'; el.scrollTop = el.scrollHeight; }
+            if (_enabled) { _countdown = 30; _startCountdown(); }
+        }).catch(function(err){ console.error(err); });
     }
-
-    // Scroll to bottom on load
     var logEl = document.getElementById('mn-log-content');
     if (logEl) logEl.scrollTop = logEl.scrollHeight;
 })();
@@ -523,46 +511,34 @@ local cur_nid_str = nid_fmt(diag_node_id)
 <% if tab == "diagnose" then %>
 <script>
 window.mnCurrentNodeId = "<%=nid_fmt(diag_node_id)%>";
-
 window.mnRunDiagnose = function() {
     var btn = document.getElementById('mn-diag-btn');
     if (btn) btn.disabled = true;
-    var resultDiv = document.getElementById('mn-diag-result');
-    var logSection = document.getElementById('mn-diag-log-section');
-    var tbody = document.querySelector('#mn-diag-table tbody');
-    var logPre = document.getElementById('mn-diag-log');
-
-    var base = _mnApiBase();
-    fetch(base + 'diagnose', {method:'POST'})
+    fetch(_mnApiBase() + 'diagnose', {method:'POST'})
         .then(function(r){ return r.json(); })
         .then(function(data){
             if (btn) btn.disabled = false;
-            if (!data.success) {
-                mnShowToast(data.error || 'Diagnose failed', 'error');
-                return;
-            }
-            // Render check items
+            if (!data.success) { mnShowToast(data.error || 'Diagnose failed', 'error'); return; }
             var checks = data.checks || [];
             var html = '';
             checks.forEach(function(c){
                 var cls = c.ok ? 'mn-dep-ok' : 'mn-dep-fail';
-                html += '<tr class="tr"><td class="td">' + (c.label||'') + '</td>'
+                html += '<tr class="tr"><td class="td"><code>' + (c.label || c.name || '') + '</code></td>'
                     + '<td class="td"><span class="' + cls + '">' + (c.ok ? '✓ OK' : '✗ FAIL') + '</span></td>'
-                    + '<td class="td"><small>' + (c.detail||'') + '</small></td></tr>';
+                    + '<td class="td"><small>' + (c.detail || '') + '</small></td></tr>';
             });
-            if (tbody) tbody.innerHTML = html || '<tr class="tr"><td class="td mn-muted" colspan=3>No checks</td></tr>';
+            var tbody = document.querySelector('#mn-diag-table tbody');
+            if (tbody) tbody.innerHTML = html || '<tr class="tr"><td class="td mn-muted" colspan="3">No checks</td></tr>';
+            var resultDiv = document.getElementById('mn-diag-result');
             if (resultDiv) resultDiv.style.display = '';
-
-            // GNB log
-            if (data.gnb_log && data.gnb_log !== '') {
+            if (data.gnb_log) {
+                var logPre = document.getElementById('mn-diag-log');
+                var logSec = document.getElementById('mn-diag-log-section');
                 if (logPre) logPre.textContent = data.gnb_log;
-                if (logSection) logSection.style.display = '';
+                if (logSec) logSec.style.display = '';
             }
         })
-        .catch(function(err){
-            if (btn) btn.disabled = false;
-            mnShowToast(String(err), 'error');
-        });
+        .catch(function(err){ if (btn) btn.disabled = false; mnShowToast(String(err), 'error'); });
 };
 </script>
 <% end %>

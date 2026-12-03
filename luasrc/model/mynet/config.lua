@@ -38,7 +38,7 @@ function M.is_mynet_configured()
     -- 1. mynet.conf 存在且有有效 NODE_ID
     local node_id = M.get_node_id()
     if not node_id or node_id == "0" then return false end
-    -- 2. 网络组已确定（zone.json 或 v2 的 mode.json/profile.json）
+    -- 2. 网络区已确定（zone.json 或 v2 的 mode.json/profile.json）
     local zone = M.get_effective_zone(node_id)
     if not zone or tostring(zone.zone_id) == "0" then return false end
     -- 3. mynet.conf 文件存在
@@ -159,8 +159,8 @@ function M.save_current_zone(zone_id, zone_name)
     })
 end
 
--- 有效网络组：zone.json 优先；缺失时从 v2 权威（mode.json active + profile.json）
--- 推导。v2 里「网络组」即 tenant（界面沿用 zone 命名，见 zone.lua 注释）。
+-- 有效网络区：zone.json 优先；缺失时从 v2 权威（mode.json active + profile.json）
+-- 推导。v2 里「网络区」即 tenant（界面沿用 zone 命名，见 zone.lua 注释）。
 -- 只读，不写盘（GET 不带副作用）。
 function M.get_effective_zone(node_id)
     local z = M.load_current_zone()
@@ -411,6 +411,40 @@ end
 -- 获取当前有效的 mynetd 可执行文件路径
 function M.get_mynetd_bin()
     return M.load_monitor_config().mynetd_bin_path
+end
+
+-- 读取是否接受云端远程监控与指令（默认 true）
+function M.get_remote_monitor_policy()
+    local md = util.load_json_file(M.MYNETD_JSON)
+    if type(md) == "table" and md.accept_remote_commands ~= nil then
+        return md.accept_remote_commands == true
+    end
+    local data = util.load_json_file(util.CONFIG_FILE)
+    local m = data and data.monitor or {}
+    if m.accept_remote_commands ~= nil then
+        return m.accept_remote_commands == true
+    end
+    return true
+end
+
+-- 保存是否接受云端远程监控与指令（同步写入 config.json 与 mynetd.json）
+function M.set_remote_monitor_policy(enabled)
+    local flag = (enabled == true)
+    local data = util.load_json_file(util.CONFIG_FILE) or {}
+    data.monitor = data.monitor or {}
+    data.monitor.accept_remote_commands = flag
+    util.save_json_file(util.CONFIG_FILE, data)
+
+    local md = util.load_json_file(M.MYNETD_JSON) or {
+        mynet_conf_path    = util.CONF_DIR .. "/mynet.conf",
+        log_dir            = util.MYNET_HOME .. "/var/logs",
+        pid_file           = "/var/run/mynetd.pid",
+        heartbeat_interval = 300,
+        log_level          = "info",
+        daemon_mode        = true,
+    }
+    md.accept_remote_commands = flag
+    return util.save_json_file(M.MYNETD_JSON, md)
 end
 
 return M

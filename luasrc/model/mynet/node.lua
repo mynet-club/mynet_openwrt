@@ -1780,4 +1780,140 @@ function M.restart_service(node_id)
     return M.service_cli("restart")
 end
 
+-- ─────────────────────────────────────────────────────────────
+-- 端节点与下挂 LAN 子网树（对齐 PC 端 LocalNetworkPage 层次模型）
+-- 返回: { self_node, endpoints=[{node_id, virtual_ip, conn_status, latency_ms, in_bytes, out_bytes, lan_subnets=[{cidr, via}]}], total_subnets }
+-- ─────────────────────────────────────────────────────────────
+function M.get_endpoint_tree(node_id, gnb_nodes)
+    local self_nid = nid(node_id)
+    local route_path = string.format("%s/%s/route.conf", util.GNB_CONF_DIR, self_nid)
+    local route_content = util.trim(util.read_file(route_path) or "")
+    local entries = parse_gnb_route_conf(route_content)
+
+    -- 建立 gnb_ctl 实时状态索引（按 node_id）
+    local live_by_id = {}
+    for _, n in ipairs(gnb_nodes or {}) do
+        local k = util.int_str(n.node_id)
+        if k and k ~= "0" then
+            live_by_id[k] = n
+        end
+    end
+
+    local by_id = {}
+    local order = {}
+    local self_node = nil
+    local total_subnets = 0
+
+    for _, e in ipairs(entries) do
+        local id_s = tostring(e.node_id or "")
+        if id_s ~= "" then
+            local node = by_id[id_s]
+            if not node then
+                local live = live_by_id[id_s]
+                local lat_us = 0
+                if live then
+                    lat_us = (tonumber(live.ipv4_latency) or 0) > 0 and tonumber(live.ipv4_latency) or (tonumber(live.ipv6_latency) or 0)
+                end
+                node = {
+                    node_id     = id_s,
+                    virtual_ip  = e.network,
+                    is_self     = (id_s == self_nid),
+                    conn_status = live and live.conn_status or (id_s == self_nid and "Local" or "Unknown"),
+                    latency_ms  = lat_us > 0 and string.format("%.1f", lat_us / 1000.0) or nil,
+                    in_bytes    = live and (tonumber(live.in_bytes) or 0) or 0,
+                    out_bytes   = live and (tonumber(live.out_bytes) or 0) or 0,
+                    lan_subnets = {},
+                }
+                by_id[id_s] = node
+                if node.is_self then
+                    self_node = node
+                else
+                    order[#order + 1] = id_s
+                end
+            else
+                -- 后续条目：若非 /32 则归为该端节点的下挂 LAN 子网
+                local prefix = netmask_to_cidr(e.netmask)
+                if prefix > 0 and prefix < 32 then
+                    local net = network_addr(e.network, prefix)
+                    local cidr = net .. "/" .. tostring(prefix)
+                    local dup = false
+                    for _, s in ipairs(node.lan_subnets) do
+                        if s.cidr == cidr then dup = true; break end
+                    end
+                    if not dup then
+                        node.lan_subnets[#node.lan_subnets + 1] = {
+                            cidr = cidr,
+                            via  = node.virtual_ip,
+                        }
+                        if not node.is_self then
+                            total_subnets = total_subnets + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local endpoints = {}
+    for _, k in ipairs(order) do
+        endpoints[#endpoints + 1] = by_id[k]
+    end
+    return {
+        self_node     = self_node,
+        endpoints     = endpoints,
+        total_subnets = total_subnets,
+    }
+end
+
+-- ─────────────────────────────────────────────────────────────
+-- 结构化解析 OpenWrt `ip route show`（对齐 PC 端系统路由逐条展示与安全锁）
+-- ─────────────────────────────────────────────────────────────
+local function os_route_protect_reason(dest)
+    local d = tostring(dest or ""):lower()
+    if d == "" or d == "default" or d == "0.0.0.0/0" or d == "0.0.0.0" then
+        return "默认路由受保护，禁止删除"
+    end
+    if d:match("^127%.") or d == "127" then
+        return "本机回环路由受保护，禁止删除"
+    end
+    if d:match("^169%.254") then
+        return "链路本地路由受保护，禁止删除"
+    end
+    if d:match("^22[4-9]%.") or d:match("^23%d%.") or d:match("^24%d%.") or d:match("^25[0-5]%.") then
+        return "组播/广播路由受保护，禁止删除"
+    end
+    return ""
+end
+
+function M.parse_system_routes(raw_text, tun_iface)
+    local out = {}
+    if not raw_text or raw_text == "" then return out end
+    local tun = util.trim(tun_iface or "")
+    for line in raw_text:gmatch("[^\n]+") do
+        local s = util.trim(line)
+        if s ~= "" then
+            local dest = s:match("^(%S+)") or ""
+            local via  = s:match("%svia%s+(%S+)") or "direct"
+            local dev  = s:match("%sdev%s+(%S+)") or "—"
+            local proto = s:match("%sproto%s+(%S+)") or ""
+            local scope = s:match("%sscope%s+(%S+)") or ""
+            local reason = os_route_protect_reason(dest)
+            if reason == "" and scope == "link" and dev ~= tun then
+                reason = "本机直连链路由受保护"
+            end
+            out[#out + 1] = {
+                destination    = dest,
+                gateway        = via,
+                iface          = dev,
+                proto          = proto,
+                is_mynet       = (tun ~= "" and dev == tun),
+                deletable      = (reason == ""),
+                protect_reason = reason,
+                raw            = s,
+            }
+        end
+    end
+    return out
+end
+
 return M

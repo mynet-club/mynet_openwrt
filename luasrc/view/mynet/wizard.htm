@@ -6,30 +6,138 @@
 <%
 local active_tab = active_tab or "landing"
 local is_landing = (active_tab == "landing")
+local is_bound   = (active_tab == "bound")
+local claim_api  = luci.dispatcher.build_url("admin/services/mynet/api/node_claim_token")
+local dash_url   = luci.dispatcher.build_url("admin/services/mynet/index")
+local login_url  = luci.dispatcher.build_url("admin/services/mynet/login")
 %>
 
-<% if is_landing then %>
-<!-- ═══════════════════════ 模式选择首页 ═══════════════════════ -->
+<% if is_bound then %>
+<!-- ═══════════════════════ v2 已认领 / 无用户 JWT 运行态向导 ═══════════════════════ -->
+<div class="cbi-section">
+    <h3>当前设备已接入 MyNet（v2 免密运行态）</h3>
+    <div class="mn-section-body">
+        <table class="table" style="width:100%">
+            <tr class="tr">
+                <th class="th" style="width:11em"><%:Node ID%></th>
+                <td class="td"><code>#<%=pcdata(tostring(node_id or ""))%></code></td>
+            </tr>
+            <tr class="tr">
+                <th class="th">网络区</th>
+                <td class="td">
+                    <strong><%=pcdata((zone and zone.zone_name and zone.zone_name ~= "") and zone.zone_name or "—")%></strong>
+                    <% if zone and zone.zone_id and tostring(zone.zone_id) ~= "0" then %>
+                    &nbsp;<span class="mn-muted">(ID: <code><%=pcdata(tostring(zone.zone_id))%></code>)</span>
+                    <% end %>
+                </td>
+            </tr>
+            <tr class="tr">
+                <th class="th">mynetd 网关</th>
+                <td class="td">
+                    <% if gw_info and gw_info.connected then %>
+                    <span class="mn-badge mn-badge-ok">● 已连接</span>
+                    &nbsp;<code><%=pcdata(gw_info.gateway or "")%></code>
+                    <% else %>
+                    <span class="mn-badge mn-badge-warn">● 未连接</span>
+                    <% end %>
+                </td>
+            </tr>
+        </table>
+        <p class="mn-muted mn-small" style="margin-top:10px">
+            v2 模式下路由器通过节点身份密钥由 <code>mynetd</code> 自动维持连接，无需常驻保存用户账号密码。如需更换绑定节点或切换网络区，可直接使用新的一次性绑定码重新认领，或临时登录云端账号在线切换。
+        </p>
+    </div>
+</div>
+
+<div class="cbi-section">
+    <h3>使用一次性绑定码重新绑定（推荐 · 免密）</h3>
+    <div class="mn-section-body">
+        <p class="mn-muted mn-small" style="margin-top:0">
+            在 MyNet 云端控制台（我的设备 → 节点详情 → 生成一次性绑定码）复制 64 位十六进制绑定码，粘贴到下方即可直接切换绑定。
+        </p>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="text" id="mn-wizard-claim-code" class="cbi-input-text" style="flex:1;min-width:260px;font-family:monospace"
+                placeholder="粘贴 64 位十六进制一次性绑定码..." maxlength="128">
+            <button type="button" class="cbi-button cbi-button-apply" id="mn-wizard-claim-btn" onclick="mnWizardClaim(this)">立即绑定</button>
+        </div>
+        <div id="mn-wizard-claim-msg" class="mn-muted mn-small" style="margin-top:8px"></div>
+    </div>
+    <div class="cbi-page-actions">
+        <a href="<%=dash_url%>" class="cbi-button">&#8592; <%:Dashboard%></a>
+        <a href="<%=login_url%>" class="cbi-button cbi-button-action">登录云端账号切换网络区 / 节点</a>
+    </div>
+</div>
+
+<script>
+function mnWizardClaim(btn) {
+    var inp = document.getElementById('mn-wizard-claim-code');
+    var msg = document.getElementById('mn-wizard-claim-msg');
+    var code = (inp && inp.value || '').trim();
+    if (!/^[0-9a-fA-F]{64}$/.test(code)) {
+        if (msg) msg.innerHTML = '<span style="color:#dc2626">请输入有效的 64 位十六进制绑定码。</span>';
+        return;
+    }
+    btn.disabled = true;
+    btn.textContent = '绑定中...';
+    if (msg) msg.textContent = '正在调用 mynet node claim 认领节点并刷新配置...';
+    var fd = new URLSearchParams();
+    fd.append('claim_token', code);
+    fd.append('vpn_type', 'gnb');
+    fetch('<%=claim_api%>', {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: fd
+    })
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            btn.disabled = false;
+            btn.textContent = '立即绑定';
+            if (d && d.success) {
+                if (msg) msg.innerHTML = '<span style="color:#16a34a">✓ 节点认领成功，正在跳转仪表盘...</span>';
+                setTimeout(function() { window.location.href = d.redirect || '<%=dash_url%>'; }, 1200);
+            } else {
+                if (msg) msg.innerHTML = '<span style="color:#dc2626">✗ ' + ((d && d.message) || '认领失败') + '</span>';
+            }
+        })
+        .catch(function(e) {
+            btn.disabled = false;
+            btn.textContent = '立即绑定';
+            if (msg) msg.innerHTML = '<span style="color:#dc2626">✗ 请求失败: ' + e + '</span>';
+        });
+}
+</script>
+
+<% elseif is_landing then %>
+<!-- ═══════════════════════ 模式选择首页（对齐 v2 架构）═══════════════════════ -->
 
 <% if not gnb_installed then %>
 <div class="alert-message error">
-    <%:GNB binary not found. Some features require GNB. Go to Settings → GNB Auto Install first.%>
+    未检测到 GNB 驱动二进制（预期 <code>/usr/bin/gnb</code>），请确认已安装完整 <code>mynet-agent</code> 软件包。
 </div>
 <% end %>
 
 <div class="cbi-section">
     <h3><%:Choose Setup Method%></h3>
     <table class="table" id="mn-wizard-choices">
-        <tr class="tr mn-wizard-row" data-mode="online" onclick="mnWizardSelect(this)" style="cursor:pointer">
+        <tr class="tr mn-wizard-row" data-mode="claim" onclick="mnWizardSelect(this)" style="cursor:pointer">
             <td class="td" style="width:2em;text-align:center;vertical-align:middle">
-                <input type="radio" name="wizard_mode" value="online" checked>
+                <input type="radio" name="wizard_mode" value="claim" checked>
             </td>
             <th class="th" style="vertical-align:middle">
-                <%:MyNet Online Mode%>
-                <span class="mn-badge mn-badge-ok" style="margin-left:0.5em"><%:Recommended%></span>
+                一次性绑定码认领
+                <span class="mn-badge mn-badge-ok" style="margin-left:0.5em">推荐 · 免密</span>
             </th>
             <td class="td">
-                <%:Login with MyNet account → select zone & node → config auto-downloads. Supports remote management, auto key exchange, proxy plugins, cross-device roaming. Best for most users.%>
+                在 MyNet 云端节点详情页生成 64 位一次性绑定码粘贴即可认领，零账号密码进入路由器，由 <code>mynetd</code> 自动拉取配置与密钥。
+            </td>
+        </tr>
+        <tr class="tr mn-wizard-row" data-mode="online" onclick="mnWizardSelect(this)" style="cursor:pointer">
+            <td class="td" style="width:2em;text-align:center;vertical-align:middle">
+                <input type="radio" name="wizard_mode" value="online">
+            </td>
+            <th class="th" style="vertical-align:middle"><%:MyNet Online Mode%></th>
+            <td class="td">
+                登录 MyNet 账号 → 选择网络区与节点 → 自动下发配置，适合首次在线挑选或切换网络区。
             </td>
         </tr>
         <tr class="tr mn-wizard-row" data-mode="import" onclick="mnWizardSelect(this)" style="cursor:pointer">
@@ -71,7 +179,8 @@ local is_landing = (active_tab == "landing")
 
 <script>
 var _wizardUrls = {
-    online:  '<%=luci.dispatcher.build_url("admin/services/mynet/login")%>',
+    claim:   '<%=login_url%>?tab=claim',
+    online:  '<%=login_url%>',
     import:  '<%=luci.dispatcher.build_url("admin/services/mynet/guest")%>?mode=import',
     create:  '<%=luci.dispatcher.build_url("admin/services/mynet/guest")%>?mode=create',
     manual:  '<%=luci.dispatcher.build_url("admin/services/mynet/node")%>?tab=config'
@@ -104,7 +213,7 @@ function mnWizardGo() {
     &nbsp;·&nbsp;
     <a href="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>"><%:Logout%></a>
     &nbsp;·&nbsp;
-    <a href="<%=luci.dispatcher.build_url('admin/services/mynet/index')%>"><%:Dashboard%></a>
+    <a href="<%=dash_url%>"><%:Dashboard%></a>
 </p>
 
 <%
@@ -113,7 +222,7 @@ if active_tab ~= "account" and active_tab ~= "zone" and active_tab ~= "node" the
 end
 local base_url = luci.dispatcher.build_url('admin/services/mynet/wizard')
 local has_zone = zone and tostring(zone.zone_id) ~= "0"
-local has_node = (node_id ~= nil)
+local has_node = (node_id ~= nil and tostring(node_id) ~= "0")
 %>
 
 <ul class="tabs">
@@ -121,7 +230,7 @@ local has_node = (node_id ~= nil)
         <a href="<%=base_url%>?tab=account"><%:Account%> &#10003;</a>
     </li>
     <li<%= active_tab=='zone' and ' class="active"' or '' %>>
-        <a href="<%=base_url%>?tab=zone"><%:Group%> <%=has_zone and '&#10003;' or '&#9675;'%></a>
+        <a href="<%=base_url%>?tab=zone">网络区 <%=has_zone and '&#10003;' or '&#9675;'%></a>
     </li>
     <li<%= active_tab=='node' and ' class="active"' or '' %>>
         <a href="<%=base_url%>?tab=node"><%:Node%> <%=has_node and '&#10003;' or '&#9675;'%></a>
@@ -138,33 +247,27 @@ local has_node = (node_id ~= nil)
     </table>
     <div class="cbi-page-actions">
         <a href="<%=luci.dispatcher.build_url('admin/services/mynet/logout')%>" class="cbi-button"><%:Logout%></a>
-        <a href="<%=base_url%>?tab=zone" class="cbi-button cbi-button-apply"><%:Next: Select Group%> &rarr;</a>
+        <a href="<%=base_url%>?tab=zone" class="cbi-button cbi-button-apply">下一步：选择网络区 &rarr;</a>
     </div>
 </div>
 
 <% elseif active_tab == 'zone' then %>
 <!-- Zone Tab -->
-<%
-if zone_fetch_error then
-%>
+<% if zone_fetch_error then %>
 <div class="alert-message error"><%=pcdata(zone_fetch_error)%></div>
-<%
-end
-if has_zone then
-%>
+<% end %>
+<% if has_zone then %>
 <div class="alert-message notice">
-    <%:Current group%>: <strong><%=pcdata(zone.zone_name or "")%></strong>
+    当前网络区: <strong><%=pcdata(zone.zone_name or "")%></strong>
     &nbsp;<span class="mn-muted">(ID: <%=pcdata(tostring(zone.zone_id))%>)</span>
 </div>
-<%
-end
-if zones and #zones > 0 then
-%>
+<% end %>
+<% if zones and #zones > 0 then %>
 <div class="cbi-section" style="overflow-x:auto">
     <table class="table" style="width:100%">
         <tr class="tr">
-            <th class="th"><%:Group Name%></th>
-            <th class="th"><%:Group ID%></th>
+            <th class="th">网络区名称</th>
+            <th class="th">网络区 ID</th>
             <th class="th"><%:Action%></th>
         </tr>
 <%
@@ -178,13 +281,7 @@ if zones and #zones > 0 then
         <tr class="tr <%=is_cur and 'mn-row-active' or ''%>">
             <td class="td">
                 <strong><%=pcdata(zname)%></strong>
-<%
-        if is_cur then
-%>
-                <span class="mn-badge mn-badge-ok">&#10003; <%:Selected%></span>
-<%
-        end
-%>
+                <% if is_cur then %><span class="mn-badge mn-badge-ok">&#10003; <%:Selected%></span><% end %>
             </td>
             <td class="td mn-muted"><code><%=zid_str%></code></td>
             <td class="td">
@@ -193,7 +290,7 @@ if zones and #zones > 0 then
                     <input type="hidden" name="zone_name"   value="<%=pcdata(zname)%>">
                     <input type="hidden" name="redirect_to" value="<%=base_url%>?tab=node">
                     <button type="submit" class="cbi-button<%=is_cur and '' or ' cbi-button-apply'%>">
-                        <%=is_cur and "Selected" or "Select"%>
+                        <%=is_cur and "已选择" or "选择"%>
                     </button>
                 </form>
             </td>
@@ -203,52 +300,36 @@ if zones and #zones > 0 then
 %>
     </table>
 </div>
-<%
-else
-%>
+<% else %>
 <div class="cbi-section">
-    <p class="mn-muted" style="padding:1rem"><%:No groups found. Check your connection.%></p>
+    <p class="mn-muted" style="padding:1rem">未找到网络区。请检查网络连接或 <code>mynetd</code> 网关状态。</p>
 </div>
-<%
-end
-%>
+<% end %>
 <div class="cbi-page-actions">
     <a href="<%=base_url%>?tab=account" class="cbi-button">&larr; <%:Account%></a>
-<%
-if has_zone then
-%>
+    <% if has_zone then %>
     <a href="<%=base_url%>?tab=node" class="cbi-button cbi-button-apply"><%:Next: Configure Node%> &rarr;</a>
-<%
-end
-%>
+    <% end %>
 </div>
 
 <% elseif active_tab == 'node' then %>
 <!-- Node Tab -->
-<%
-if not has_zone then
-%>
+<% if not has_zone then %>
 <div class="alert-message warning">
-    <%:Please select a group first.%>
-    <a href="<%=base_url%>?tab=zone"><%:Select Group%></a>
+    请先选择一个网络区。
+    <a href="<%=base_url%>?tab=zone">选择网络区</a>
 </div>
-<%
-else
-    if node_fetch_error then
-%>
+<% else %>
+    <% if node_fetch_error then %>
 <div class="alert-message error"><%=pcdata(node_fetch_error)%></div>
-<%
-    end
-    if has_node then
-%>
+    <% end %>
+    <% if has_node then %>
 <div class="alert-message notice">
     <%:Current node ID%>: <strong><%=type(node_id)=="number" and string.format("%.0f",node_id) or tostring(node_id)%></strong>
 </div>
-<%
-    end
-    local node_list = nodes_data and nodes_data.data or {}
-    if #node_list > 0 then
-%>
+    <% end %>
+    <% local node_list = nodes_data and nodes_data.data or {} %>
+    <% if #node_list > 0 then %>
 <div class="cbi-section" style="overflow-x:auto">
     <table class="table" style="width:100%">
         <tr class="tr">
@@ -272,13 +353,7 @@ else
         <tr class="tr <%=is_cur and 'mn-row-active' or ''%>">
             <td class="td">
                 <strong><%=pcdata(nname)%></strong>
-<%
-            if is_cur then
-%>
-                <span class="mn-badge"><%:Configured%></span>
-<%
-            end
-%>
+                <% if is_cur then %><span class="mn-badge"><%:Configured%></span><% end %>
             </td>
             <td class="td mn-muted"><code><%=nid_str%></code></td>
             <td class="td"><code><%=pcdata(vip)%></code></td>
@@ -309,45 +384,27 @@ else
         if last_pg > 1 then
 %>
 <div style="display:flex;align-items:center;gap:8px;justify-content:center;margin:12px 0">
-<%
-            if cur_pg > 1 then
-%>
-    <a class="cbi-button" href="<%=base_url%>?tab=node&page=<%=cur_pg-1%>">&#8249;</a>
-<%
-            end
-%>
-    <span class="mn-muted"><%=cur_pg%> / <%=last_pg%></span>
-<%
-            if cur_pg < last_pg then
-%>
-    <a class="cbi-button" href="<%=base_url%>?tab=node&page=<%=cur_pg+1%>">&#8250;</a>
-<%
-            end
-%>
+            <% if cur_pg > 1 then %><a class="cbi-button" href="<%=base_url%>?tab=node&page=<%=cur_pg-1%>">&#8249;</a><% end %>
+            <span class="mn-muted"><%=cur_pg%> / <%=last_pg%></span>
+            <% if cur_pg < last_pg then %><a class="cbi-button" href="<%=base_url%>?tab=node&page=<%=cur_pg+1%>">&#8250;</a><% end %>
 </div>
 <%
         end
     else
 %>
 <div class="cbi-section">
-    <p class="mn-muted" style="padding:1rem"><%:No nodes found in this group.%></p>
+    <p class="mn-muted" style="padding:1rem">该网络区中未找到节点。</p>
 </div>
-<%
-    end
-end
-%>
+    <% end %>
+<% end %>
 <div class="cbi-page-actions">
-    <a href="<%=base_url%>?tab=zone" class="cbi-button">&larr; <%:Group%></a>
-<%
-if has_node then
-%>
-    <a href="<%=luci.dispatcher.build_url('admin/services/mynet/index')%>" class="cbi-button cbi-button-apply"><%:Go to Dashboard%> &rarr;</a>
-<%
-end
-%>
+    <a href="<%=base_url%>?tab=zone" class="cbi-button">&larr; 网络区</a>
+    <% if has_node then %>
+    <a href="<%=dash_url%>" class="cbi-button cbi-button-apply"><%:Go to Dashboard%> &rarr;</a>
+    <% end %>
 </div>
-<% end %> <!-- tab -->
+<% end %>
 
-<% end %> <!-- is_landing / else -->
+<% end %>
 
 <%+footer%>
