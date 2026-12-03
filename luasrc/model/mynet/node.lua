@@ -1741,9 +1741,9 @@ function M.check_config(node_id)
         errors[#errors + 1] = "security private key not found"
     end
 
-    -- gnb binary
-    local bin = util.GNB_BIN_DIR .. "/gnb"
-    if not util.file_exists(bin) then
+    -- gnb binary（走 cfg.get_gnb_bin，兼容 v2 布局的 /usr/bin/gnb）
+    local bin = cfg.get_gnb_bin()
+    if not bin or not util.file_exists(bin) then
         errors[#errors + 1] = "gnb binary not found"
     end
 

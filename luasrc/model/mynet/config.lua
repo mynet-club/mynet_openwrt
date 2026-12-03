@@ -55,8 +55,13 @@ end
 function M.load_server_config()
     local data = util.load_json_file(util.CONFIG_FILE)
     local sc   = data and data.server_config or {}
+    local api_url = sc.api_base_url or M.DEFAULT_API_URL
+    -- 兼容升级：旧版 config.json 残留的 /api/v2 已下线（返回 410 Gone），自动归一到 /api/v1
+    if type(api_url) == "string" and api_url:match("/api/v2/?$") then
+        api_url = api_url:gsub("/api/v2/?$", "/api/v1")
+    end
     return {
-        api_base_url = sc.api_base_url or M.DEFAULT_API_URL,
+        api_base_url = api_url,
         timeout      = sc.timeout      or 30,
         retry_count  = sc.retry_count  or 3,
     }

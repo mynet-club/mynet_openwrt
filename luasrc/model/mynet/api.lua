@@ -100,17 +100,36 @@ local function parse_json_response(body, status, err)
     return data, nil
 end
 
+-- 将遗留的 api.mynet.club 直连地址统一改走本机 mynetd 中继（v2 铁律：终端不直连 api_base，
+-- api.mynet.club 已 410 Gone 退役；自定义私有部署地址保持原样）。
+local function url_encode_path(s)
+    return (tostring(s):gsub("([^%w%-_%.~/])", function(c)
+        return string.format("%%%02X", string.byte(c))
+    end))
+end
+
+local function build_request_url(base_url, endpoint)
+    local b = tostring(base_url or "")
+    if b == "" or b:match("^https?://api%.mynet%.club") then
+        local ep = tostring(endpoint or "")
+        if ep:sub(1, 1) ~= "/" then ep = "/" .. ep end
+        local full_path = ep:match("^/api/") and ep or ("/api/v1" .. ep)
+        return "http://127.0.0.1:8096/api/v1/relay?path=" .. url_encode_path(full_path)
+    end
+    return b .. tostring(endpoint or "")
+end
+
 -- GET → JSON table
 -- returns: (table, nil)  或  (nil, error_string)
 function M.get_json(base_url, endpoint, token, zone_id)
-    local url = base_url .. endpoint
+    local url = build_request_url(base_url, endpoint)
     local body, status, err = do_curl("GET", url, nil, auth_headers(token, zone_id))
     return parse_json_response(body, status, err)
 end
 
 -- POST JSON body → JSON table
 function M.post_json(base_url, endpoint, payload, token, zone_id)
-    local url               = base_url .. endpoint
+    local url               = build_request_url(base_url, endpoint)
     local body_str          = util.json_encode(payload) or "{}"
     local resp, status, err = do_curl("POST", url, body_str, auth_headers(token, zone_id))
     return parse_json_response(resp, status, err)
@@ -118,7 +137,7 @@ end
 
 -- PATCH JSON body → JSON table
 function M.patch_json(base_url, endpoint, payload, token, zone_id)
-    local url               = base_url .. endpoint
+    local url               = build_request_url(base_url, endpoint)
     local body_str          = util.json_encode(payload) or "{}"
     local resp, status, err = do_curl("PATCH", url, body_str, auth_headers(token, zone_id))
     return parse_json_response(resp, status, err)
@@ -126,7 +145,7 @@ end
 
 -- PUT JSON body → JSON table
 function M.put_json(base_url, endpoint, payload, token, zone_id)
-    local url               = base_url .. endpoint
+    local url               = build_request_url(base_url, endpoint)
     local body_str          = util.json_encode(payload) or "{}"
     local resp, status, err = do_curl("PUT", url, body_str, auth_headers(token, zone_id))
     return parse_json_response(resp, status, err)
@@ -135,7 +154,7 @@ end
 -- GET plain text（用于 render_conf=1 接口，直接返回配置文本）
 -- 对应 Go: GetNodeConfigRendered / GetRouteConfigRendered
 function M.get_text(base_url, endpoint, token, zone_id)
-    local url               = base_url .. endpoint
+    local url               = build_request_url(base_url, endpoint)
     local body, status, err = do_curl("GET", url, nil, auth_headers(token, zone_id), "text/plain")
     if err then return nil, err end
     if status == 0 then return nil, "connection failed" end
@@ -157,7 +176,7 @@ end
 -- ─────────────────────────────────────────────────────────────
 function M.get_config_bundle(base_url, node_id_str, token, zone_id)
     local endpoint = "/nodes/" .. node_id_str .. "/config-bundle"
-    local url = base_url .. endpoint
+    local url = build_request_url(base_url, endpoint)
     local body, status, err = do_curl("GET", url, nil, auth_headers(token, zone_id))
     if err then return nil, err end
     if status == 0 then return nil, "connection failed" end
@@ -190,7 +209,7 @@ end
 -- ─────────────────────────────────────────────────────────────
 function M.get_router_keys(base_url, node_id_str, token, zone_id)
     local endpoint = "/nodes/" .. node_id_str .. "/router-keys"
-    local url = base_url .. endpoint
+    local url = build_request_url(base_url, endpoint)
     local resp, status, err = do_curl("POST", url, "{}", auth_headers(token, zone_id))
     if err then return nil, err end
     if status == 0 then return nil, "connection failed" end
