@@ -36,23 +36,28 @@ const TABLE = {
 	tenants:        { m: 'get',  p: '/api/v1/config/tenants' },
 	'wizard-state': { m: 'get',  p: '/api/v1/wizard/state' },
 	metrics:        { m: 'get',  p: '/api/v1/metrics' },
-	'proxy-status': { m: 'get',  p: '/api/v1/plugin/proxy' },
-	logs:           { m: 'get',  p: '/api/v1/logs', lines: true },
+	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy' },
+	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor' },
+	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
 	// 写
-	connect:        { m: 'post', p: '/api/v1/config/connect' },
-	apply:          { m: 'post', p: '/api/v1/config/apply',  body: [ 'start' ], boolBody: [ 'start' ] },
-	keys:           { m: 'post', p: '/api/v1/config/keys',   body: [ 'generate', 'private_hex', 'public_hex', 'node_id', 'vpn_type' ], boolBody: [ 'generate' ] },
-	active:         { m: 'post', p: '/api/v1/config/active', body: [ 'tenant', 'node', 'setup_only', 'vpn_type' ], boolBody: [ 'setup_only' ] },
-	prepare:        { m: 'post', p: '/api/v1/config/prepare' },
-	'switch-node':  { m: 'post', p: '/api/v1/nodes/switch',  body: [ 'node_id' ] },
+	connect:              { m: 'post', p: '/api/v1/config/connect' },
+	apply:                { m: 'post', p: '/api/v1/config/apply',  body: [ 'start' ], boolBody: [ 'start' ] },
+	keys:                 { m: 'post', p: '/api/v1/config/keys',   body: [ 'generate', 'private_hex', 'public_hex', 'node_id', 'vpn_type' ], boolBody: [ 'generate' ] },
+	active:               { m: 'post', p: '/api/v1/config/active', body: [ 'tenant', 'node', 'setup_only', 'vpn_type' ], boolBody: [ 'setup_only' ] },
+	prepare:              { m: 'post', p: '/api/v1/config/prepare' },
+	'switch-node':        { m: 'post', p: '/api/v1/nodes/switch',  body: [ 'node_id' ] },
 	// policy 是**嵌套对象**：rpcd 把所有 arg 当 String，直接传对象会 INVALID_ARGUMENT，
 	// 故经 `jsonArg` 收 JSON 字符串再解回对象（客户端负责 json 编码）。
-	'proxy-set':    { m: 'post', p: '/api/v1/plugin/proxy',  body: [ 'policy' ], jsonArg: 'policy' },
+	'proxy-set':          { m: 'post', p: '/api/v1/plugin/proxy',  body: [ 'policy' ], jsonArg: 'policy' },
+	// remote-monitor-set：是否接受云端远程监控与指令执行策略（走 localapi 权威，不再由 Lua 写 mynetd.json）
+	'remote-monitor-set': { m: 'post', p: '/api/v1/policy/remote-monitor', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
 	// route-apply：固定 argv 的 OS 路由/防火墙应用（跨平台，Go 的 apply --auto）
-	'route-apply':  { m: 'post', p: '/api/v1/command', fixedArgv: [ 'apply', '--auto' ] },
+	'route-apply':        { m: 'post', p: '/api/v1/command', fixedArgv: [ 'apply', '--auto' ] },
+	// route-manage：白名单参数受控的 OS 路由增删（转 Go `mynet route add|del`，不接受任意 argv）
+	'route-manage':       { m: 'post', p: '/api/v1/command', routeManage: true },
 	// service：action 以**执行器实现**为准（OpenWrt 上 mynetd 走 Lua，
 	// 白名单 = start|stop|reload|restart；**不含 status**，状态请用 status/runtime）
-	service:        { m: 'post', p: '/api/v1/command', argv: {
+	service:              { m: 'post', p: '/api/v1/command', argv: {
 		start:   [ 'service', 'start',   'gnb' ],
 		stop:    [ 'service', 'stop',    'gnb' ],
 		reload:  [ 'service', 'reload',  'gnb' ],
@@ -82,6 +87,30 @@ function call(name, req) {
 		if (e.fixedArgv) {
 			// 固定 argv（不接收外部 argv）：整条动作写死，防任意命令
 			data = { argv: e.fixedArgv };
+		}
+		else if (e.routeManage) {
+			const act = args.action ?? '';
+			if (act != 'add' && act != 'del')
+				return { success: false, error: 'bad-param', detail: 'action' };
+			const dest = trim(args.dest ?? '');
+			if (!match(dest, /^[0-9.\/]+$/))
+				return { success: false, error: 'bad-param', detail: 'dest' };
+			const argv = [ 'route', act, '--dest', dest ];
+			const via = trim(args.via ?? '');
+			const dev = trim(args.dev ?? '');
+			if (via != '') {
+				if (!match(via, /^[0-9.]+$/))
+					return { success: false, error: 'bad-param', detail: 'via' };
+				push(argv, '--via', via);
+			}
+			if (dev != '' && dev != '—') {
+				if (!match(dev, /^[A-Za-z0-9._-]+$/))
+					return { success: false, error: 'bad-param', detail: 'dev' };
+				push(argv, '--dev', dev);
+			}
+			if (act == 'add' && via == '' && dev == '')
+				return { success: false, error: 'bad-param', detail: 'via_or_dev' };
+			data = { argv: argv };
 		}
 		else if (e.argv) {
 			const act = args.action ?? 'status';
@@ -168,17 +197,20 @@ const methods = {
 	tenants:           { call: (req) => call('tenants', req) },
 	'wizard-state':    { call: (req) => call('wizard-state', req) },
 	metrics:           { call: (req) => call('metrics', req) },
-	'proxy-status':    { call: (req) => call('proxy-status', req) },
-	logs:              { args: { lines: 'lines' }, call: (req) => call('logs', req) },
-	connect:           { call: (req) => call('connect', req) },
-	'route-apply':     { call: (req) => call('route-apply', req) },
-	apply:             { args: { start: 'start' }, call: (req) => call('apply', req) },
-	keys:              { args: { generate: 'generate', private_hex: 'private_hex', public_hex: 'public_hex', node_id: 'node_id', vpn_type: 'vpn_type' }, call: (req) => call('keys', req) },
-	active:            { args: { tenant: 'tenant', node: 'node', setup_only: 'setup_only', vpn_type: 'vpn_type' }, call: (req) => call('active', req) },
-	prepare:           { call: (req) => call('prepare', req) },
-	'switch-node':     { args: { node_id: 'node_id' }, call: (req) => call('switch-node', req) },
-	'proxy-set':       { args: { policy: 'policy' }, call: (req) => call('proxy-set', req) },
-	service:           { args: { action: 'action' }, call: (req) => call('service', req) }
+	'proxy-status':       { call: (req) => call('proxy-status', req) },
+	'remote-monitor':     { call: (req) => call('remote-monitor', req) },
+	logs:                 { args: { lines: 'lines' }, call: (req) => call('logs', req) },
+	connect:              { call: (req) => call('connect', req) },
+	'route-apply':        { call: (req) => call('route-apply', req) },
+	'route-manage':       { args: { action: 'action', dest: 'dest', via: 'via', dev: 'dev' }, call: (req) => call('route-manage', req) },
+	apply:                { args: { start: 'start' }, call: (req) => call('apply', req) },
+	keys:                 { args: { generate: 'generate', private_hex: 'private_hex', public_hex: 'public_hex', node_id: 'node_id', vpn_type: 'vpn_type' }, call: (req) => call('keys', req) },
+	active:               { args: { tenant: 'tenant', node: 'node', setup_only: 'setup_only', vpn_type: 'vpn_type' }, call: (req) => call('active', req) },
+	prepare:              { call: (req) => call('prepare', req) },
+	'switch-node':        { args: { node_id: 'node_id' }, call: (req) => call('switch-node', req) },
+	'proxy-set':          { args: { policy: 'policy' }, call: (req) => call('proxy-set', req) },
+	'remote-monitor-set': { args: { enabled: 'enabled' }, call: (req) => call('remote-monitor-set', req) },
+	service:              { args: { action: 'action' }, call: (req) => call('service', req) }
 };
 
 return { mynet: methods };

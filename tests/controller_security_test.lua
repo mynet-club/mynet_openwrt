@@ -28,6 +28,42 @@ local cfg = { get_mode = function() return "guest" end, get_node_id = function()
 local node = {
     import_apply = function() touch("node-import"); return state.import_ok, state.import_warning or (not state.import_ok and "copy failed" or nil) end,
     import_preview = function() touch("node-preview"); return {tmp_dir="/tmp/mynet_node_import_ABC123",node_id="123"} end,
+    refresh_configs_bundle = function() touch("lua-refresh-fallback"); return {ok=true} end,
+}
+local bridge_mock = {
+    route_manage = function(action, dest, via, dev)
+        touch("bridge:route-manage:" .. tostring(action) .. ":" .. tostring(dest) .. ":" .. tostring(via or "") .. ":" .. tostring(dev or ""))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = false, error = "bad-param", detail = "invalid dest" }
+    end,
+    remote_monitor_set = function(enabled)
+        touch("bridge:remote-monitor-set:" .. tostring(enabled))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = true, data = { enabled = enabled } }
+    end,
+    prepare = function()
+        touch("bridge:prepare")
+        if state.bridge_offline then return nil, "offline" end
+        return state.prep_res or state.bridge_res or { success = true }
+    end,
+    keys = function(fields)
+        touch("bridge:keys:" .. tostring(fields and fields.generate) .. ":" .. tostring(fields and fields.node_id))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = true, data = { public_hex = "aabbcc" } }
+    end,
+    active = function(fields)
+        touch("bridge:active:" .. tostring(fields and fields.tenant) .. ":" .. tostring(fields and fields.node or ""))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = true }
+    end,
+    identity = function()
+        if state.bridge_offline then return nil, "offline" end
+        return { success = true, data = { tenant_id = "t_99" } }
+    end,
+    switch_node = function(nid)
+        touch("bridge:switch-node:" .. tostring(nid))
+        return { success = true }
+    end,
 }
 local dispatcher = { context = { authtoken = session_fixture }, build_url = function(s) return "/" .. s end }
 local http = {
@@ -43,6 +79,7 @@ package.loaded["luci.dispatcher"] = dispatcher
 package.loaded["luci.model.mynet.util"] = util
 package.loaded["luci.model.mynet.config"] = cfg
 package.loaded["luci.model.mynet.node"] = node
+package.loaded["luci.model.mynet.bridge"] = bridge_mock
 package.loaded["luci.model.mynet.zone"] = {}
 package.loaded["luci.model.mynet.credential"] = { load = function() return nil end }
 package.loaded["luci.model.mynet.auth"] = { logout = function() touch("logout") end }
@@ -60,13 +97,14 @@ local writes = {
     "action_logout", "action_zones_select", "action_wizard_select_node", "action_settings_save", "action_service_op",
     "api_vpn_start", "api_vpn_stop", "api_vpn_restart", "api_node_refresh_config", "api_node_save_key", "api_node_switch",
     "api_node_gen_key", "api_node_save_config", "api_node_import_config", "api_auto_repair", "api_gnb_auto_install",
-    "api_install_system_deps", "api_fw_setup", "api_fw_teardown", "api_fw_apply_masq", "api_mynetd_start", "api_mynetd_stop",
-    "api_mynetd_restart", "api_remote_monitor_toggle", "api_os_route_add", "api_os_route_del", "api_proxy_start",
+    "api_install_system_deps", "api_fw_setup", "api_fw_teardown", "api_fw_apply_masq",
+    "api_remote_monitor_toggle", "api_os_route_add", "api_os_route_del", "api_proxy_start",
     "api_proxy_stop", "api_proxy_reload", "api_proxy_enable", "api_proxy_disable", "api_guest_init", "api_guest_add_node",
     "api_guest_delete", "api_guest_use", "api_guest_reset", "api_guest_import", "api_set_mode", "api_node_claim_token",
 }
 local assertions = 0
 local function check(ok, label) assertions = assertions + 1; assert(ok, label) end
+check(_G["api_mynetd_start"] == nil and _G["api_mynetd_stop"] == nil and _G["api_mynetd_restart"] == nil, "removed mynetd lifecycle handlers must stay absent")
 for _, name in ipairs(writes) do
     for _, case in ipairs({{"GET", {token=session_fixture}, 405}, {"POST", {}, 403}, {"POST", {token="wrong"}, 403}}) do
         reset(case[1], case[2]); _G[name]()
@@ -83,14 +121,40 @@ dispatcher.context.authtoken = session_fixture
 
 for _, action in ipairs({"add", "del"}) do
     reset("POST", {token=session_fixture, dest="224.0.0.0/4", via="192.0.2.1", dev="gnb_tun_42"})
+    state.bridge_res = { success = false, data = { exit_code = 2, stderr = "protected route" } }
     _G["api_os_route_" .. action]()
-    check(state.code == 400 and state.body.success == false, "Go validation failure must propagate")
-    check(#state.calls == 1 and state.calls[1] == "MYNET_HOME='/test/mynet' '/usr/sbin/mynet' route " .. action .. " --dest '224.0.0.0/4' --via '192.0.2.1' --dev 'gnb_tun_42' 2>&1", "route delegates complete arguments to Go")
+    check(state.code == 400 and state.body.success == false, "Go validation failure must propagate via bridge")
+    check(#state.calls == 1 and state.calls[1] == "bridge:route-manage:" .. action .. ":224.0.0.0/4:192.0.2.1:gnb_tun_42", "route delegates complete arguments to bridge")
 end
-reset("POST", {token=session_fixture,dest="192.0.2.0/24",dev="bad';id"}); state.exit=1; api_os_route_add()
-check(state.code == 500 and state.calls[1]:find("'bad'\\'';id'",1,true), "route arguments must be shell escaped")
-reset("POST", {token=session_fixture,dest="192.0.2.0/24",dev="gnb_tun"}); state.exit=0; state.output="added"; api_os_route_add()
-check(state.body.success == true and state.body.message == "added", "successful route result")
+reset("POST", {token=session_fixture,dest="192.0.2.0/24",dev="gnb_tun"}); state.bridge_offline = true; api_os_route_add()
+check(state.code == 503 and state.body.success == false, "route fails closed when bridge offline")
+reset("POST", {token=session_fixture,dest="192.0.2.0/24",dev="gnb_tun"}); state.bridge_res = { success = true, data = { exit_code = 0, stdout = "added" } }; api_os_route_add()
+check(state.body.success == true and state.body.message == "added" and state.body.method == "bridge", "successful bridged route result")
+
+reset("POST", {token=session_fixture,enabled="0"}); api_remote_monitor_toggle()
+check(state.body.success == true and state.body.enabled == false and state.calls[1] == "bridge:remote-monitor-set:false", "remote monitor toggle delegates to bridge")
+reset("POST", {token=session_fixture,enabled="1"}); state.bridge_offline = true; api_remote_monitor_toggle()
+check(state.code == 503 and state.body.success == false, "remote monitor toggle fails closed when bridge offline")
+
+reset("POST", {token=session_fixture,node_id="123",type="all"}); state.bridge_offline = true; util.validate_node_id = function() return true end; api_node_refresh_config()
+check(state.body.success == false and state.body.method == "bridge" and #state.calls == 1 and state.calls[1] == "bridge:prepare", "node_config type=all fails closed without Lua fallback")
+
+reset("POST", {token=session_fixture,node_id="123"}); state.bridge_res = { success = true, data = { public_hex = "deadbeef" } }; state.prep_res = { success = true }; api_node_gen_key()
+check(state.body.success == true and state.body.pub_hex == "deadbeef" and state.body.method == "bridge" and state.calls[1] == "bridge:keys:true:123" and state.calls[2] == "bridge:prepare", "node_gen_key delegates to bridge.keys + bridge.prepare")
+reset("POST", {token=session_fixture,node_id="123"}); state.bridge_offline = true; api_node_gen_key()
+check(state.code == 503 and state.body.success == false, "node_gen_key fails closed when bridge offline")
+
+reset("POST", {token=session_fixture,node_id="123"}); state.bridge_offline = true; api_node_switch()
+check(state.code == 400 and state.body.success == false, "node_switch fails closed when bridge/tenant unavailable")
+
+reset("POST", {token=session_fixture,zone_id="9007199",redirect_to="/cgi-bin/luci/admin/services/mynet/wizard?tab=node"}); action_zones_select()
+check(state.redirect == "/cgi-bin/luci/admin/services/mynet/wizard?tab=node&zone_id=9007199" and #state.calls == 0, "wizard zone select passes zone_id in query without writing zone.json")
+reset("POST", {token=session_fixture,zone_id="9007199"}); action_zones_select()
+check(state.calls[1] == "bridge:active:9007199:", "non-wizard zone select delegates to bridge.active")
+
+reset("POST", {token=session_fixture,config_type="node",content="nodeid 123"}); util.load_mode_info = function() return { form = "online" } end; api_node_save_config()
+check(state.code == 409 and state.body.success == false and #state.calls == 0, "online mode rejects direct Lua node_save_conf with 409")
+util.load_mode_info = nil
 
 for _, op in ipairs({"enable", "disable"}) do
     reset("POST", {token=session_fixture,service="mynet",op=op,_ajax="1"}); state.exit=1

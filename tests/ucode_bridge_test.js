@@ -17,7 +17,7 @@ function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
         trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
         sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
         substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
-        match: (s, re) => s.match(re), length: v => v.length,
+        match: (s, re) => s.match(re), length: v => v.length, push: (a, ...v) => a.push(...v),
     };
     return { methods: vm.runInNewContext(`(function(){${source}})()`, context).mynet, commands };
 }
@@ -49,7 +49,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table remains nineteen entries', () => assert.equal(Object.keys(bridge().methods).length, 19));
+test('method table remains twenty-two entries', () => assert.equal(Object.keys(bridge().methods).length, 22));
 test('String booleans and field whitelist', () => {
     const b = bridge();
     b.methods.apply.call({args:{start:'false',injected:'x'}});
@@ -69,4 +69,19 @@ test('route apply uses fixed Go argv', () => {
     const b = bridge(); b.methods['route-apply'].call({args:{argv:'evil'}});
     assert.match(b.commands[0], /"argv":\["apply","--auto"\]/);
     assert.doesNotMatch(b.commands[0], /evil/);
+});
+test('remote-monitor-set converts string boolean and rejects invalid values', () => {
+    const b = bridge();
+    b.methods['remote-monitor-set'].call({args:{enabled:'false',extra:'x'}});
+    assert.match(b.commands[0], /\/api\/v1\/policy\/remote-monitor/);
+    assert.match(b.commands[0], /"enabled":false/);
+    assert.doesNotMatch(b.commands[0], /extra/);
+});
+test('route-manage enforces strict action/dest/via/dev whitelist', () => {
+    const b = bridge();
+    assert.equal(b.methods['route-manage'].call({args:{action:'flush',dest:'10.0.0.0/24'}}).success, false);
+    assert.equal(b.methods['route-manage'].call({args:{action:'add',dest:'10.0.0.0/24;id'}}).success, false);
+    assert.equal(b.commands.length, 0);
+    b.methods['route-manage'].call({args:{action:'add',dest:'10.88.0.0/24',via:'10.182.0.1',dev:'gnb_tun_16'}});
+    assert.match(b.commands[0], /"argv":\["route","add","--dest","10\.88\.0\.0\/24","--via","10\.182\.0\.1","--dev","gnb_tun_16"\]/);
 });

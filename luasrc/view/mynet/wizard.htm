@@ -363,6 +363,7 @@ local has_node = (node_id ~= nil and tostring(node_id) ~= "0")
             <td class="td">
                 <form method="post" action="<%=luci.dispatcher.build_url('admin/services/mynet/wizard/select_node')%>" style="display:inline">
                     <input type="hidden" value="<%=pcdata(token or luci.dispatcher.context.authtoken or '')%>" name="token">
+                    <input type="hidden" name="zone_id" value="<%=pcdata(tostring(zone and zone.zone_id or ''))%>">
                     <input type="hidden" name="node_id" value="<%=nid_str%>">
                     <% if is_cur then %>
                     <button type="submit" class="cbi-button"><%:Reconfigure%></button>

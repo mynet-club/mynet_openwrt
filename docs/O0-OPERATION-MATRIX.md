@@ -376,6 +376,20 @@ LuCI 只是壳，不应直接做系统写入；浏览器只访问 LuCI 同源接
 | **未迁移（耦合，勿机械替换）** | 写侧 `api_node_switch`/`api_node_config`/`api_proxy_enable` 等改走桥会**改变行为**（Lua 现写 conf/驱动引擎），须与 O4 的 proxy/云同步切换配套；读侧 `api_logs_tail`（luci.log）与桥 `/logs`（mynetd）**数据源不同**。均需浏览器验证 + 引擎切换，不在本轮 |
 | **未迁移（O1-③ 依赖 O5）** | `rc.mynet`/`route.mynet` 直连的 Lua 启停/拆脚本，待上述页面改走桥后退役 |
 
+### 7.1 O5 收口补充（2026-12-04 · 桥接收敛与豁免登记）
+
+| 项 | 处置 | 说明 |
+|---|---|---|
+| `api/mynetd_start`/`_stop`/`_restart`（D10–D12） | **已移除** | 从 `controller/mynet.lua` 彻底删除路由与实现；`mynetd` 仅由 procd 管控 |
+| `api/node_config?type=all`（C7） | **去回落（fail-closed）** | 桥 `prepare` 不可用时明确返回失败，不再回落 `node_m.refresh_configs_bundle` 形成 Lua/Go 双写 |
+| `api/remote_monitor_toggle`（新面） | **已迁移至 localapi + 桥** | `mynetd` 暴露 `GET/POST /api/v1/policy/remote-monitor` 读写 `conf/mynetd.json`；ubus 新增 `remote-monitor`（读）/ `remote-monitor-set`（写），LuCI 写路径 fail-closed |
+| `api/os_route_add`/`_del`（新面） | **已迁移至 ubus 桥** | ubus 新增 `route-manage`（写），参数经严格白名单转 `POST /api/v1/command` 调 `mynet route add\|del`，LuCI 不再直接 shell 拼参 |
+| `api/node_claim_token`（新面） | **登记冷启动豁免** | 首次认领阶段 `mynetd` 尚无节点身份/未启动，由 LuCI 校验 64-hex token 后直接调用 Go CLI `mynet node claim` 并触发 `mynetd` 重载（无 Lua 写核心配置树） |
+| ubus 桥规模 | **22 方法（读 11 / 写 11）** | `mynet.uc` ⇄ `acl.d/luci-app-mynet.json` ⇄ `bridge.lua` 三方门禁同步冻结 |
+| `api/node_gen_key`（C5） | **已迁移至 ubus 桥** | 改走 `bridge.keys({ generate = true, node_id })` + `bridge.prepare()`，不再由 Lua 调 `gnb_crypto` 或直写私钥/上传公钥 |
+| `zones/select`、`wizard/select_node`、`api/node_switch`（A3/B2/C6） | **已收敛至 ubus 桥** | 向导选区经 URL 参数传递（不写 `zone.json`）；非向导切区与节点切换唯一走 `bridge.active` + `bridge.switch_node`，去除在线 Lua 回落 |
+| `api/node_save_conf`（C2） | **在线模式禁写（409）** | `mode.json` `form == "online"` 时拒绝 Lua 手改 `node/route/address.conf`，仅 Guest/离线模式保留 |
+
 ---
 
 ## 8. 复核方法（可重跑）

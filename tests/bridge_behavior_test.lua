@@ -79,11 +79,12 @@ check('unknown method rejected before transport', function()
     assert(result == nil and err == 'unknown-method: route-add')
     assert(exec_calls == before)
 end)
-check('frozen 19 method names', function()
+check('frozen 22 method names', function()
     local expected = {
         'status', 'node-status', 'nodes', 'identity', 'runtime', 'tenants',
-        'wizard-state', 'metrics', 'proxy-status', 'logs', 'connect', 'apply',
-        'keys', 'active', 'prepare', 'switch-node', 'proxy-set', 'service', 'route-apply',
+        'wizard-state', 'metrics', 'proxy-status', 'logs', 'remote-monitor',
+        'connect', 'apply', 'keys', 'active', 'prepare', 'switch-node',
+        'proxy-set', 'service', 'route-apply', 'remote-monitor-set', 'route-manage',
     }
     assert(#bridge.METHODS == #expected)
     for i, name in ipairs(expected) do assert(bridge.METHODS[i] == name) end
@@ -101,5 +102,10 @@ check('rpcd String argument compatibility', function()
     assert(encoded_args.policy == 'encoded')
     bridge.service('reload')
     assert(encoded_args.action == 'reload')
+    bridge.remote_monitor_set(false)
+    assert(encoded_args.enabled == 'false')
+    bridge.route_manage('add', '10.88.0.0/24', '10.182.0.1', 'gnb_tun_16')
+    assert(encoded_args.action == 'add' and encoded_args.dest == '10.88.0.0/24'
+        and encoded_args.via == '10.182.0.1' and encoded_args.dev == 'gnb_tun_16')
 end)
 print('PASS: ' .. count .. ' bridge behavior cases (mock ubus/codec; not rpcd host validation)')

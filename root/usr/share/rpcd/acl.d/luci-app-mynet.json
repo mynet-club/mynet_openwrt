@@ -18,7 +18,8 @@
 					"wizard-state",
 					"metrics",
 					"logs",
-					"proxy-status"
+					"proxy-status",
+					"remote-monitor"
 				]
 			}
 		},
@@ -36,7 +37,9 @@
 					"switch-node",
 					"proxy-set",
 					"service",
-					"route-apply"
+					"route-apply",
+					"remote-monitor-set",
+					"route-manage"
 				]
 			}
 		}

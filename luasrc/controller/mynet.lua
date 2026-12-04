@@ -141,9 +141,6 @@ function index()
     entry({"admin", "services", "mynet", "api", "svc_start"},      call("api_svc_start")           ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_stop"},       call("api_svc_stop")            ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_restart"},    call("api_svc_restart")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_start"},   post("api_mynetd_start")        ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_stop"},    post("api_mynetd_stop")         ).dependent = false
-    entry({"admin", "services", "mynet", "api", "mynetd_restart"}, post("api_mynetd_restart")      ).dependent = false
     entry({"admin", "services", "mynet", "api", "remote_monitor_toggle"}, post("api_remote_monitor_toggle")).dependent = false
     entry({"admin", "services", "mynet", "api", "os_route_add"},   post("api_os_route_add")         ).dependent = false
     entry({"admin", "services", "mynet", "api", "os_route_del"},   post("api_os_route_del")         ).dependent = false
@@ -601,30 +598,39 @@ function action_zones()
 end
 
 -- 选择区域（POST）
+-- O5：向导内选区通过 URL 参数传递给 wizard?tab=node（不写 zone.json）；
+-- 非向导切区直接经桥调用 bridge.active({ tenant = zone_id })。
 function action_zones_select()
     if not require_post() then return end
     local c = require_auth()
     if not c then return end
 
-    local zone_id     = http.formvalue("zone_id")
-    local zone_name   = http.formvalue("zone_name") or ""
+    local zone_id     = util.trim(http.formvalue("zone_id") or "")
     local redirect_to = http.formvalue("redirect_to") or ""
 
-    if not zone_id or zone_id == "" then
+    if zone_id == "" or not zone_id:match("^[%w_%-]+$") then
         http.redirect(disp.build_url("admin/services/mynet/zones"))
         return
     end
 
-    zone_m.set_current_zone(zone_id, zone_name)
-
-    if redirect_to ~= "" then
-        -- 简单whitelist：只允许跳转到本站 /cgi-bin/luci/ 路径
-        if redirect_to:match("^/cgi%-bin/luci/") then
-            http.redirect(redirect_to)
+    if redirect_to ~= "" and redirect_to:match("^/cgi%-bin/luci/") then
+        if redirect_to:find("/wizard", 1, true) then
+            local sep = redirect_to:find("?", 1, true) and "&" or "?"
+            http.redirect(redirect_to .. sep .. "zone_id=" .. zone_id)
             return
         end
     end
-    http.redirect(disp.build_url("admin/services/mynet/node") .. "?tab=list")
+
+    local mod_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if mod_ok and bridge then
+        bridge.active({ tenant = zone_id })
+    end
+
+    if redirect_to ~= "" and redirect_to:match("^/cgi%-bin/luci/") then
+        http.redirect(redirect_to)
+        return
+    end
+    http.redirect(disp.build_url("admin/services/mynet/node") .. "?tab=peers")
 end
 
 -- 节点配置页（主菜单 Node）
@@ -847,19 +853,30 @@ function action_wizard()
     end
 
     local zone    = cfg_m.get_effective_zone(node_id)
+    local req_zid = util.trim(http.formvalue("zone_id") or "")
+    if req_zid ~= "" and req_zid:match("^[%w_%-]+$") then
+        zone = { zone_id = req_zid, tenant_id = req_zid, zone_name = req_zid }
+    end
     local has_zone = zone and tostring(zone.zone_id) ~= "0"
 
     -- 加载 zones（永远需要）
     local zones, zone_err = zone_m.get_zones()
+    if has_zone and zones then
+        local matched = zone_m.find_zone(zones, zone.zone_id)
+        if matched then
+            zone.zone_name = matched.zone_name or matched.name or zone.zone_name
+        end
+    end
 
-    -- 单 zone 自动选择：如果只有 1 个 zone 且尚未选择，自动写入
+    -- 单 zone 自动选中（仅内存态，不写 zone.json）
     if not has_zone and zones and #zones == 1 and not zone_err then
         local z = zones[1]
-        local zid = z.zone_id or z.id or 0
+        local zid = util.int_str(z.zone_id or z.id or 0)
         local zname = z.zone_name or z.name or ""
-        cfg_m.save_current_zone(zid, zname)
-        zone = cfg_m.load_current_zone()
-        has_zone = zone and tostring(zone.zone_id) ~= "0"
+        if zid ~= "0" then
+            zone = { zone_id = zid, tenant_id = zid, zone_name = zname }
+            has_zone = true
+        end
     end
 
     -- 加载 nodes（仅当 zone 已选择时）
@@ -895,7 +912,7 @@ function action_wizard()
     })
 end
 
--- 向导：选择节点并写入配置（POST，优先走 v2 桥）
+-- 向导：选择节点并写入配置（POST，O5 唯一走 v2 桥）
 function action_wizard_select_node()
     if not require_post() then return end
     local c, err = auth_m.ensure_valid()
@@ -912,21 +929,21 @@ function action_wizard_select_node()
         return
     end
 
-    -- v2 优先走桥切换节点；桥不可用时回落旧路径
-    local switched = false
+    local req_tenant = util.trim(http.formvalue("zone_id") or "")
     local z = zone_ctx()
-    local tenant = z and tostring(z.zone_id or "") or ""
+    local tenant = (req_tenant ~= "" and req_tenant ~= "0") and req_tenant or (z and tostring(z.zone_id or "") or "")
     local mod_ok, bridge = pcall(require, "luci.model.mynet.bridge")
     if tenant ~= "" and tenant ~= "0" and mod_ok and bridge then
         local res = bridge.active({ tenant = tenant, node = util.int_str(node_id_num), setup_only = true })
         if res and res.success then
             bridge.switch_node(util.int_str(node_id_num))
-            switched = true
+        else
+            http.redirect(disp.build_url("admin/services/mynet/wizard") .. "?tab=node&zone_id=" .. tenant)
+            return
         end
-    end
-    if not switched then
-        cfg_m.generate_mynet_conf(node_id_num)
-        node_m.refresh_configs_bundle(node_id_num)
+    else
+        http.redirect(disp.build_url("admin/services/mynet/wizard") .. "?tab=zone")
+        return
     end
 
     -- 支持自定义跳转（仅限本站路径）
@@ -1001,6 +1018,10 @@ function action_service()
             if type(st) == "table" and type(st.data) == "table" then
                 gw_info = st.data.gateway
                 if mynetd_st ~= "running" then mynetd_st = "running" end
+            end
+            local rm = bridge.remote_monitor()
+            if type(rm) == "table" and rm.success and type(rm.data) == "table" and type(rm.data.enabled) == "boolean" then
+                remote_monitor_enabled = rm.data.enabled
             end
         end
     end
@@ -1392,7 +1413,7 @@ function api_node_refresh_config()
     local config_type = http.formvalue("type") or "all"
 
     if config_type == "all" then
-        -- O5：刷新全部配置走桥（keys ensure/sync + pull）；桥不可用回落 Lua。
+        -- O5：刷新全部配置唯一走桥（keys ensure/sync + pull）；桥不可用即 fail-closed，不再回落 Lua 双写。
         local mod_ok, bridge = pcall(require, "luci.model.mynet.bridge")
         if mod_ok and bridge then
             local res = bridge.prepare()
@@ -1406,9 +1427,8 @@ function api_node_refresh_config()
                 return
             end
         end
-        local results = node_m.refresh_configs_bundle(node_id)
-        json_ok({ success = results.ok, files = results.files, errors = results.errors,
-                  warnings = results.warnings, method = results.method })
+        json_ok({ success = false, method = "bridge",
+                  errors = { "mynetd 本地桥不可用，无法刷新全部配置（请检查 mynetd 服务）" } })
     else
         local res = node_m.refresh_single_config(node_id, config_type)
         json_ok({ success = res.ok, file = res.file, error = res.error })
@@ -1464,33 +1484,31 @@ function api_node_switch()
     local node_id = parse_node_id()
     if not node_id then return end
 
-    -- O5：切节点走桥（active setup_only 写该节点配置 + switch-node 切焦点）；
-    -- 桥不可用（或拿不到 tenant）才回落 Lua。
+    -- O5：切节点唯一走桥（active setup_only + switch-node）；桥不可用即 fail-closed。
     local tenant = _bridge_tenant()
     local mod_ok, bridge = pcall(require, "luci.model.mynet.bridge")
-    if tenant and mod_ok and bridge then
-        local res = bridge.active({ tenant = tenant, node = util.int_str(node_id), setup_only = true })
-        if res and res.success then
-            bridge.switch_node(util.int_str(node_id))
-            json_ok({ success = true, message = "node switched to " .. util.int_str(node_id),
-                      redirect = disp.build_url("admin/services/mynet/node"), method = "bridge" })
-        else
-            json_ok({ success = false, method = "bridge",
-                      message = (res and (res.detail or res.message)) or "switch failed" })
-        end
-        return
+    if not mod_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法切换节点", 503); return
     end
-
-    cfg_m.generate_mynet_conf(node_id)
-    node_m.refresh_configs_bundle(node_id)
-    json_ok({ success = true, message = "node switched to " .. util.int_str(node_id),
-              redirect = disp.build_url("admin/services/mynet/node") })
+    if not tenant then
+        json_err("无法从 mynetd 读取当前网络区，请先通过向导绑定", 400); return
+    end
+    local res, berr = bridge.active({ tenant = tenant, node = util.int_str(node_id), setup_only = true })
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    if res.success then
+        bridge.switch_node(util.int_str(node_id))
+        json_ok({ success = true, message = "node switched to " .. util.int_str(node_id),
+                  redirect = disp.build_url("admin/services/mynet/node"), method = "bridge" })
+    else
+        json_ok({ success = false, method = "bridge",
+                  message = (res.detail or res.message or res.error or "switch failed") })
+    end
 end
 
 -- 生成 GNB 密钥对 API（POST: node_id）
--- 使用 gnb_crypto 生成新密钥对，同时：
--- 1. 将私钥保存到本地 {node_id}.key
--- 2. 将公钥上传到服务器 PUT /nodes/{id}/keys
+-- O5：唯一走桥（bridge.keys generate + bridge.prepare 同步公钥与配置），不再由 Lua 调 gnb_crypto 或直写私钥。
 function api_node_gen_key()
     if not require_post() then return end
     if not require_api_auth() then return end
@@ -1498,37 +1516,45 @@ function api_node_gen_key()
     local node_id = parse_node_id()
     if not node_id then return end
 
-    -- 生成密钥对
-    local kp, gen_err = node_m.generate_key_pair()
-    if gen_err then json_err("keygen failed: " .. gen_err); return end
-
-    -- 保存私钥到本地
-    local ok_priv, err_priv = node_m.save_private_key(node_id, kp.priv_hex)
-    if not ok_priv then json_err("save private key failed: " .. (err_priv or "")); return end
-
-    -- 保存公钥到 security/ 和 ed25519/ 目录
-    local ok_spub, err_spub = node_m.save_public_key(node_id, kp.pub_hex)
-    if not ok_spub then
-        util.log_warn("api_node_gen_key: save_public_key failed: " .. (err_spub or ""))
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法生成密钥对", 503); return
     end
 
-    -- 上传公钥到服务器
-    local ok_pub, err_pub = node_m.upload_public_key(node_id, kp.pub_hex)
-    if not ok_pub then
-        json_err("private key saved locally, but upload public key failed: " .. (err_pub or "")); return
+    local nid_str = util.int_str(node_id)
+    local res, berr = bridge.keys({ generate = true, node_id = nid_str })
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    if not res.success then
+        json_err(res.detail or res.message or res.error or "keygen failed", 500); return
+    end
+    local pub_hex = (type(res.data) == "table" and (res.data.public_hex or res.data.pub_hex)) or ""
+
+    local prep, perr = bridge.prepare()
+    if not prep or not prep.success then
+        local msg = (prep and (prep.detail or prep.message or prep.error)) or tostring(perr or "sync failed")
+        json_err("private key generated locally via bridge, but upload/sync failed: " .. tostring(msg), 502); return
     end
 
     json_ok({
-        success  = true,
-        message  = "key pair generated and uploaded",
-        pub_hex  = kp.pub_hex,
+        success = true,
+        message = "key pair generated and uploaded",
+        pub_hex = pub_hex,
+        method  = "bridge",
     })
 end
 
 -- 保存节点配置文件（address.conf / route.conf / node.conf）
+-- O5：在线模式（Go mode.json form=online）配置由 mynetd 统一维护，禁止 Lua 手改；仅 Guest/离线模式允许。
 function api_node_save_config()
     if not require_post() then return end
     if not require_local_api() then return end
+
+    local mi = util.load_mode_info and util.load_mode_info() or nil
+    if mi and mi.form == "online" then
+        json_err("在线模式配置由 mynetd 统一维护，请使用「刷新全部配置」同步，禁止直接手改", 409); return
+    end
 
     local config_type = http.formvalue("config_type") or ""
     local content     = http.formvalue("content") or ""
@@ -2076,48 +2102,6 @@ end
 -- Proxy 分流管理 API / Page
 -- ─────────────────────────────────────────────────────────────
 
-function api_mynetd_start()
-    if not require_post() then return end
-    if not require_local_api() then return end
-    if not util.file_exists("/etc/init.d/mynetd") then
-        json_err("/etc/init.d/mynetd not found", 500); return
-    end
-    local out, code = util.exec_status("/etc/init.d/mynetd start 2>&1")
-    if code == 0 then
-        json_ok({ success = true, message = "mynetd started" })
-    else
-        json_err(util.trim(out or "mynetd start failed"), 500)
-    end
-end
-
-function api_mynetd_stop()
-    if not require_post() then return end
-    if not require_local_api() then return end
-    if not util.file_exists("/etc/init.d/mynetd") then
-        json_err("/etc/init.d/mynetd not found", 500); return
-    end
-    local out, code = util.exec_status("/etc/init.d/mynetd stop 2>&1")
-    if code == 0 then
-        json_ok({ success = true, message = "mynetd stopped" })
-    else
-        json_err(util.trim(out or "mynetd stop failed"), 500)
-    end
-end
-
-function api_mynetd_restart()
-    if not require_post() then return end
-    if not require_local_api() then return end
-    if not util.file_exists("/etc/init.d/mynetd") then
-        json_err("/etc/init.d/mynetd not found", 500); return
-    end
-    local out, code = util.exec_status("/etc/init.d/mynetd restart 2>&1")
-    if code == 0 then
-        json_ok({ success = true, message = "mynetd restarted" })
-    else
-        json_err(util.trim(out or "mynetd restart failed"), 500)
-    end
-end
-
 function action_plugin()
     local c = auth_or_local()
     if not c then return end
@@ -2125,6 +2109,7 @@ function action_plugin()
     local mynetd_st, mynetd_pid = sys_m.get_mynetd_status()
     local gw_info = nil
     local metrics = nil
+    local remote_monitor_enabled = cfg_m.get_remote_monitor_policy()
 
     local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
     if b_ok and bridge then
@@ -2136,6 +2121,10 @@ function action_plugin()
         local mr = bridge.metrics()
         if type(mr) == "table" and type(mr.data) == "table" and type(mr.data.stdout) == "string" then
             metrics = util.json_decode(mr.data.stdout)
+        end
+        local rm = bridge.remote_monitor()
+        if type(rm) == "table" and rm.success and type(rm.data) == "table" and type(rm.data.enabled) == "boolean" then
+            remote_monitor_enabled = rm.data.enabled
         end
     end
 
@@ -2152,7 +2141,7 @@ function action_plugin()
         mynetd_pid             = mynetd_pid,
         gw_info                = gw_info,
         metrics                = metrics,
-        remote_monitor_enabled = cfg_m.get_remote_monitor_policy(),
+        remote_monitor_enabled = remote_monitor_enabled,
     })
 end
 
@@ -2161,30 +2150,54 @@ function api_remote_monitor_toggle()
     if not require_local_api() then return end
     local v = util.trim(http.formvalue("enabled") or "")
     local enabled = (v == "1" or v == "true")
-    local ok, err = cfg_m.set_remote_monitor_policy(enabled)
-    if not ok then
-        json_err(err or "save policy failed", 500); return
+    -- O5：远程监控策略唯一走桥（mynetd localapi 写 conf/mynetd.json）；桥不可用即 fail-closed。
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法保存远程监控策略", 503); return
     end
-    json_ok({ success = true, enabled = enabled })
+    local res, berr = bridge.remote_monitor_set(enabled)
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    if not res.success then
+        json_err(res.detail or res.message or res.error or "save policy failed", 500); return
+    end
+    local actual = (type(res.data) == "table" and type(res.data.enabled) == "boolean") and res.data.enabled or enabled
+    json_ok({ success = true, enabled = actual, method = "bridge" })
 end
 
 local function manage_system_route(action)
     if not require_local_api() then return end
-    local bin = util.mynet_bin()
-    if not bin then json_err("mynet binary not found", 503); return end
     local dest = util.trim(http.formvalue("dest") or "")
     local dev = util.trim(http.formvalue("dev") or "")
     local via = util.trim(http.formvalue("via") or "")
-    local cmd = "MYNET_HOME=" .. util.shell_escape(util.MYNET_HOME) .. " "
-        .. util.shell_escape(bin) .. " route " .. action .. " --dest " .. util.shell_escape(dest)
-    if via ~= "" then cmd = cmd .. " --via " .. util.shell_escape(via) end
-    if dev ~= "" then cmd = cmd .. " --dev " .. util.shell_escape(dev) end
-    local out, code = util.exec_status(cmd .. " 2>&1")
-    if code ~= 0 then
-        json_err(util.trim(out or "route operation failed"), code == 2 and 400 or 500)
+    -- O5：系统路由增删唯一走桥（ubus mynet.route-manage → mynetd /api/v1/command → mynet route add|del）。
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法变更系统路由", 503); return
+    end
+    local res, berr = bridge.route_manage(action, dest, via, dev)
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    local exit_code = type(res.data) == "table" and tonumber(res.data.exit_code) or nil
+    if not res.success or (exit_code and exit_code ~= 0) then
+        local upstream = nil
+        if type(res.detail) == "string" and res.detail:match("^%s*{") then
+            upstream = util.json_decode(res.detail)
+        end
+        local err_msg = util.trim(tostring(
+            (type(upstream) == "table" and ((upstream.stderr and upstream.stderr ~= "" and upstream.stderr) or (upstream.stdout and upstream.stdout ~= "" and upstream.stdout) or upstream.message))
+            or (type(res.data) == "table" and ((res.data.stderr and res.data.stderr ~= "" and res.data.stderr) or res.data.stdout))
+            or res.detail or res.message or res.error or "route operation failed"
+        ))
+        local is_bad_param = (res.error == "bad-param" or res.status == 400 or exit_code == 2
+            or (type(upstream) == "table" and tostring(upstream.message or ""):find("exit status 2", 1, true) ~= nil))
+        json_err(err_msg ~= "" and err_msg or "route operation failed", is_bad_param and 400 or 500)
         return
     end
-    json_ok({ success = true, message = util.trim(out or "") })
+    local msg = (type(res.data) == "table" and util.trim(tostring(res.data.stdout or ""))) or ""
+    json_ok({ success = true, message = msg, method = "bridge" })
 end
 
 function api_os_route_add()
