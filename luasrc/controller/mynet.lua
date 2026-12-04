@@ -2082,6 +2082,20 @@ end
 -- UTC 加速配置与对端连接选择 API（唯一走桥）
 -- ─────────────────────────────────────────────────────────────
 
+local function _bridge_err_msg(res, fallback)
+    if type(res) ~= "table" then return fallback end
+    if type(res.detail) == "string" and res.detail:match("^%s*{") then
+        local up = util.json_decode(res.detail)
+        if type(up) == "table" and type(up.message) == "string" and up.message ~= "" then
+            return up.message
+        end
+    end
+    return (res.message and res.message ~= "" and res.message)
+        or (res.detail and res.detail ~= "" and res.detail)
+        or (res.error and res.error ~= "" and res.error)
+        or fallback
+end
+
 function api_utc_status()
     if not require_local_api() then return end
     local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
@@ -2093,7 +2107,7 @@ function api_utc_status()
         json_err("mynetd 本地桥不可用：" .. tostring(serr or "offline"), 503); return
     end
     if not st.success then
-        json_err(st.detail or st.message or st.error or "utc status failed", 500); return
+        json_err(_bridge_err_msg(st, "utc status failed"), 500); return
     end
     local pr = bridge.utc_pairs()
     local pairs_list = (type(pr) == "table" and pr.success and type(pr.data) == "table" and pr.data.pairs) or {}
@@ -2117,7 +2131,7 @@ function api_utc_accel_toggle()
         json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
     end
     if not res.success then
-        json_err(res.detail or res.message or res.error or "utc accel update failed", 500); return
+        json_err(_bridge_err_msg(res, "utc accel update failed"), res.status or 500); return
     end
     json_ok({ success = true, enabled = enabled, data = res.data, method = "bridge" })
 end
@@ -2142,7 +2156,7 @@ function api_utc_pair_toggle()
         json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
     end
     if not res.success then
-        json_err(res.detail or res.message or res.error or "utc pair update failed", 500); return
+        json_err(_bridge_err_msg(res, "utc pair update failed"), res.status or 500); return
     end
     json_ok({ success = true, peer_id = peer_id, intent = intent, data = res.data, method = "bridge" })
 end

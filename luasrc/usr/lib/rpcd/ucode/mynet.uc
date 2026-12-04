@@ -194,7 +194,7 @@ function call(name, req) {
 	if (code == '000')
 		return { success: false, error: 'timeout' };
 	if (code == '409')
-		return { success: false, error: 'operation-in-progress', status: 409 };
+		return { success: false, error: 'operation-in-progress', status: 409, detail: substr(body, 0, 200) };
 	if (code == '401' || code == '403')
 		return { success: false, error: 'session-rejected', status: +code };
 	if (substr(code, 0, 1) != '2')
