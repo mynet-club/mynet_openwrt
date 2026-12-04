@@ -314,6 +314,32 @@
 		}
 	},
 
+	"admin/services/mynet/api/utc_status": {
+		"action": {
+			"type": "call",
+			"module": "luci.controller.mynet",
+			"function": "api_utc_status"
+		}
+	},
+
+	"admin/services/mynet/api/utc_accel_toggle": {
+		"action": {
+			"type": "call",
+			"module": "luci.controller.mynet",
+			"function": "api_utc_accel_toggle",
+			"post": true
+		}
+	},
+
+	"admin/services/mynet/api/utc_pair_toggle": {
+		"action": {
+			"type": "call",
+			"module": "luci.controller.mynet",
+			"function": "api_utc_pair_toggle",
+			"post": true
+		}
+	},
+
 
 	"admin/services/mynet/api/preflight": {
 		"action": {

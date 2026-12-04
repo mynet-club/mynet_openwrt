@@ -38,6 +38,9 @@ const TABLE = {
 	metrics:        { m: 'get',  p: '/api/v1/metrics' },
 	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy' },
 	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor' },
+	'peer-names':         { m: 'get',  p: '/api/v1/peers/names' },
+	'utc-status':         { m: 'get',  p: '/api/v1/utc/status' },
+	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs' },
 	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
 	// 写
 	connect:              { m: 'post', p: '/api/v1/config/connect' },
@@ -55,6 +58,9 @@ const TABLE = {
 	'route-apply':        { m: 'post', p: '/api/v1/command', fixedArgv: [ 'apply', '--auto' ] },
 	// route-manage：白名单参数受控的 OS 路由增删（转 Go `mynet route add|del`，不接受任意 argv）
 	'route-manage':       { m: 'post', p: '/api/v1/command', routeManage: true },
+	// UTC 全局开关与单对端 TCP 意图开关
+	'utc-accel-set':      { m: 'put',  p: '/api/v1/utc/acceleration', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
+	'utc-pair-set':       { m: 'put',  p: '/api/v1/utc/pairs/', utcPair: true },
 	// service：action 以**执行器实现**为准（OpenWrt 上 mynetd 走 Lua，
 	// 白名单 = start|stop|reload|restart；**不含 status**，状态请用 status/runtime）
 	service:              { m: 'post', p: '/api/v1/command', argv: {
@@ -81,12 +87,22 @@ function call(name, req) {
 
 	let cmd = `curl -sS -m 10 -w '\\n%{http_code}' `;
 
-	if (e.m == 'post') {
+	if (e.m == 'post' || e.m == 'put') {
 		let data;
 
 		if (e.fixedArgv) {
 			// 固定 argv（不接收外部 argv）：整条动作写死，防任意命令
 			data = { argv: e.fixedArgv };
+		}
+		else if (e.utcPair) {
+			const pid = trim(args.peer_id ?? '');
+			if (!match(pid, /^[0-9]{1,20}$/))
+				return { success: false, error: 'bad-param', detail: 'peer_id' };
+			const intent = trim(args.intent ?? '');
+			if (intent != 'on' && intent != 'off')
+				return { success: false, error: 'bad-param', detail: 'intent' };
+			url += pid;
+			data = { intent: intent };
 		}
 		else if (e.routeManage) {
 			const act = args.action ?? '';
@@ -145,12 +161,20 @@ function call(name, req) {
 			const bools = e.boolBody ?? [];
 			for (let b2 = 0; b2 < length(bools); b2++) {
 				const bf = bools[b2];
-				if (data[bf] != null)
-					data[bf] = (data[bf] == 'true' || data[bf] == '1');
+				if (data[bf] != null) {
+					const bv = data[bf];
+					if (bv === true || bv == 'true' || bv == '1')
+						data[bf] = true;
+					else if (bv === false || bv == 'false' || bv == '0')
+						data[bf] = false;
+					else
+						return { success: false, error: 'bad-param', detail: bf };
+				}
 			}
 		}
 
-		cmd += `-X POST -H 'Content-Type: application/json' --data ${shellquote(sprintf('%J', data))} `;
+		const verb = (e.m == 'put') ? 'PUT' : 'POST';
+		cmd += `-X ${verb} -H 'Content-Type: application/json' --data ${shellquote(sprintf('%J', data))} `;
 	}
 
 	let result;
@@ -199,6 +223,9 @@ const methods = {
 	metrics:           { call: (req) => call('metrics', req) },
 	'proxy-status':       { call: (req) => call('proxy-status', req) },
 	'remote-monitor':     { call: (req) => call('remote-monitor', req) },
+	'peer-names':         { call: (req) => call('peer-names', req) },
+	'utc-status':         { call: (req) => call('utc-status', req) },
+	'utc-pairs':          { call: (req) => call('utc-pairs', req) },
 	logs:                 { args: { lines: 'lines' }, call: (req) => call('logs', req) },
 	connect:              { call: (req) => call('connect', req) },
 	'route-apply':        { call: (req) => call('route-apply', req) },
@@ -210,6 +237,8 @@ const methods = {
 	'switch-node':        { args: { node_id: 'node_id' }, call: (req) => call('switch-node', req) },
 	'proxy-set':          { args: { policy: 'policy' }, call: (req) => call('proxy-set', req) },
 	'remote-monitor-set': { args: { enabled: 'enabled' }, call: (req) => call('remote-monitor-set', req) },
+	'utc-accel-set':      { args: { enabled: 'enabled' }, call: (req) => call('utc-accel-set', req) },
+	'utc-pair-set':       { args: { peer_id: 'peer_id', intent: 'intent' }, call: (req) => call('utc-pair-set', req) },
 	service:              { args: { action: 'action' }, call: (req) => call('service', req) }
 };
 

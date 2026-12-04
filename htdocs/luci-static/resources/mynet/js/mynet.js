@@ -674,14 +674,18 @@ function _mnPeerView(data, treeUrl) {
         }
         function cell(value) { return '<td class="td"><code>' + _esc(value) + '</code></td>'; }
         var latency = n.latency_ms;
-        return '<tr class="tr">' + cell('#' + ep.node_id) + cell(ep.virtual_ip || n.tun_ipv4 || n.tun_ipv6 || '—') +
+        var name = ep.node_name || n.node_name || '';
+        var nodeCell = name
+            ? '<td class="td"><strong>' + _esc(name) + '</strong> <code class="mn-muted mn-small">#' + _esc(ep.node_id) + '</code></td>'
+            : cell('#' + ep.node_id);
+        return '<tr class="tr">' + nodeCell + cell(ep.virtual_ip || n.tun_ipv4 || n.tun_ipv6 || '—') +
             cell(addr(n.wan_ipv4)) + cell(addr(n.wan_ipv6)) + cell(n.avail_addrs == null ? '—' : n.avail_addrs) +
             '<td class="td"><span class="mn-badge ' + cls + '">' + label + '</span></td>' +
             cell(latency == null ? '—' : latency + ' ms') +
             '<td class="td">' + (subs.length ? '<a class="mn-badge" style="text-decoration:none" href="' + _esc(treeUrl) + '">+' + subs.length + ' 子网</a>' : '<span class="mn-muted">—</span>') + '</td>' +
             '<td class="td mn-muted mn-small"><code>' + _esc(_mnFmtBytes(n.in_bytes || 0)) + ' / ' + _esc(_mnFmtBytes(n.out_bytes || 0)) + '</code></td></tr>';
     }).join('');
-    var headings = ['Node ID', 'Virtual IP', 'WAN IPv4', 'WAN IPv6', '候选地址数', '链路', '时延', '下挂子网', '流量 (Rx / Tx)'];
+    var headings = ['节点', 'Virtual IP', 'WAN IPv4', 'WAN IPv6', '候选地址数', '链路', '时延', '下挂子网', '流量 (Rx / Tx)'];
     var html = endpoints.length ? '<div style="overflow-x:auto"><table class="table" style="width:100%"><thead><tr class="tr">' +
         headings.map(function (s) { return '<th class="th">' + s + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' :
         '<p class="mn-muted mn-section-body">暂无对端节点（route.conf）。</p>';

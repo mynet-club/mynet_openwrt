@@ -178,10 +178,35 @@ local function find_mynet_zone_index()
 end
 
 function M.collect_firewall_info()
+    local script_path  = util.FIREWALL_SCRIPT or "/etc/mynet/scripts/firewall.mynet"
+    local include_path = uci_get("firewall.mynet_include.path")
+    if include_path == "" then include_path = script_path .. ".include" end
+    local include_enabled = (uci_get("firewall.mynet_include.enabled") == "1")
+    local include_fw4     = (uci_get("firewall.mynet_include.fw4_compatible") == "1")
+    local fw_backend      = cmd_exists("fw4") and "fw4" or (cmd_exists("fw3") and "fw3" or "unknown")
+    local nft_active      = false
+    if cmd_exists("nft") then
+        local nft_out = util.exec("nft list table inet fw4 2>/dev/null | grep -i mynet | head -1") or ""
+        if util.trim(nft_out) ~= "" then
+            nft_active = true
+        else
+            local _, nc = util.exec_status("nft list table inet mynet >/dev/null 2>&1")
+            nft_active = (nc == 0)
+        end
+    end
+
     local fw = {
-        mynet_zone_exists = false,
-        mynet_masq        = false,
-        forwards          = {},  -- { src, dest, action }
+        mynet_zone_exists   = false,
+        mynet_masq          = false,
+        forwards            = {},  -- { src, dest, action }
+        fw_backend          = fw_backend,
+        script_path         = script_path,
+        script_exists       = util.file_exists(script_path),
+        include_path        = include_path,
+        include_exists      = util.file_exists(include_path),
+        uci_include_enabled = include_enabled,
+        uci_include_fw4     = include_fw4,
+        nft_active          = nft_active,
     }
 
     local zi = find_mynet_zone_index()

@@ -170,14 +170,17 @@ test('peers: pending request blocks reentry, failures retain last HTML/counts an
     assert.equal(h.pending(60000), 1); assert.equal(h.reloads, 0);
 });
 
-test('peers: server strings are escaped; tree-only offline peers keep subnet information', () => {
+test('peers: server strings are escaped; tree-only offline peers keep subnet information; node_name leads ID', () => {
     const h = peersHarness(); const d = populated();
     d.nodes[0].wan_ipv6 = '<img src=x onerror=alert(1)>';
+    d.endpoint_tree.endpoints[0].node_name = '<b>HK-Edge</b>';
     d.endpoint_tree.endpoints[0].virtual_ip = '<script>bad</script>';
     d.endpoint_tree.endpoints.push({ node_id: 'offline', virtual_ip: '10.0.0.3', conn_status: 'Offline', lan_subnets: [{ cidr: '198.51.100.0/24' }] });
     const result = h.c._mnPeerView(d, '/node?tab=tree');
     assert.equal(result.count, 2); assert.equal(result.subnets, 2);
     assert.ok(!result.html.includes('<img')); assert.ok(!result.html.includes('<script>'));
+    assert.ok(!result.html.includes('<b>HK-Edge</b>'));
+    assert.match(result.html, /&lt;b&gt;HK-Edge&lt;\/b&gt;.*#4147069894021819/);
     assert.match(result.html, /&lt;img/); assert.match(result.html, /离线/);
 });
 

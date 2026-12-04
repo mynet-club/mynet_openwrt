@@ -49,7 +49,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table remains twenty-two entries', () => assert.equal(Object.keys(bridge().methods).length, 22));
+test('method table remains twenty-seven entries', () => assert.equal(Object.keys(bridge().methods).length, 27));
 test('String booleans and field whitelist', () => {
     const b = bridge();
     b.methods.apply.call({args:{start:'false',injected:'x'}});
@@ -84,4 +84,23 @@ test('route-manage enforces strict action/dest/via/dev whitelist', () => {
     assert.equal(b.commands.length, 0);
     b.methods['route-manage'].call({args:{action:'add',dest:'10.88.0.0/24',via:'10.182.0.1',dev:'gnb_tun_16'}});
     assert.match(b.commands[0], /"argv":\["route","add","--dest","10\.88\.0\.0\/24","--via","10\.182\.0\.1","--dev","gnb_tun_16"\]/);
+});
+test('utc-accel-set sends PUT with boolean enabled', () => {
+    const b = bridge();
+    assert.equal(b.methods['utc-accel-set'].call({args:{enabled:'maybe'}}).success, false);
+    assert.equal(b.commands.length, 0);
+    b.methods['utc-accel-set'].call({args:{enabled:'true'}});
+    assert.match(b.commands[0], /-X PUT/);
+    assert.match(b.commands[0], /\/api\/v1\/utc\/acceleration/);
+    assert.match(b.commands[0], /"enabled":true/);
+});
+test('utc-pair-set validates peer_id and intent before PUT', () => {
+    const b = bridge();
+    assert.equal(b.methods['utc-pair-set'].call({args:{peer_id:'../etc',intent:'on'}}).success, false);
+    assert.equal(b.methods['utc-pair-set'].call({args:{peer_id:'12345',intent:'auto'}}).success, false);
+    assert.equal(b.commands.length, 0);
+    b.methods['utc-pair-set'].call({args:{peer_id:'3722810996882027',intent:'on'}});
+    assert.match(b.commands[0], /-X PUT/);
+    assert.match(b.commands[0], /\/api\/v1\/utc\/pairs\/3722810996882027/);
+    assert.match(b.commands[0], /"intent":"on"/);
 });

@@ -1703,14 +1703,82 @@ function M.restart_service(node_id)
 end
 
 -- ─────────────────────────────────────────────────────────────
--- 端节点与下挂 LAN 子网树（对齐 PC 端 LocalNetworkPage 层次模型）
--- 返回: { self_node, endpoints=[{node_id, virtual_ip, conn_status, latency_ms, in_bytes, out_bytes, lan_subnets=[{cidr, via}]}], total_subnets }
+-- 节点显示名映射（node_id -> name），供页面“名字先行、ID 附送”使用
+-- 合并来源（优先级由低到高）：
+--   1. Guest 离线配置 guest.json
+--   2. 本地 var/node_names.json（mynetd 永久名称缓存）
+--   3. 桥 /api/v1/peers/names（触发 mynetd 自动补齐）
+--   4. conf/online/<tenant>/profile.json 与 /tmp/mynet_node_info_<id>.cache
 -- ─────────────────────────────────────────────────────────────
-function M.get_endpoint_tree(node_id, gnb_nodes)
+function M.load_node_names(self_node_id)
+    local names = {}
+    local function put(id, name)
+        local k = id and util.int_str(id) or ""
+        local v = type(name) == "string" and util.trim(name) or ""
+        if k ~= "" and k ~= "0" and v ~= "" then
+            names[k] = v
+        end
+    end
+
+    -- 1. Guest 模式节点名
+    local g_ok, guest_m = pcall(require, "luci.model.mynet.guest")
+    if g_ok and guest_m and guest_m.load_config then
+        local g = guest_m.load_config()
+        if type(g) == "table" and type(g.nodes) == "table" then
+            for _, gn in ipairs(g.nodes) do
+                put(gn.node_id or gn.id, gn.name or gn.node_name)
+            end
+        end
+    end
+
+    -- 2. var/node_names.json（mynetd 本地缓存，离线可读）
+    local cache = util.load_json_file and util.load_json_file((util.MYNET_HOME or "/etc/mynet") .. "/var/node_names.json") or nil
+    if type(cache) == "table" and type(cache.names) == "table" then
+        for k, v in pairs(cache.names) do put(k, v) end
+    end
+
+    -- 3. 桥 peer-names（mynetd 内存/自动补齐）
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if b_ok and bridge and bridge.peer_names then
+        local res = bridge.peer_names()
+        if type(res) == "table" and res.success and type(res.data) == "table" and type(res.data.names) == "table" then
+            for k, v in pairs(res.data.names) do put(k, v) end
+        end
+    end
+
+    -- 4. 本机 profile.json + node_info 缓存
+    local mi = util.load_mode_info and util.load_mode_info() or nil
+    if mi and mi.form == "online" and mi.active and mi.active.tenant_id then
+        local prof = util.load_json_file and util.load_json_file(util.CONF_DIR .. "/online/" .. tostring(mi.active.tenant_id) .. "/profile.json") or nil
+        if type(prof) == "table" then
+            put(prof.node_id, prof.node_name)
+        end
+    end
+    local sid = self_node_id and util.int_str(self_node_id) or (cfg.get_node_id and cfg.get_node_id()) or nil
+    if sid and sid ~= "" and sid ~= "0" then
+        local raw = util.read_file and util.read_file("/tmp/mynet_node_info_" .. sid .. ".cache") or ""
+        local _, js = raw:match("^(%d+)\n(.+)$")
+        if js then
+            local parsed = util.json_decode and util.json_decode(js) or nil
+            if type(parsed) == "table" and type(parsed.data) == "table" then
+                put(sid, parsed.data.node_name or parsed.data.name)
+            end
+        end
+    end
+
+    return names
+end
+
+-- ─────────────────────────────────────────────────────────────
+-- 端节点与下挂 LAN 子网树（对齐 PC 端 LocalNetworkPage 层次模型）
+-- 返回: { self_node, endpoints=[{node_id, node_name, virtual_ip, ...}], total_subnets }
+-- ─────────────────────────────────────────────────────────────
+function M.get_endpoint_tree(node_id, gnb_nodes, node_names)
     local self_nid = nid(node_id)
     local route_path = string.format("%s/%s/route.conf", util.GNB_CONF_DIR, self_nid)
     local route_content = util.trim(util.read_file(route_path) or "")
     local entries = parse_gnb_route_conf(route_content)
+    local names = node_names or M.load_node_names(self_nid)
 
     -- 建立 gnb_ctl 实时状态索引（按 node_id）
     local live_by_id = {}
@@ -1738,6 +1806,7 @@ function M.get_endpoint_tree(node_id, gnb_nodes)
                 end
                 node = {
                     node_id     = id_s,
+                    node_name   = names[id_s] or "",
                     virtual_ip  = e.network,
                     is_self     = (id_s == self_nid),
                     conn_status = live and live.conn_status or (id_s == self_nid and "Local" or "Unknown"),
@@ -1789,6 +1858,7 @@ end
 
 -- ─────────────────────────────────────────────────────────────
 -- 结构化解析 OpenWrt `ip route show`（对齐 PC 端系统路由逐条展示与安全锁）
+-- ip_to_node: 可选 { ["10.x.x.x"] = { node_id = "...", node_name = "..." } }
 -- ─────────────────────────────────────────────────────────────
 local function os_route_protect_reason(dest)
     local d = tostring(dest or ""):lower()
@@ -1807,10 +1877,11 @@ local function os_route_protect_reason(dest)
     return ""
 end
 
-function M.parse_system_routes(raw_text, tun_iface)
+function M.parse_system_routes(raw_text, tun_iface, ip_to_node)
     local out = {}
     if not raw_text or raw_text == "" then return out end
     local tun = util.trim(tun_iface or "")
+    local lookup = type(ip_to_node) == "table" and ip_to_node or {}
     for line in raw_text:gmatch("[^\n]+") do
         local s = util.trim(line)
         if s ~= "" then
@@ -1823,6 +1894,8 @@ function M.parse_system_routes(raw_text, tun_iface)
             if reason == "" and scope == "link" and dev ~= tun then
                 reason = "本机直连链路由受保护"
             end
+            local dest_ip = dest:gsub("/32$", "")
+            local peer = lookup[via] or lookup[dest_ip]
             out[#out + 1] = {
                 destination    = dest,
                 gateway        = via,
@@ -1831,6 +1904,8 @@ function M.parse_system_routes(raw_text, tun_iface)
                 is_mynet       = (tun ~= "" and dev == tun),
                 deletable      = (reason == ""),
                 protect_reason = reason,
+                node_id        = peer and peer.node_id or "",
+                node_name      = peer and peer.node_name or "",
                 raw            = s,
             }
         end

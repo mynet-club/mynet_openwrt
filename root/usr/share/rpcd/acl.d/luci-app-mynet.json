@@ -19,7 +19,10 @@
 					"metrics",
 					"logs",
 					"proxy-status",
-					"remote-monitor"
+					"remote-monitor",
+					"peer-names",
+					"utc-status",
+					"utc-pairs"
 				]
 			}
 		},
@@ -39,7 +42,9 @@
 					"service",
 					"route-apply",
 					"remote-monitor-set",
-					"route-manage"
+					"route-manage",
+					"utc-accel-set",
+					"utc-pair-set"
 				]
 			}
 		}

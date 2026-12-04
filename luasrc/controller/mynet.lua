@@ -137,29 +137,25 @@ function index()
     entry({"admin", "services", "mynet", "api", "node_save_conf"}, post("api_node_save_config")    ).dependent = false
     entry({"admin", "services", "mynet", "api", "node_import"},    post("api_node_import_config")  ).dependent = false
     entry({"admin", "services", "mynet", "api", "node_claim_token"}, post("api_node_claim_token")  ).dependent = false
-    -- 服务控制 API
-    entry({"admin", "services", "mynet", "api", "svc_start"},      call("api_svc_start")           ).dependent = false
-    entry({"admin", "services", "mynet", "api", "svc_stop"},       call("api_svc_stop")            ).dependent = false
-    entry({"admin", "services", "mynet", "api", "svc_restart"},    call("api_svc_restart")         ).dependent = false
+    -- 服务控制 / 路由 / 策略 API
     entry({"admin", "services", "mynet", "api", "remote_monitor_toggle"}, post("api_remote_monitor_toggle")).dependent = false
     entry({"admin", "services", "mynet", "api", "os_route_add"},   post("api_os_route_add")         ).dependent = false
     entry({"admin", "services", "mynet", "api", "os_route_del"},   post("api_os_route_del")         ).dependent = false
+    -- UTC 加速配置与对端连接选择
+    entry({"admin", "services", "mynet", "api", "utc_status"},       call("api_utc_status")          ).dependent = false
+    entry({"admin", "services", "mynet", "api", "utc_accel_toggle"}, post("api_utc_accel_toggle")    ).dependent = false
+    entry({"admin", "services", "mynet", "api", "utc_pair_toggle"},  post("api_utc_pair_toggle")     ).dependent = false
 
-    -- GNB Monitor（已合并到 Service 页，保留路由）
+    -- GNB Monitor（已合并到 Node 页，保留路由）
     entry({"admin", "services", "mynet", "gnb"},
         call("action_gnb_monitor"),
         nil
     ).dependent = false
     entry({"admin", "services", "mynet", "api", "gnb_nodes"}, call("api_gnb_monitor_data")).dependent = false
-    -- GNB 直接启停（节点页 Start/Stop/Restart 按鈕）
-    entry({"admin", "services", "mynet", "api", "gnb_start"},   call("api_gnb_start")  ).dependent = false
-    entry({"admin", "services", "mynet", "api", "gnb_stop"},    call("api_gnb_stop")   ).dependent = false
-    entry({"admin", "services", "mynet", "api", "gnb_restart"}, call("api_gnb_restart")).dependent = false
     -- Pre-flight 校验 + 服务状态
     entry({"admin", "services", "mynet", "api", "preflight"},   call("api_preflight")  ).dependent = false
     entry({"admin", "services", "mynet", "api", "svc_state"},   call("api_svc_state")  ).dependent = false
-    -- Heartbeat + Dashboard 统计
-    entry({"admin", "services", "mynet", "api", "heartbeat"},       call("api_heartbeat")      ).dependent = false
+    -- Dashboard 统计
     entry({"admin", "services", "mynet", "api", "dashboard_stats"}, call("api_dashboard_stats") ).dependent = false
     -- Service detail（日志 + 进程信息）
     entry({"admin", "services", "mynet", "api", "service_detail"},  call("api_service_detail")  ).dependent = false
@@ -203,8 +199,6 @@ function index()
     entry({"admin", "services", "mynet", "api", "guest_delete"},   post("api_guest_delete")   ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_export"},   call("api_guest_export")   ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_use"},      post("api_guest_use")      ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_start"},    call("api_guest_start")    ).dependent = false
-    entry({"admin", "services", "mynet", "api", "guest_stop"},     call("api_guest_stop")     ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_reset"},    post("api_guest_reset")    ).dependent = false
     entry({"admin", "services", "mynet", "api", "guest_import"},   post("api_guest_import")   ).dependent = false
     entry({"admin", "services", "mynet", "api", "set_mode"},       post("api_set_mode")       ).dependent = false
@@ -644,18 +638,21 @@ function action_node()
         http.redirect(disp.build_url("admin/services/mynet/wizard"))
         return
     end
-    local node_info     = nil
-    local node_err      = nil
-    local local_cfgs    = {}
-    local priv_key      = nil
-    local peer_keys     = {}
-    local peer_count    = 0
-    local active_count  = 0
-    local gnb_nodes     = {}
-    local endpoint_tree = { self_node = nil, endpoints = {}, total_subnets = 0 }
+    local node_info      = nil
+    local node_err       = nil
+    local local_cfgs     = {}
+    local priv_key       = nil
+    local peer_keys      = {}
+    local peer_count     = 0
+    local active_count   = 0
+    local gnb_nodes      = {}
+    local node_names     = node_m.load_node_names(node_id)
+    local self_node_name = nil
+    local endpoint_tree  = { self_node = nil, endpoints = {}, total_subnets = 0 }
 
     -- 当前节点详情
     if node_id and util.int_str(node_id) ~= "0" then
+        local nid_str = util.int_str(node_id)
         if not is_guest then
             node_info, node_err = node_m.get_single_node(node_id)
             -- v2 免密运行态下路由器不常驻用户 JWT；401 不算故障，不弹红字报错
@@ -663,6 +660,8 @@ function action_node()
                 node_err = nil
             end
         end
+        self_node_name = (type(node_info) == "table" and (node_info.node_name or node_info.name)) or node_names[nid_str]
+        if self_node_name == "" then self_node_name = nil end
         local_cfgs           = node_m.read_local_configs(node_id)
         priv_key             = node_m.get_private_key(node_id)
         peer_keys            = node_m.get_peer_keys(node_id)
@@ -675,13 +674,28 @@ function action_node()
                 active_count = active_count + 1
             end
         end
-        endpoint_tree = node_m.get_endpoint_tree(node_id, gnb_nodes)
+        endpoint_tree = node_m.get_endpoint_tree(node_id, gnb_nodes, node_names)
     end
 
     -- 获取 VPN 接口信息
     local router_info = sys_m.collect_router_info(node_id)
 
-    -- Tab 切换（对齐 PC 端：peers=对端节点 / tree=节点与子网树 / config=配置与密钥；兼容 list=peers）
+    -- UTC 加速与对端连接态（经桥读取 mynetd localapi）
+    local utc_status = nil
+    local utc_pairs  = nil
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if b_ok and bridge then
+        local us = bridge.utc_status()
+        if type(us) == "table" and us.success and type(us.data) == "table" then
+            utc_status = us.data
+        end
+        local up = bridge.utc_pairs()
+        if type(up) == "table" and up.success and type(up.data) == "table" then
+            utc_pairs = up.data.pairs or {}
+        end
+    end
+
+    -- Tab 切换（对齐 PC 端：peers=对端节点 / tree=节点与子网树 / utc=UTC 加速 / config=配置与密钥；兼容 list=peers）
     local node_tab = http.formvalue("tab") or "peers"
     if node_tab == "list" then node_tab = "peers" end
     local local_peers = nil
@@ -690,22 +704,26 @@ function action_node()
     end
 
     tmpl.render("mynet/node", {
-        zone          = zone,
-        node_id       = node_id,
-        node_info     = node_info,
-        node_err      = node_err,
-        local_cfgs    = local_cfgs,
-        priv_key      = priv_key,
-        peer_keys     = peer_keys,
-        peer_count    = peer_count,
-        active_count  = active_count,
-        vpn_status    = node_m.get_vpn_service_status(),
-        user_email    = c.user_email,
-        is_guest      = is_guest,
-        router_info   = router_info,
-        node_tab      = node_tab,
-        local_peers   = local_peers,
-        endpoint_tree = endpoint_tree,
+        zone           = zone,
+        node_id        = node_id,
+        self_node_name = self_node_name,
+        node_names     = node_names,
+        node_info      = node_info,
+        node_err       = node_err,
+        local_cfgs     = local_cfgs,
+        priv_key       = priv_key,
+        peer_keys      = peer_keys,
+        peer_count     = peer_count,
+        active_count   = active_count,
+        vpn_status     = node_m.get_vpn_service_status(),
+        user_email     = c.user_email,
+        is_guest       = is_guest,
+        router_info    = router_info,
+        node_tab       = node_tab,
+        local_peers    = local_peers,
+        endpoint_tree  = endpoint_tree,
+        utc_status     = utc_status,
+        utc_pairs      = utc_pairs,
     })
 end
 
@@ -1024,9 +1042,30 @@ function action_service()
     -- 网络相关数据（network 标签按需加载：结构化系统路由 + route.conf + NAT + 防火墙）
     local route_conf, ip_route, os_routes, nat_outbound, nat_inbound, fw_info
     if active_tab == "network" then
+        local cur_nid = cfg_m.get_node_id()
+        local node_names = node_m.load_node_names(cur_nid)
+        local ip_to_node = {}
+        if cur_nid and util.int_str(cur_nid) ~= "0" then
+            local ep_tree = node_m.get_endpoint_tree(cur_nid, nil, node_names)
+            local cur_nid_str = util.int_str(cur_nid)
+            if ep_tree and ep_tree.self_node and ep_tree.self_node.virtual_ip then
+                ip_to_node[ep_tree.self_node.virtual_ip] = {
+                    node_id   = cur_nid_str,
+                    node_name = node_names[cur_nid_str] or "",
+                }
+            end
+            for _, ep in ipairs((ep_tree and ep_tree.endpoints) or {}) do
+                if ep.virtual_ip and ep.virtual_ip ~= "" then
+                    ip_to_node[ep.virtual_ip] = {
+                        node_id   = ep.node_id,
+                        node_name = ep.node_name or node_names[tostring(ep.node_id)] or "",
+                    }
+                end
+            end
+        end
         route_conf = util.trim(util.read_file(util.CONF_DIR .. "/route.conf") or "")
         ip_route   = util.trim(util.exec("ip route show 2>/dev/null") or "")
-        os_routes  = node_m.parse_system_routes(ip_route, tun_iface)
+        os_routes  = node_m.parse_system_routes(ip_route, tun_iface, ip_to_node)
         nat_outbound, nat_inbound = read_nat_state()
         fw_info = sys_m.collect_firewall_info()
     end
@@ -2014,12 +2053,14 @@ function api_gnb_monitor_data()
         return
     end
 
+    local node_names = node_m.load_node_names(node_id)
     -- 序列化供 JSON（latency 转 ms）
     local result = {}
     for _, n in ipairs(nodes) do
         local lat = n.ipv4_latency > 0 and n.ipv4_latency or n.ipv6_latency
         table.insert(result, {
             node_id      = n.node_id,
+            node_name    = node_names[tostring(n.node_id)],
             tun_ipv4     = n.tun_ipv4,
             tun_ipv6     = n.tun_ipv6,
             wan_ipv4     = n.wan_ipv4,
@@ -2034,7 +2075,76 @@ function api_gnb_monitor_data()
         })
     end
     json_ok({ success = true, ts = os.time(), nodes = result,
-        endpoint_tree = node_m.get_endpoint_tree(node_id, nodes) })
+        endpoint_tree = node_m.get_endpoint_tree(node_id, nodes, node_names) })
+end
+
+-- ─────────────────────────────────────────────────────────────
+-- UTC 加速配置与对端连接选择 API（唯一走桥）
+-- ─────────────────────────────────────────────────────────────
+
+function api_utc_status()
+    if not require_local_api() then return end
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用", 503); return
+    end
+    local st, serr = bridge.utc_status()
+    if not st then
+        json_err("mynetd 本地桥不可用：" .. tostring(serr or "offline"), 503); return
+    end
+    if not st.success then
+        json_err(st.detail or st.message or st.error or "utc status failed", 500); return
+    end
+    local pr = bridge.utc_pairs()
+    local pairs_list = (type(pr) == "table" and pr.success and type(pr.data) == "table" and pr.data.pairs) or {}
+    json_ok({ success = true, status = st.data, pairs = pairs_list, method = "bridge" })
+end
+
+function api_utc_accel_toggle()
+    if not require_post() then return end
+    if not require_local_api() then return end
+    local v = util.trim(http.formvalue("enabled") or "")
+    if v ~= "1" and v ~= "0" and v ~= "true" and v ~= "false" then
+        json_err("invalid enabled: expected 1/0 or true/false", 400); return
+    end
+    local enabled = (v == "1" or v == "true")
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法变更 UTC 加速状态", 503); return
+    end
+    local res, berr = bridge.utc_accel_set(enabled)
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    if not res.success then
+        json_err(res.detail or res.message or res.error or "utc accel update failed", 500); return
+    end
+    json_ok({ success = true, enabled = enabled, data = res.data, method = "bridge" })
+end
+
+function api_utc_pair_toggle()
+    if not require_post() then return end
+    if not require_local_api() then return end
+    local peer_id = util.trim(http.formvalue("peer_id") or "")
+    local intent  = util.trim(http.formvalue("intent") or "")
+    if not peer_id:match("^%d+$") or #peer_id > 20 then
+        json_err("invalid peer_id", 400); return
+    end
+    if intent ~= "on" and intent ~= "off" then
+        json_err("invalid intent: expected on or off", 400); return
+    end
+    local b_ok, bridge = pcall(require, "luci.model.mynet.bridge")
+    if not b_ok or not bridge then
+        json_err("mynetd 本地桥不可用，无法变更对端 UTC 连接", 503); return
+    end
+    local res, berr = bridge.utc_pair_set(peer_id, intent)
+    if not res then
+        json_err("mynetd 本地桥不可用：" .. tostring(berr or "offline"), 503); return
+    end
+    if not res.success then
+        json_err(res.detail or res.message or res.error or "utc pair update failed", 500); return
+    end
+    json_ok({ success = true, peer_id = peer_id, intent = intent, data = res.data, method = "bridge" })
 end
 
 -- ─────────────────────────────────────────────────────────────

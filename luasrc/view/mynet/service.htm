@@ -152,6 +152,7 @@ end
             <thead>
                 <tr class="tr">
                     <th class="th">目标网段 / 主机</th>
+                    <th class="th">关联节点</th>
                     <th class="th">下一跳网关</th>
                     <th class="th">出接口</th>
                     <th class="th">协议</th>
@@ -160,8 +161,17 @@ end
             </thead>
             <tbody>
             <% for _, r in ipairs(routes_list) do %>
-                <tr class="tr mn-rt-row" data-mynet="<%=r.is_mynet and '1' or '0'%>" data-text="<%=pcdata((r.destination .. ' ' .. r.gateway .. ' ' .. r.iface):lower())%>">
+                <tr class="tr mn-rt-row" data-mynet="<%=r.is_mynet and '1' or '0'%>" data-text="<%=pcdata((r.destination .. ' ' .. r.gateway .. ' ' .. r.iface .. ' ' .. (r.node_name or '') .. ' ' .. (r.node_id or '')):lower())%>">
                     <td class="td"><code><%=pcdata(r.destination)%></code></td>
+                    <td class="td">
+                        <% if r.node_name and r.node_name ~= "" then %>
+                        <strong><%=pcdata(r.node_name)%></strong>&nbsp;<code class="mn-muted mn-small">#<%=pcdata(r.node_id or "")%></code>
+                        <% elseif r.node_id and r.node_id ~= "" then %>
+                        <code>#<%=pcdata(r.node_id)%></code>
+                        <% else %>
+                        <span class="mn-muted">—</span>
+                        <% end %>
+                    </td>
                     <td class="td"><code><%=pcdata(r.gateway)%></code></td>
                     <td class="td">
                         <% if r.is_mynet then %>
@@ -200,16 +210,35 @@ end
     </details>
 </div>
 
-<!-- 防火墙与 NAT -->
+<!-- 防火墙启动脚本管理、运行状况与 NAT -->
 <div class="cbi-section">
-    <h3><%:Firewall Zone%> &amp; <%:NAT Settings%></h3>
+    <h3><%:Firewall Zone%> &amp; 启动脚本运行状况</h3>
     <table class="table">
         <tr class="tr">
-            <th class="th" style="width:11em"><%:Zone Status%></th>
+            <th class="th" style="width:11em">启动脚本</th>
             <td class="td">
-                <span class="<%=fw_info and fw_info.mynet_zone_exists and 'mn-dep-ok' or 'mn-dep-fail'%>">mynet zone <%=fw_info and fw_info.mynet_zone_exists and '✓' or '✗'%></span>
+                <code><%=pcdata(fw_info and fw_info.script_path or "/etc/mynet/scripts/firewall.mynet")%></code>
                 &nbsp;
-                <span class="<%=fw_info and fw_info.mynet_masq and 'mn-dep-ok' or 'mn-dep-fail'%>">masq <%=fw_info and fw_info.mynet_masq and '✓' or '✗'%></span>
+                <span class="mn-badge <%=fw_info and fw_info.script_exists and 'mn-badge-ok' or 'mn-badge-err'%>"><%=fw_info and fw_info.script_exists and '✓ 就绪' or '✗ 缺失'%></span>
+            </td>
+        </tr>
+        <tr class="tr">
+            <th class="th">防火墙随启挂载</th>
+            <td class="td">
+                <code>firewall.mynet_include</code>
+                &nbsp;
+                <span class="mn-badge <%=fw_info and fw_info.uci_include_enabled and 'mn-badge-ok' or 'mn-badge-warn'%>"><%=fw_info and fw_info.uci_include_enabled and '✓ 已启用' or '✗ 未挂载'%></span>
+                <% if fw_info and fw_info.uci_include_fw4 then %>&nbsp;<span class="mn-badge">fw4_compatible</span><% end %>
+                &nbsp;<span class="mn-muted mn-small"><code><%=pcdata(fw_info and fw_info.include_path or "")%></code> (<%=fw_info and fw_info.include_exists and '已生成' or '未生成'%>)</span>
+            </td>
+        </tr>
+        <tr class="tr">
+            <th class="th">内核运行状况</th>
+            <td class="td">
+                <span class="mn-badge"><%=pcdata(fw_info and fw_info.fw_backend or "fw4")%></span>
+                &nbsp;<span class="<%=fw_info and fw_info.mynet_zone_exists and 'mn-dep-ok' or 'mn-dep-fail'%>">mynet zone <%=fw_info and fw_info.mynet_zone_exists and '✓' or '✗'%></span>
+                &nbsp;<span class="<%=fw_info and fw_info.mynet_masq and 'mn-dep-ok' or 'mn-dep-fail'%>">masq <%=fw_info and fw_info.mynet_masq and '✓' or '✗'%></span>
+                &nbsp;<span class="<%=fw_info and fw_info.nft_active and 'mn-dep-ok' or 'mn-dep-fail'%>">nft 规则 <%=fw_info and fw_info.nft_active and '✓' or '✗'%></span>
                 <% if fw_info and #(fw_info.forwards or {}) > 0 then %>
                     &emsp;<% for _, fwd in ipairs(fw_info.forwards) do %><code class="mn-fw-rule"><%=pcdata(fwd.src .. " → " .. fwd.dest)%></code>&nbsp;<% end %>
                 <% end %>
@@ -234,6 +263,7 @@ end
         <button onclick="mnSvcOp({service:'network',op:'fw_setup',tab:'network'},this)" class="cbi-button cbi-button-apply">&#9889; <%:Setup Firewall Zone%></button>
         <% else %>
         <button onclick="mnSvcOp({service:'network',op:'fw_repair',tab:'network'},this)" class="cbi-button cbi-button-action">&#8635; 重载/修复防火墙</button>
+        <button onclick="if(confirm('确认卸载 MyNet 防火墙区域与随启脚本挂载？'))mnSvcOp({service:'network',op:'fw_teardown',tab:'network'},this)" class="cbi-button cbi-button-remove">卸载防火墙挂载</button>
         <% end %>
     </div>
 </div>

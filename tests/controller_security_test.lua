@@ -64,6 +64,16 @@ local bridge_mock = {
         touch("bridge:switch-node:" .. tostring(nid))
         return { success = true }
     end,
+    utc_accel_set = function(enabled)
+        touch("bridge:utc-accel-set:" .. tostring(enabled))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = true, data = { enabled = enabled } }
+    end,
+    utc_pair_set = function(peer_id, intent)
+        touch("bridge:utc-pair-set:" .. tostring(peer_id) .. ":" .. tostring(intent))
+        if state.bridge_offline then return nil, "offline" end
+        return state.bridge_res or { success = true, data = { peer_id = peer_id, intent = intent } }
+    end,
 }
 local dispatcher = { context = { authtoken = session_fixture }, build_url = function(s) return "/" .. s end }
 local http = {
@@ -98,7 +108,8 @@ local writes = {
     "api_vpn_start", "api_vpn_stop", "api_vpn_restart", "api_node_refresh_config", "api_node_save_key", "api_node_switch",
     "api_node_gen_key", "api_node_save_config", "api_node_import_config", "api_auto_repair",
     "api_fw_setup", "api_fw_teardown", "api_fw_apply_masq",
-    "api_remote_monitor_toggle", "api_os_route_add", "api_os_route_del", "api_proxy_start",
+    "api_remote_monitor_toggle", "api_os_route_add", "api_os_route_del",
+    "api_utc_accel_toggle", "api_utc_pair_toggle", "api_proxy_start",
     "api_proxy_stop", "api_proxy_reload", "api_proxy_enable", "api_proxy_disable", "api_guest_init", "api_guest_add_node",
     "api_guest_delete", "api_guest_use", "api_guest_reset", "api_guest_import", "api_set_mode", "api_node_claim_token",
 }
@@ -136,6 +147,17 @@ reset("POST", {token=session_fixture,enabled="0"}); api_remote_monitor_toggle()
 check(state.body.success == true and state.body.enabled == false and state.calls[1] == "bridge:remote-monitor-set:false", "remote monitor toggle delegates to bridge")
 reset("POST", {token=session_fixture,enabled="1"}); state.bridge_offline = true; api_remote_monitor_toggle()
 check(state.code == 503 and state.body.success == false, "remote monitor toggle fails closed when bridge offline")
+
+reset("POST", {token=session_fixture,enabled="1"}); api_utc_accel_toggle()
+check(state.body.success == true and state.body.enabled == true and state.calls[1] == "bridge:utc-accel-set:true", "utc accel toggle delegates to bridge")
+reset("POST", {token=session_fixture,enabled="1"}); state.bridge_offline = true; api_utc_accel_toggle()
+check(state.code == 503 and state.body.success == false, "utc accel toggle fails closed when bridge offline")
+reset("POST", {token=session_fixture,peer_id="3722810996882027",intent="on"}); api_utc_pair_toggle()
+check(state.body.success == true and state.calls[1] == "bridge:utc-pair-set:3722810996882027:on", "utc pair toggle delegates to bridge")
+reset("POST", {token=session_fixture,peer_id="bad",intent="on"}); api_utc_pair_toggle()
+check(state.code == 400 and #state.calls == 0, "utc pair toggle rejects invalid peer_id")
+reset("POST", {token=session_fixture,peer_id="3722810996882027",intent="off"}); state.bridge_offline = true; api_utc_pair_toggle()
+check(state.code == 503 and state.body.success == false, "utc pair toggle fails closed when bridge offline")
 
 reset("POST", {token=session_fixture,node_id="123",type="all"}); state.bridge_offline = true; util.validate_node_id = function() return true end; api_node_refresh_config()
 check(state.body.success == false and state.body.method == "bridge" and #state.calls == 1 and state.calls[1] == "bridge:prepare", "node_config type=all fails closed without Lua fallback")

@@ -79,12 +79,14 @@ check('unknown method rejected before transport', function()
     assert(result == nil and err == 'unknown-method: route-add')
     assert(exec_calls == before)
 end)
-check('frozen 22 method names', function()
+check('frozen 27 method names', function()
     local expected = {
         'status', 'node-status', 'nodes', 'identity', 'runtime', 'tenants',
         'wizard-state', 'metrics', 'proxy-status', 'logs', 'remote-monitor',
+        'peer-names', 'utc-status', 'utc-pairs',
         'connect', 'apply', 'keys', 'active', 'prepare', 'switch-node',
         'proxy-set', 'service', 'route-apply', 'remote-monitor-set', 'route-manage',
+        'utc-accel-set', 'utc-pair-set',
     }
     assert(#bridge.METHODS == #expected)
     for i, name in ipairs(expected) do assert(bridge.METHODS[i] == name) end
@@ -107,5 +109,9 @@ check('rpcd String argument compatibility', function()
     bridge.route_manage('add', '10.88.0.0/24', '10.182.0.1', 'gnb_tun_16')
     assert(encoded_args.action == 'add' and encoded_args.dest == '10.88.0.0/24'
         and encoded_args.via == '10.182.0.1' and encoded_args.dev == 'gnb_tun_16')
+    bridge.utc_accel_set(true)
+    assert(encoded_args.enabled == 'true')
+    bridge.utc_pair_set('3722810996882027', 'on')
+    assert(encoded_args.peer_id == '3722810996882027' and encoded_args.intent == 'on')
 end)
 print('PASS: ' .. count .. ' bridge behavior cases (mock ubus/codec; not rpcd host validation)')

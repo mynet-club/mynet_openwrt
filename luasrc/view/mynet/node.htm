@@ -13,7 +13,7 @@ local cur_nid_str = nid_fmt(node_id)
 local vpn_running = (vpn_status == "running")
 local has_node = (cur_nid_str ~= "0" and cur_nid_str ~= "")
 
-local valid_tab = { peers=true, tree=true, config=true }
+local valid_tab = { peers=true, tree=true, utc=true, config=true }
 local tab = node_tab or "peers"
 if not valid_tab[tab] then tab = "peers" end
 
@@ -21,6 +21,9 @@ local tree = endpoint_tree or { endpoints = {}, total_subnets = 0 }
 local endpoints = tree.endpoints or {}
 local total_subnets = tonumber(tree.total_subnets) or 0
 local node_url = luci.dispatcher.build_url('admin/services/mynet/node')
+local names_map = node_names or {}
+local utc_st = utc_status
+local utc_list = utc_pairs or {}
 
 local function conn_badge(st)
     if st == "Direct" or st == "Local" then return "mn-badge-ok", "直连" end
@@ -28,15 +31,28 @@ local function conn_badge(st)
     if st == "Offline" then return "mn-badge-err", "离线" end
     return "", "未知"
 end
+
+local function utc_state_badge(st)
+    if st == "tcp" then return "mn-badge-ok", "TCP 加速" end
+    if st == "connecting" then return "mn-badge-warn", "连接中" end
+    if st == "fallback" then return "mn-badge", "UDP 回退" end
+    if st == "off" or st == "disabled" then return "mn-badge", "未启用" end
+    return "mn-badge", tostring(st or "—")
+end
 %>
 
-<!-- ═══════════════════════ 顶部本机节点摘要（学习 PC 端主次分明布局）═══════════════════════ -->
+<!-- ═══════════════════════ 顶部本机节点摘要（名称先行、ID 附送）═══════════════════════ -->
 <div class="cbi-section">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <strong style="font-size:1.05em">本机节点</strong>
             <% if has_node then %>
+            <% if self_node_name and self_node_name ~= "" then %>
+            <strong style="font-size:1.05em"><%=pcdata(self_node_name)%></strong>
+            <code class="mn-muted mn-small">#<%=cur_nid_str%></code>
+            <% else %>
             <code>#<%=cur_nid_str%></code>
+            <% end %>
             <% if router_info and router_info.vpn_iface then %>
             <span class="mn-muted mn-small"><code><%=pcdata(router_info.vpn_iface)%></code><% if router_info.vpn_ip then %> · <code><%=pcdata(router_info.vpn_ip)%></code><% end %></span>
             <% end %>
@@ -67,19 +83,20 @@ end
 <ul class="tabs">
     <li<%= tab=='peers' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=peers">对端节点 <span class="mn-muted mn-small" id="mn-peer-tab-count">(<%=#endpoints%>)</span></a></li>
     <li<%= tab=='tree' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=tree">节点与子网树 <span class="mn-muted mn-small" id="mn-subnet-tab-count">(<%=total_subnets%>)</span></a></li>
+    <li<%= tab=='utc' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=utc">UTC 加速<% if utc_st and utc_st.running then %> <span class="mn-badge mn-badge-ok" style="font-size:.75em;padding:1px 5px">ON</span><% end %></a></li>
     <li<%= tab=='config' and ' class="active"' or '' %>><a href="<%=node_url%>?tab=config">配置与密钥</a></li>
 </ul>
 
 <% if tab == "peers" then %>
-<!-- ═══════════════════════ Tab 1: 独立对端节点列表（不混入子网段）═══════════════════════ -->
+<!-- ═══════════════════════ Tab 1: 独立对端节点列表（单行紧凑标题栏）═══════════════════════ -->
 <div class="cbi-section">
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:.8rem 1.25rem">
-        <h3 style="margin:0;padding:0">对端节点</h3>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;flex-wrap:wrap;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h3 style="margin:0;padding:0">对端节点</h3>
+            <button class="cbi-button" id="mn-peers-refresh" onclick="mnRefreshPeers()">刷新</button>
+            <span class="mn-muted mn-small" id="mn-peers-status" role="status">每 60 秒局部刷新</span>
+        </div>
         <span class="mn-muted mn-small">仅展示端节点（下挂 LAN 网段见「节点与子网树」）</span>
-    </div>
-    <div style="padding:0 1.25rem .75rem">
-        <button class="cbi-button" id="mn-peers-refresh" onclick="mnRefreshPeers()">刷新</button>
-        <span class="mn-muted mn-small" id="mn-peers-status" role="status">每 60 秒局部刷新</span>
     </div>
     <div id="mn-peers-content" data-tree-url="<%=node_url%>?tab=tree">
     <% if #endpoints == 0 then %>
@@ -93,7 +110,7 @@ end
         <table class="table" style="width:100%">
             <thead>
                 <tr class="tr">
-                    <th class="th"><%:Node ID%></th>
+                    <th class="th">节点</th>
                     <th class="th"><%:Virtual IP%></th>
                     <th class="th">WAN IPv4</th>
                     <th class="th">WAN IPv6</th>
@@ -108,9 +125,16 @@ end
             <% for _, ep in ipairs(endpoints) do
                 local bcls, blbl = conn_badge(ep.conn_status)
                 local sub_n = #(ep.lan_subnets or {})
+                local ep_name = ep.node_name or names_map[tostring(ep.node_id)]
             %>
             <tr class="tr">
-                <td class="td"><code>#<%=pcdata(ep.node_id)%></code></td>
+                <td class="td">
+                    <% if ep_name and ep_name ~= "" then %>
+                    <strong><%=pcdata(ep_name)%></strong> <code class="mn-muted mn-small">#<%=pcdata(ep.node_id)%></code>
+                    <% else %>
+                    <code>#<%=pcdata(ep.node_id)%></code>
+                    <% end %>
+                </td>
                 <td class="td"><code><%=pcdata(ep.virtual_ip or "—")%></code></td>
                 <td class="td"><code><%=pcdata(ep.wan_ipv4 or "—")%></code></td>
                 <td class="td"><code><%=pcdata(ep.wan_ipv6 or "—")%></code></td>
@@ -149,10 +173,16 @@ end
         <% for _, ep in ipairs(endpoints) do
             local bcls, blbl = conn_badge(ep.conn_status)
             local subs = ep.lan_subnets or {}
+            local ep_name = ep.node_name or names_map[tostring(ep.node_id)]
         %>
         <div style="margin-bottom:10px">
             <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:6px;background:rgba(148,163,184,0.10);flex-wrap:wrap">
+                <% if ep_name and ep_name ~= "" then %>
+                <strong><%=pcdata(ep_name)%></strong>
+                <code class="mn-muted mn-small">#<%=pcdata(ep.node_id)%></code>
+                <% else %>
                 <strong><code>#<%=pcdata(ep.node_id)%></code></strong>
+                <% end %>
                 <span class="mn-muted mn-small"><code><%=pcdata(ep.virtual_ip or "—")%></code></span>
                 <span class="mn-badge <%=bcls%>"><%=blbl%></span>
                 <% if ep.latency_ms then %><span class="mn-muted mn-small"><%=pcdata(ep.latency_ms)%> ms</span><% end %>
@@ -178,6 +208,138 @@ end
         </div>
         <% end %>
     <% end %>
+    </div>
+</div>
+
+<% elseif tab == "utc" then %>
+<!-- ═══════════════════════ Tab 3: UTC 加速配置与对端连接选择（对齐 PC 端）═══════════════════════ -->
+<div class="cbi-section">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;flex-wrap:wrap;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <h3 style="margin:0;padding:0">UTC 加速</h3>
+            <% if utc_st then %>
+            <span class="mn-badge <%=utc_st.running and 'mn-badge-ok' or (utc_st.enabled and 'mn-badge-warn' or 'mn-badge')%>">
+                <%=utc_st.running and '● 运行中' or (utc_st.enabled and '● 已启用（未运行）' or '○ 已关闭')%>
+            </span>
+            <% else %>
+            <span class="mn-badge mn-badge-warn">mynetd 本地桥不可用</span>
+            <% end %>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <% if utc_st then %>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500">
+                <input type="checkbox" id="mn-utc-global-toggle" <%=utc_st.enabled and 'checked="checked"' or ''%> onchange="mnUtcToggleGlobal(this)">
+                全局启用 UTC 加速
+            </label>
+            <% end %>
+            <button class="cbi-button" onclick="location.reload()">&#8635; 刷新</button>
+        </div>
+    </div>
+
+    <% if not utc_st then %>
+    <p class="mn-muted mn-section-body">无法从 mynetd 读取 UTC 状态，请先确认 mynetd 服务运行正常。</p>
+    <% else %>
+    <div style="padding:0 1.25rem .75rem">
+        <table class="table" style="width:100%">
+            <tr class="tr">
+                <th class="th" style="width:160px">配置文件</th>
+                <td class="td">
+                    <% if utc_st.configured then %>
+                    <span class="mn-badge mn-badge-ok">✓ 已就绪</span>
+                    <% else %>
+                    <span class="mn-badge mn-badge-warn">未下发</span>
+                    <% end %>
+                    <% if utc_st.config_path and utc_st.config_path ~= "" then %>
+                    <code class="mn-small mn-muted" style="margin-left:6px"><%=pcdata(utc_st.config_path)%></code>
+                    <% end %>
+                    <% if utc_st.config_version then %>
+                    <span class="mn-muted mn-small" style="margin-left:6px">v<%=pcdata(tostring(utc_st.config_version))%></span>
+                    <% end %>
+                </td>
+            </tr>
+            <tr class="tr">
+                <th class="th">候选 Edge 节点</th>
+                <td class="td">
+                    <%
+                    local edges = utc_st.edge_candidates or {}
+                    if #edges == 0 then
+                    %><span class="mn-muted">—</span><%
+                    else
+                        for i, e in ipairs(edges) do
+                    %><code class="mn-small"><%=pcdata(tostring(e))%></code><%=i < #edges and " &nbsp; " or ""%><%
+                        end
+                    end
+                    %>
+                </td>
+            </tr>
+            <% if utc_st.last_error and utc_st.last_error ~= "" then %>
+            <tr class="tr">
+                <th class="th">最近错误</th>
+                <td class="td"><span class="mn-dep-fail mn-small"><%=pcdata(tostring(utc_st.last_error))%></span></td>
+            </tr>
+            <% end %>
+        </table>
+    </div>
+    <% end %>
+</div>
+
+<div class="cbi-section">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:.75rem 1.25rem;flex-wrap:wrap;gap:8px">
+        <h3 style="margin:0;padding:0">对端 UTC 连接选择</h3>
+        <span class="mn-muted mn-small">按对端开关 TCP 加速通道（关闭时回退 GNB UDP 直连/中继）</span>
+    </div>
+    <div style="overflow-x:auto">
+        <% if #utc_list == 0 then %>
+        <p class="mn-muted mn-section-body">暂无已配对的 UTC 对端节点（需先在云端配置 UTC 对端并启用加速）。</p>
+        <% else %>
+        <table class="table" style="width:100%">
+            <thead>
+                <tr class="tr">
+                    <th class="th">对端节点</th>
+                    <th class="th">当前通道</th>
+                    <th class="th">桥接 / 租约</th>
+                    <th class="th">Pair ID</th>
+                    <th class="th">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+            <% for _, p in ipairs(utc_list) do
+                local pid_str = util_m.int_str(p.peer_id or "")
+                local pname = names_map[pid_str]
+                local scls, slbl = utc_state_badge(p.state)
+                local intent_on = (p.intent_state == "on") or (p.state == "tcp" and p.intent_state ~= "off")
+            %>
+            <tr class="tr">
+                <td class="td">
+                    <% if pname and pname ~= "" then %>
+                    <strong><%=pcdata(pname)%></strong> <code class="mn-muted mn-small">#<%=pcdata(pid_str)%></code>
+                    <% else %>
+                    <code>#<%=pcdata(pid_str)%></code>
+                    <% end %>
+                </td>
+                <td class="td">
+                    <span class="mn-badge <%=scls%>"><%=slbl%></span>
+                    <% if p.intent_state and p.intent_state ~= "" then %>
+                    <span class="mn-muted mn-small" style="margin-left:4px">意图: <%=pcdata(p.intent_state)%></span>
+                    <% end %>
+                </td>
+                <td class="td mn-small">
+                    <span class="mn-badge <%=p.bridge_up and 'mn-badge-ok' or 'mn-badge'%>"><%=p.bridge_up and 'Bridge UP' or 'Bridge DOWN'%></span>
+                    <span class="mn-badge <%=p.lease_valid and 'mn-badge-ok' or 'mn-badge'%>"><%=p.lease_valid and '租约有效' or '无租约'%></span>
+                </td>
+                <td class="td mn-muted mn-small"><code><%=p.pair_id and pcdata(util_m.int_str(p.pair_id)) or "—"%></code></td>
+                <td class="td">
+                    <% if intent_on then %>
+                    <button class="cbi-button" onclick="mnUtcTogglePair('<%=pcdata(pid_str)%>', 'off', this)">切回 UDP</button>
+                    <% else %>
+                    <button class="cbi-button cbi-button-apply" onclick="mnUtcTogglePair('<%=pcdata(pid_str)%>', 'on', this)">启用 TCP</button>
+                    <% end %>
+                </td>
+            </tr>
+            <% end %>
+            </tbody>
+        </table>
+        <% end %>
     </div>
 </div>
 
@@ -415,6 +577,48 @@ window.mnNodeSaveConfig = function(configType) {
             if (data.node_id_set) setTimeout(function(){ location.reload(); }, 1500);
         },
         function(err) { mnShowToast(err, 'error'); }
+    );
+};
+
+window.mnUtcToggleGlobal = function(cb) {
+    if (!cb) return;
+    var want = cb.checked;
+    cb.disabled = true;
+    mnFetch(_mnApiBase() + 'utc_accel_toggle', 'POST', { enabled: want ? '1' : '0' },
+        function(data) {
+            cb.disabled = false;
+            if (!data.success) {
+                cb.checked = !want;
+                mnShowToast(data.message || 'UTC 切换失败', 'error');
+                return;
+            }
+            mnShowToast(want ? '已开启 UTC 加速' : '已关闭 UTC 加速', 'success');
+            setTimeout(function() { location.reload(); }, 900);
+        },
+        function(err) {
+            cb.disabled = false;
+            cb.checked = !want;
+            mnShowToast(err, 'error');
+        }
+    );
+};
+
+window.mnUtcTogglePair = function(peerId, intent, btn) {
+    if (btn) btn.disabled = true;
+    mnFetch(_mnApiBase() + 'utc_pair_toggle', 'POST', { peer_id: peerId, intent: intent },
+        function(data) {
+            if (btn) btn.disabled = false;
+            if (!data.success) {
+                mnShowToast(data.message || '对端 UTC 切换失败', 'error');
+                return;
+            }
+            mnShowToast(intent === 'on' ? ('已请求对端 #' + peerId + ' 启用 TCP') : ('已请求对端 #' + peerId + ' 切回 UDP'), 'success');
+            setTimeout(function() { location.reload(); }, 900);
+        },
+        function(err) {
+            if (btn) btn.disabled = false;
+            mnShowToast(err, 'error');
+        }
     );
 };
 

@@ -7,7 +7,7 @@
 --
 -- 方法表**冻结**，与两处必须逐项一致：
 --   1. rpcd 桥 `/usr/share/rpcd/ucode/mynet.uc` 的 `methods`；
---   2. ubus ACL `.../acl.d/luci-app-mynet.json` 的读(11)/写(11)。
+--   2. ubus ACL `.../acl.d/luci-app-mynet.json` 的读(14)/写(13)。
 -- 门禁 `scripts/tools/check_bridge_acl.sh` 断言三方不漂移。
 -- 映射与安全边界见 `docs/O2-BRIDGE-METHOD-MAP.md`。
 
@@ -18,11 +18,11 @@ M.METHODS = {
     -- 读（ACL read）
     "status", "node-status", "nodes", "identity", "runtime",
     "tenants", "wizard-state", "metrics", "proxy-status", "logs",
-    "remote-monitor",
+    "remote-monitor", "peer-names", "utc-status", "utc-pairs",
     -- 写（ACL write）
     "connect", "apply", "keys", "active", "prepare",
     "switch-node", "proxy-set", "service", "route-apply",
-    "remote-monitor-set", "route-manage",
+    "remote-monitor-set", "route-manage", "utc-accel-set", "utc-pair-set",
 }
 
 local METHOD_SET = {}
@@ -80,6 +80,9 @@ function M.proxy_status()   return M.call("proxy-status") end
 -- logs：lines 需为**数字字符串**（.uc 侧用 /^[0-9]{1,4}$/ 校验，传 number 会被拒）
 function M.logs(lines)      return M.call("logs", lines and { lines = tostring(lines) } or nil) end
 function M.remote_monitor() return M.call("remote-monitor") end
+function M.peer_names()     return M.call("peer-names") end
+function M.utc_status()     return M.call("utc-status") end
+function M.utc_pairs()      return M.call("utc-pairs") end
 
 -- ── 写（页面操作）───────────────────────────────────────────────
 -- fields 为 table；逐字段白名单由 .uc 侧限定（与 localapi handler 字段对齐）。
@@ -122,6 +125,16 @@ function M.route_manage(action, dest, via, dev)
     if via and via ~= "" then args.via = via end
     if dev and dev ~= "" then args.dev = dev end
     return M.call("route-manage", args)
+end
+
+-- utc-accel-set(enabled)：UTC 全局开关
+function M.utc_accel_set(enabled)
+    return M.call("utc-accel-set", { enabled = _str(enabled and true or false) })
+end
+
+-- utc-pair-set(peer_id, intent)：单对端 TCP 意图开关（intent ∈ {"on", "off"}）
+function M.utc_pair_set(peer_id, intent)
+    return M.call("utc-pair-set", { peer_id = tostring(peer_id or ""), intent = tostring(intent or "") })
 end
 
 return M
