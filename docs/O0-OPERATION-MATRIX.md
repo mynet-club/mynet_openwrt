@@ -389,6 +389,7 @@ LuCI 只是壳，不应直接做系统写入；浏览器只访问 LuCI 同源接
 | `api/node_gen_key`（C5） | **已迁移至 ubus 桥** | 改走 `bridge.keys({ generate = true, node_id })` + `bridge.prepare()`，不再由 Lua 调 `gnb_crypto` 或直写私钥/上传公钥 |
 | `zones/select`、`wizard/select_node`、`api/node_switch`（A3/B2/C6） | **已收敛至 ubus 桥** | 向导选区经 URL 参数传递（不写 `zone.json`）；非向导切区与节点切换唯一走 `bridge.active` + `bridge.switch_node`，去除在线 Lua 回落 |
 | `api/node_save_conf`（C2） | **在线模式禁写（409）** | `mode.json` `form == "online"` 时拒绝 Lua 手改 `node/route/address.conf`，仅 Guest/离线模式保留 |
+| `api/install_system_deps`、`api/gnb_auto_install`/`_status`（F10–F12） | **已移除** | 依赖与 `gnb` 改由 `mynet-agent` ipk / `opkg` 统一交付，删除 `gnb_installer.lua` 及 LuCI 页面自动安装按钮/轮询 |
 
 ---
 

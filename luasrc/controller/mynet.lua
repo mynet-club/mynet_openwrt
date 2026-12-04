@@ -151,9 +151,6 @@ function index()
         nil
     ).dependent = false
     entry({"admin", "services", "mynet", "api", "gnb_nodes"}, call("api_gnb_monitor_data")).dependent = false
-    -- GNB 自动安装
-    entry({"admin", "services", "mynet", "api", "gnb_auto_install"}, post("api_gnb_auto_install")).dependent = false
-    entry({"admin", "services", "mynet", "api", "gnb_install_status"}, call("api_gnb_install_status")).dependent = false
     -- GNB 直接启停（节点页 Start/Stop/Restart 按鈕）
     entry({"admin", "services", "mynet", "api", "gnb_start"},   call("api_gnb_start")  ).dependent = false
     entry({"admin", "services", "mynet", "api", "gnb_stop"},    call("api_gnb_stop")   ).dependent = false
@@ -170,8 +167,6 @@ function index()
     -- 配置校验
     entry({"admin", "services", "mynet", "api", "validate_config"},  call("api_validate_config")  ).dependent = false
     entry({"admin", "services", "mynet", "api", "auto_repair"},      post("api_auto_repair")      ).dependent = false
-    -- 系统依赖（kmod-tun / bash / curl-tls）自动安装
-    entry({"admin", "services", "mynet", "api", "install_system_deps"}, post("api_install_system_deps")).dependent = false
     -- 防火墙管理
     entry({"admin", "services", "mynet", "api", "fw_setup"},      post("api_fw_setup")     ).dependent = false
     entry({"admin", "services", "mynet", "api", "fw_teardown"},   post("api_fw_teardown")  ).dependent = false
@@ -2043,28 +2038,8 @@ function api_gnb_monitor_data()
 end
 
 -- ─────────────────────────────────────────────────────────────
--- GNB 自动安装 API
+-- 防火墙管理 API
 -- ─────────────────────────────────────────────────────────────
-
--- 触发后台自动安装（防重入）
-function api_gnb_auto_install()
-    if not require_post() then return end
-    if not require_local_api() then return end
-
-    local gnb_m  = require("luci.model.mynet.gnb_installer")
-    local result = gnb_m.start_auto_install()
-    json_ok(result)
-end
-
--- 安装系统依赖：kmod-tun / bash / curl-tls / ca-bundle（不安装 gnb）
-function api_install_system_deps()
-    if not require_post() then return end
-    if not require_local_api() then return end
-
-    local gnb_m  = require("luci.model.mynet.gnb_installer")
-    local result = gnb_m.check_deps()
-    json_ok({ success = true, steps = result.steps, errors = result.errors })
-end
 
 -- 防火墙 Zone 一键配置（创建 zone + forwarding + include）
 function api_fw_setup()
@@ -2088,14 +2063,6 @@ function api_fw_apply_masq()
     if not require_local_api() then return end
     local ok, msg = sys_m.repair_firewall()
     json_ok({ success = ok, message = msg or "" })
-end
-
--- 查询安装状态（前端轮询用）
-function api_gnb_install_status()
-    if not require_local_api() then return end
-
-    local gnb_m = require("luci.model.mynet.gnb_installer")
-    json_ok({ success = true, data = gnb_m.get_status() })
 end
 
 -- ─────────────────────────────────────────────────────────────

@@ -314,22 +314,6 @@
 		}
 	},
 
-	"admin/services/mynet/api/gnb_auto_install": {
-		"action": {
-			"type": "call",
-			"module": "luci.controller.mynet",
-			"function": "api_gnb_auto_install",
-			"post": true
-		}
-	},
-
-	"admin/services/mynet/api/gnb_install_status": {
-		"action": {
-			"type": "call",
-			"module": "luci.controller.mynet",
-			"function": "api_gnb_install_status"
-		}
-	},
 
 	"admin/services/mynet/api/preflight": {
 		"action": {
@@ -388,14 +372,6 @@
 		}
 	},
 
-	"admin/services/mynet/api/install_system_deps": {
-		"action": {
-			"type": "call",
-			"module": "luci.controller.mynet",
-			"function": "api_install_system_deps",
-			"post": true
-		}
-	},
 
 	"admin/services/mynet/api/fw_setup": {
 		"action": {

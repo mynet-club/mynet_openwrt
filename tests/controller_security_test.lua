@@ -96,8 +96,8 @@ dofile(root .. "/luasrc/controller/mynet.lua")
 local writes = {
     "action_logout", "action_zones_select", "action_wizard_select_node", "action_settings_save", "action_service_op",
     "api_vpn_start", "api_vpn_stop", "api_vpn_restart", "api_node_refresh_config", "api_node_save_key", "api_node_switch",
-    "api_node_gen_key", "api_node_save_config", "api_node_import_config", "api_auto_repair", "api_gnb_auto_install",
-    "api_install_system_deps", "api_fw_setup", "api_fw_teardown", "api_fw_apply_masq",
+    "api_node_gen_key", "api_node_save_config", "api_node_import_config", "api_auto_repair",
+    "api_fw_setup", "api_fw_teardown", "api_fw_apply_masq",
     "api_remote_monitor_toggle", "api_os_route_add", "api_os_route_del", "api_proxy_start",
     "api_proxy_stop", "api_proxy_reload", "api_proxy_enable", "api_proxy_disable", "api_guest_init", "api_guest_add_node",
     "api_guest_delete", "api_guest_use", "api_guest_reset", "api_guest_import", "api_set_mode", "api_node_claim_token",
@@ -105,6 +105,7 @@ local writes = {
 local assertions = 0
 local function check(ok, label) assertions = assertions + 1; assert(ok, label) end
 check(_G["api_mynetd_start"] == nil and _G["api_mynetd_stop"] == nil and _G["api_mynetd_restart"] == nil, "removed mynetd lifecycle handlers must stay absent")
+check(_G["api_gnb_auto_install"] == nil and _G["api_gnb_install_status"] == nil and _G["api_install_system_deps"] == nil, "removed host installer handlers must stay absent")
 for _, name in ipairs(writes) do
     for _, case in ipairs({{"GET", {token=session_fixture}, 405}, {"POST", {}, 403}, {"POST", {token="wrong"}, 403}}) do
         reset(case[1], case[2]); _G[name]()

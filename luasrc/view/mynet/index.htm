@@ -102,11 +102,8 @@
                                 </span>
                                 <% if not dep.ok and sys_dep_names[dep.name] then sys_deps_missing = true end %>
                             <% end %>
-                            <% if sys_deps_missing then %>
-                            &nbsp;<button class="cbi-button cbi-button-action"
-                                id="mn-install-sysdesp-btn"
-                                onclick="mnInstallSystemDeps(this)">&#9889; <%:Auto-Install%></button>
-                            <span id="mn-sysdesp-status" class="mn-muted mn-small" style="margin-left:6px"></span>
+                            <% if sys_deps_missing or not gnb_ctl_ok then %>
+                            <span class="mn-muted mn-small" style="margin-left:6px">（请通过 opkg 安装 mynet-agent 及缺失依赖）</span>
                             <% end %>
                         <% else %>
                             <span class="mn-muted"><%:No dependency info%></span>
@@ -115,16 +112,6 @@
                 </td>
             </tr>
         </table>
-        <!-- GNB 自动安装进度 -->
-        <div id="mn-gnb-install-panel" class="mn-gnb-install-panel mn-hidden">
-            <span class="mn-gnb-install-status">
-                <span id="mn-gnb-install-icon" class="mn-gnb-spin">⟳</span>
-                <span id="mn-gnb-install-msg"><%:Detecting...%></span>
-            </span>
-            <button id="mn-gnb-retry-btn" class="cbi-button mn-hidden" style="padding:1px 10px;font-size:0.82em"
-                    onclick="mnRetryInstallGnb()"><%:Retry%></button>
-            <div id="mn-gnb-install-log" class="mn-gnb-install-log mn-hidden"></div>
-        </div>
     </div>
 
     <!-- ══════════ 2. 节点配置 ══════════ -->
@@ -260,7 +247,6 @@
     <% end %>
 
     <script>
-    window.mnGnbCtlOk = <%=gnb_ctl_ok and 'true' or 'false'%>;
     /* U5：危险操作确认（停止/重启会断隧道） */
     window.mnConfirmStop = function(btn) {
         if (!confirm('<%:Stop the tunnel?%>\n<%:Devices on MyNet will lose access until you start it again.%>')) return;
@@ -322,7 +308,6 @@
     <script>
         setInterval(function () { mnRefreshStatus(); }, 15000);
         document.addEventListener('DOMContentLoaded', function () {
-            mnAutoInstallGnb();
             mnLoadNodeInfo();
         });
     </script>

@@ -72,9 +72,7 @@ function harness(fetchImpl = () => Promise.resolve(response({ success: true })))
         get reloads() { return reloads; }
     };
 }
-function installHarness(fetchImpl) {
-    return harness(fetchImpl).add('mn-gnb-install-panel', 'mn-gnb-install-msg', 'mn-gnb-install-icon', 'mn-gnb-retry-btn', 'mn-gnb-install-log');
-}
+
 function peersHarness(fetchImpl) {
     const h = harness(fetchImpl).add('mn-peers-content', 'mn-peers-refresh', 'mn-peers-status', 'mn-peer-count', 'mn-peer-active', 'mn-subnet-count', 'mn-peer-tab-count', 'mn-subnet-tab-count');
     h.elements['mn-peers-content'].attributes['data-tree-url'] = '/cgi-bin/luci/admin/services/mynet/node?tab=tree';
@@ -135,53 +133,7 @@ test('mnFetch: timeout aborts stalled fetch/body and ignores late response', asy
     }
 });
 
-test('install polling: serial completion scheduling, no reentry and successful finish', async () => {
-    const d = deferred();
-    const h = installHarness(() => d.promise);
-    h.c._gnbPollStatus(); h.c._gnbPollStatus();
-    assert.equal(h.pending(3000), 1);
-    await h.tick(3000);
-    assert.equal(h.calls.length, 1); assert.equal(h.pending(3000), 0);
-    h.c._gnbPollStatus(); h.c.mnRetryInstallGnb();
-    assert.equal(h.calls.length, 1);
-    d.resolve(response({ success: true, data: { gnb_exists: true, log_tail: 'a\nb\nc\nd' } })); await flush();
-    assert.equal(h.c._gnbPolling, false); assert.equal(h.c.mnGnbCtlOk, true);
-    assert.equal(h.elements['mn-gnb-install-log'].textContent, 'b\nc\nd');
-    assert.equal(h.pending(3000), 0);
-});
 
-test('install polling: three read failures stop; manual retry restarts without duplicate POST', async () => {
-    const retry = deferred();
-    const h = installHarness((url) => url.endsWith('gnb_auto_install') ? retry.promise : Promise.reject(new Error('offline')));
-    h.c._gnbPollStatus();
-    for (let i = 0; i < 3; i++) await h.tick(3000);
-    assert.equal(h.calls.length, 3); assert.equal(h.c._gnbPolling, false); assert.equal(h.pending(3000), 0);
-    assert.match(h.elements['mn-gnb-install-msg'].textContent, /已停止自动重试/);
-    assert.equal(h.elements['mn-gnb-retry-btn'].classList.contains('mn-hidden'), false);
-    h.c.mnRetryInstallGnb(); h.c.mnRetryInstallGnb(); await flush();
-    assert.equal(h.calls.length, 4); assert.equal(h.c._gnbInstallStarting, true);
-    retry.resolve(response({ status: 'started' })); await flush();
-    assert.equal(h.pending(3000), 1);
-});
-
-test('install polling: timeout follows bounded retry path and late result cannot schedule more', async () => {
-    const h = installHarness(() => new Promise(() => {}));
-    h.c._gnbPollStatus();
-    for (let i = 0; i < 3; i++) { await h.tick(3000); await h.tick(30000); }
-    assert.equal(h.calls.length, 3); assert.equal(h.c._gnbPolling, false); assert.equal(h.timers.size, 0);
-    assert.ok(h.calls.every(c => c.opts.signal.aborted));
-});
-
-test('install polling: server failure stops immediately, valid progress resets failure streak, overall bound stops', async () => {
-    const failed = installHarness(() => Promise.resolve(response({ success: true, data: { done: true, failed: true } })));
-    failed.c._gnbPollStatus(); await failed.tick(3000);
-    assert.equal(failed.c._gnbPolling, false); assert.equal(failed.pending(3000), 0);
-    const h = installHarness((url, opts, n) => Promise.resolve(response(n % 3 ? { success: false } : { success: true, data: { running: true } })));
-    h.c._gnbPollStatus();
-    for (let i = 0; i < 120; i++) await h.tick(3000);
-    assert.equal(h.calls.length, 120); assert.equal(h.c._gnbPolling, false);
-    assert.match(h.elements['mn-gnb-install-msg'].textContent, /等待超时/);
-});
 
 test('peers: empty -> nonempty -> empty, WAN/candidates/subnet link, no full reload', async () => {
     const queue = [{ success: true, nodes: {}, endpoint_tree: { endpoints: {} } }, populated(), { success: true, nodes: [], endpoint_tree: { endpoints: [] } }];
@@ -289,16 +241,7 @@ test('peers: timeout releases busy state, retains rows and schedules one retry',
     assert.equal(h.elements['mn-peers-refresh'].disabled, false);
 });
 
-test('install initiation: failure unlocks retry; already installed needs no polling', async () => {
-    for (const data of [{ status: 'error', message: 'denied' }, { success: false }, { status: 'already_ok' }]) {
-        const h = installHarness(() => Promise.resolve(response(data)));
-        h.c.mnAutoInstallGnb(); h.c.mnAutoInstallGnb(); await flush();
-        assert.equal(h.calls.length, 1); assert.equal(h.c._gnbInstallStarting, false);
-        assert.equal(h.pending(3000), data.status === 'already_ok' ? 1 : 0); // success panel hiding timer
-        assert.equal(h.c._gnbPolling, false);
-        assert.equal(h.elements['mn-gnb-retry-btn'].classList.contains('mn-hidden'), data.status === 'already_ok');
-    }
-});
+
 
 test('all template inline scripts parse after LuCI placeholder substitution', () => {
     for (const name of fs.readdirSync(viewDir).filter(n => n.endsWith('.htm'))) {
