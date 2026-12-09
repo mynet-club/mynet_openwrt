@@ -9,23 +9,13 @@
 #   bash debug/install-openwrt.sh              # 构建 + 安装 + 冒烟（默认）
 #   bash debug/install-openwrt.sh build        # 仅交叉编译 mynetd/mynet
 #   bash debug/install-openwrt.sh install      # 仅安装二进制 + init
-#   bash debug/install-openwrt.sh luci         # 仅同步 LuCI 壳
-#   bash debug/install-openwrt.sh smoke        # 仅冒烟（detector→stop→start→routes）
+#   bash debug/install-openwrt.sh luci         # 仅同步 LuCI JS View + rpcd ucode 桥
+#   bash debug/install-openwrt.sh smoke        # 仅冒烟（ubus + detector → stop → start → routes）
 #
 # 环境变量:
 #   ROUTER      SSH 目标（默认 openwrt-qemu）
 #   GOARCH      默认 arm64
 #   EMBED       mynetd 是否带 WebUI（默认 0，OpenWrt 目标态）
-#
-# 前置:
-#   1. VM/设备 SSH 免密可达（调试 VM：mynet_lua/debug/vm start）
-#   2. 本机有 go 1.22+
-#
-# 装完之后的期望状态:
-#   /usr/sbin/mynetd  + /etc/init.d/mynetd（MYNET_EXECUTOR=lua）
-#   /usr/sbin/mynet   （L6：apply / detector）
-#   /usr/lib/lua/luci/...  + /usr/share/luci/menu.d/luci-app-mynet.json
-#   gnb 可 service start/stop，tun + 路由正确
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -73,14 +63,13 @@ do_build() {
 
 do_install() {
     ssh "${SSH_OPTS[@]}" "$ROUTER" true 2>/dev/null \
-        || die "SSH 不可达: $ROUTER（先 vm start）"
+        || die "SSH 不可达: $ROUTER"
     [ -f "$OUT_DIR/mynetd" ] && [ -f "$OUT_DIR/mynet" ] \
         || die "缺产物，先跑: bash debug/install-openwrt.sh build"
 
     log "安装二进制 + procd init → $ROUTER"
     scp "${SSH_OPTS[@]}" "$OUT_DIR/mynetd" "$ROUTER:/tmp/mynetd.io"
     scp "${SSH_OPTS[@]}" "$OUT_DIR/mynet"  "$ROUTER:/tmp/mynet.io"
-    # procd 单元以 mynet_agent/mynet/units/ 为 SSOT（mynet install 用同一套 embed）
     scp "${SSH_OPTS[@]}" "$AGENT_DIR/mynet/units/openwrt_mynetd.init" "$ROUTER:/etc/init.d/mynetd"
     scp "${SSH_OPTS[@]}" "$AGENT_DIR/mynet/units/openwrt_mynet.init"  "$ROUTER:/etc/init.d/mynet"
     ssh "${SSH_OPTS[@]}" "$ROUTER" "
@@ -97,32 +86,29 @@ do_install() {
 do_luci() {
     ssh "${SSH_OPTS[@]}" "$ROUTER" true 2>/dev/null || die "SSH 不可达"
     local R="$ROUTER" SRC="$OPENWRT_DIR"
-    log "同步 LuCI 壳"
+    log "同步纯 LuCI JS View + rpcd ucode 桥"
     ssh "${SSH_OPTS[@]}" "$R" 'mkdir -p \
-        /usr/lib/lua/luci/controller \
-        /usr/lib/lua/luci/model/mynet \
-        /usr/lib/lua/luci/view/mynet \
         /www/luci-static/resources/mynet/css \
-        /www/luci-static/resources/mynet/js \
+        /www/luci-static/resources/view/mynet \
+        /usr/share/rpcd/ucode \
         /usr/share/luci/menu.d \
         /usr/share/rpcd/acl.d'
-    scp -q "${SSH_OPTS[@]}" "$SRC/luasrc/controller/mynet.lua" "$R:/usr/lib/lua/luci/controller/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/luasrc/model/mynet/"*.lua "$R:/usr/lib/lua/luci/model/mynet/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/luasrc/view/mynet/"*.htm "$R:/usr/lib/lua/luci/view/mynet/"
+    scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/mynet/rpc.js" "$R:/www/luci-static/resources/mynet/"
     scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/mynet/css/"* "$R:/www/luci-static/resources/mynet/css/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/mynet/js/"* "$R:/www/luci-static/resources/mynet/js/"
+    scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/view/mynet/"*.js "$R:/www/luci-static/resources/view/mynet/"
+    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/rpcd/ucode/mynet.uc" "$R:/usr/share/rpcd/ucode/"
     scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/luci/menu.d/luci-app-mynet.json" "$R:/usr/share/luci/menu.d/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/rpcd/acl.d/luci-app-mynet.json" "$R:/usr/share/rpcd/acl.d/" 2>/dev/null || true
-    ssh "${SSH_OPTS[@]}" "$R" 'rm -rf /tmp/luci-*'
-    log "LuCI 壳已同步"
+    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/rpcd/acl.d/luci-app-mynet.json" "$R:/usr/share/rpcd/acl.d/"
+    ssh "${SSH_OPTS[@]}" "$R" 'rm -rf /tmp/luci-* && /etc/init.d/rpcd reload'
+    log "LuCI JS View + rpcd ucode 桥已同步"
 }
 
 do_smoke() {
     ssh "${SSH_OPTS[@]}" "$ROUTER" true 2>/dev/null || die "SSH 不可达"
-    log "冒烟：detector → service stop/start → 路由"
+    log "冒烟：ubus 桥 + localapi + detector → service stop/start → 路由"
     ssh "${SSH_OPTS[@]}" "$ROUTER" '
         set -e
-        echo -n "mynetd env: "; tr "\0" "\n" < /proc/$(pgrep mynetd)/environ | grep MYNET_EXECUTOR || echo MISSING
+        echo -n "ubus mynet status: "; ubus call mynet status | head -c 120; echo
         echo -n "localapi: "; curl -s -m 3 http://127.0.0.1:8096/api/v1/status | head -c 120; echo
 
         echo -n "detector: "

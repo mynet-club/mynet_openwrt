@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 // Executes the bridge's JS-compatible subset with ucode/transport stubs, not a rpcd host.
-const source = fs.readFileSync(path.join(__dirname, '../luasrc/usr/lib/rpcd/ucode/mynet.uc'), 'utf8')
+const source = fs.readFileSync(path.join(__dirname, '../root/usr/share/rpcd/ucode/mynet.uc'), 'utf8')
     .replace("import { popen } from 'fs';", '');
 function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
     const commands = [];
@@ -49,7 +49,28 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table remains twenty-seven entries', () => assert.equal(Object.keys(bridge().methods).length, 27));
+test('method table has thirty entries', () => assert.equal(Object.keys(bridge().methods).length, 30));
+test('wizard-login requires email and password and strips unknown fields', () => {
+    const b = bridge();
+    assert.equal(b.methods['wizard-login'].call({ args: { email: '', password: 'secret' } }).success, false);
+    assert.equal(b.methods['wizard-login'].call({ args: { email: 'a@b.c', password: '' } }).success, false);
+    assert.equal(b.commands.length, 0);
+    b.methods['wizard-login'].call({ args: { email: 'a@b.c', password: 'pw', extra: 'x' } });
+    assert.match(b.commands[0], /\/api\/v1\/wizard\/login/);
+    assert.match(b.commands[0], /"email":"a@b\.c"/);
+    assert.doesNotMatch(b.commands[0], /extra/);
+});
+test('wizard-logout posts to /api/v1/wizard/logout', () => {
+    const b = bridge();
+    b.methods['wizard-logout'].call({});
+    assert.match(b.commands[0], /-X POST/);
+    assert.match(b.commands[0], /\/api\/v1\/wizard\/logout/);
+});
+test('experience-state gets /api/v1/experience/state', () => {
+    const b = bridge();
+    b.methods['experience-state'].call({});
+    assert.match(b.commands[0], /\/api\/v1\/experience\/state/);
+});
 test('String booleans and field whitelist', () => {
     const b = bridge();
     b.methods.apply.call({args:{start:'false',injected:'x'}});

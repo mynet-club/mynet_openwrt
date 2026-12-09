@@ -25,6 +25,9 @@ cat > "$FIXTURE/bin/nft" <<'EOF'
 echo 'unexpected direct nft writer' >> "$CALLS"
 exit 99
 EOF
+if ! command -v ucode >/dev/null 2>&1; then
+    ln -s "$ROOT/tests/ucode_shim.js" "$FIXTURE/bin/ucode"
+fi
 chmod +x "$FIXTURE/bin/"*
 sh "$ROOT/scripts/runtime/firewall.mynet" start --interface tun0 > "$FIXTURE/output"
 [ "$(cat "$CALLS")" = 'firewall sync' ]

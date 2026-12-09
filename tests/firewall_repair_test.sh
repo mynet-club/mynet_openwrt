@@ -8,14 +8,11 @@ import json
 import os
 from pathlib import Path
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
 
 root = Path(sys.argv[1])
-lua = shutil.which('lua5.1') or shutil.which('lua')
-assert lua, 'Lua is required (no silent skip)'
 with tempfile.TemporaryDirectory(prefix='mynet-repair-') as tmp:
     work = Path(tmp)
     home = work / "home with ' quote"
@@ -34,6 +31,11 @@ with tempfile.TemporaryDirectory(prefix='mynet-repair-') as tmp:
     script = work / "firewall ' test"
     body = (root / 'scripts/runtime/firewall.mynet').read_text()
     script.write_text(body.replace('/etc/init.d/firewall', shlex.quote(str(bindir / 'firewall'))))
+    uc_script = work / 'firewall.mynet.uc'
+    uc_body = (root / 'scripts/runtime/firewall.mynet.uc').read_text()
+    uc_script.write_text(uc_body.replace('/etc/init.d/firewall', str(bindir / 'firewall')))
+    if not any((Path(d) / 'ucode').is_file() for d in os.environ.get('PATH', '').split(os.pathsep) if d):
+        (bindir / 'ucode').symlink_to(root / 'tests/ucode_shim.js')
     stub = '''import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
@@ -192,51 +194,5 @@ path.write_text(json.dumps(s))
     assert p.returncode == 0, p.stderr
     passed()
 
-    # 真执行 Lua wrapper -> shell -> stub；确保动态接口/home 引号以及错误协议。
-    lua_test = r'''
-local root, script, home = arg[1], arg[2], arg[3]
-local function quote(v) return "'" .. v:gsub("'", "'\\''") .. "'" end
-local util = { MYNET_HOME = home, FIREWALL_SCRIPT = script, shell_escape = quote }
-function util.file_exists(path) return path == script end
-function util.trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
-local commands = 0
-function util.exec_status(cmd)
-    commands = commands + 1
-    assert(cmd:find(" repair --interface 'wg_custom'", 1, true), cmd)
-    local pipe = assert(io.popen(cmd .. "; printf '\\n__EXIT:%s' $?"))
-    local output = pipe:read("*a")
-    pipe:close()
-    local code = assert(tonumber(output:match("__EXIT:(%d+)$")))
-    return output:gsub("\n__EXIT:%d+$", ""), code
-end
-package.loaded["luci.model.mynet.util"] = util
-local cfg = { get_vpn_interface = function() return "wg_custom" end }
-package.loaded["luci.model.mynet.config"] = cfg
-local system = dofile(root .. "/luasrc/model/mynet/system.lua")
-local ok, err = system.repair_firewall()
-if os.getenv("FAIL") then
-    assert(ok == false and err and err:find("injected failure", 1, true), tostring(err))
-else
-    assert(ok == true and err == nil, tostring(err))
-    ok, err = system.apply_firewall_masq()
-    assert(ok == true and err == nil, tostring(err))
-end
-local before = commands
-cfg.get_vpn_interface = function() return "bad;name" end
-ok, err = system.repair_firewall()
-assert(ok == false and err and commands == before)
-util.file_exists = function() return false end
-ok, err = system.repair_firewall()
-assert(ok == false and err:find("not found", 1, true) and commands == before)
-'''
-    for fail in (None, 'firewall reload', 'uci changes firewall'):
-        reset()
-        e = dict(env)
-        if fail:
-            e['FAIL'] = fail
-        p = subprocess.run([lua, '-', str(root), str(script), str(home)], input=lua_test,
-                           env=e, capture_output=True, text=True, timeout=10)
-        assert p.returncode == 0, (fail, p.stdout, p.stderr)
-        passed()
-    print(f'PASS: {count} firewall repair cases (UCI/firewall stubs + Lua wrapper)')
+    print(f'PASS: {count} firewall repair cases (UCI/firewall stubs)')
 PY

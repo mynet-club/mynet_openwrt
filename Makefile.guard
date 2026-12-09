@@ -1,35 +1,35 @@
 # MyNet 门禁（独立于本仓构建 Makefile）—— make -f Makefile.guard check
-# 语言：Lua / shell（ipk 构建见 Makefile）
+# 语言：JavaScript / ucode / shell（ipk/apk 构建见 Makefile）
 .PHONY: lint test guard check install-hooks
-LUA ?= lua
 
 lint:
 	@echo "▸ lint"
-	@if command -v luac >/dev/null 2>&1; then \
-		ver=$$(luac -v 2>&1 | head -1); \
-		case "$$ver" in \
-			*5.1*) ;; \
-			*) echo "  ⚠️ 本机 luac 不是 5.1（$${ver}），而 OpenWrt 用的是 Lua 5.1："; \
-			   echo "     语法兼容性靠人守 —— 5.2+ 的 // | goto <const> 等本地会放过、OpenWrt 才炸。"; \
-			   echo "     已知本仓代码用 5.1 语义（controller 里 module(..., package.seeall)）。" ;; \
-		esac; \
-		fail=0; for f in $$(find luasrc -name "*.lua" 2>/dev/null); do luac -p "$$f" || fail=1; done; exit $$fail; \
+	@if [ -d luasrc ] || [ -n "$$(find . -maxdepth 3 -name '*.lua' 2>/dev/null)" ]; then \
+		echo "  ✗ 仓内残留 Lua 文件或 luasrc/ 目录（已全面弃用 Lua）"; exit 1; \
+	fi
+	@fail=0; \
+	for f in htdocs/luci-static/resources/mynet/rpc.js htdocs/luci-static/resources/view/mynet/*.js; do \
+		node --check "$$f" || fail=1; \
+	done; \
+	exit $$fail
+	@echo "  ✓ JS 语法与零 Lua 约束通过"
+	@sh -n scripts/runtime/firewall.mynet scripts/tools/diagnose_network.sh root/usr/sbin/mynet-fix-curl
+	@if command -v ucode >/dev/null 2>&1; then \
+		for f in root/usr/share/rpcd/ucode/*.uc scripts/runtime/*.uc scripts/tools/*.uc; do \
+			ucode -T "$$f" >/dev/null || exit 1; \
+		done; \
+		echo "  ✓ ucode -T 语法检查通过"; \
 	else \
-		echo "  ⚠️ 已跳过：缺 luac（装 lua 后启用）。**这不是通过**"; \
+		echo "  · 跳过 ucode -T（宿主机未安装 ucode；由 Node ucode 兼容测试覆盖）"; \
 	fi
 
 test:
 	@echo "▸ test"
 	@sh scripts/tools/check_agent_pkg.sh
 	@sh scripts/tools/check_bridge_acl.sh
-	@$(LUA) tests/local_config_test.lua
-	@$(LUA) tests/controller_security_test.lua
-	@$(LUA) tests/bridge_behavior_test.lua
-	@$(LUA) tests/config_authority_test.lua
-	@$(LUA) tests/import_safety_test.lua
-	@node --test tests/ui_behavior_test.js tests/ucode_bridge_test.js
+	@node --test tests/ucode_bridge_test.js tests/ui_behavior_test.js tests/ucode_tools_test.js
 	@sh tests/firewall_lifecycle_test.sh
-	@LUA=$(LUA) sh tests/firewall_repair_test.sh
+	@sh tests/firewall_repair_test.sh
 
 guard:
 	@echo "▸ guard（安全红线）"

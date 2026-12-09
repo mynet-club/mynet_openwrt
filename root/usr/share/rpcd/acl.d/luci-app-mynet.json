@@ -16,6 +16,7 @@
 					"runtime",
 					"tenants",
 					"wizard-state",
+					"experience-state",
 					"metrics",
 					"logs",
 					"proxy-status",
@@ -32,6 +33,8 @@
 			],
 			"ubus": {
 				"mynet": [
+					"wizard-login",
+					"wizard-logout",
 					"connect",
 					"apply",
 					"keys",
