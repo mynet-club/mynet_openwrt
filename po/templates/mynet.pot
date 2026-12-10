@@ -2004,3 +2004,179 @@ msgstr ""
 #: htdocs/luci-static/resources/mynet/
 msgid "Please sign in first before binding a node."
 msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "International IPs direct, all other traffic via exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs via exit (return acceleration), others direct."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs direct, all other traffic via exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs direct, international traffic via exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Pending Cloud Sync"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Synced"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Active Exits"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "None selected"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Cloud Sync"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Summary"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic (China)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "International"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Whitelist"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Blacklist"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Order"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Weight"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "No remote exit nodes available."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Off (Do Not Manage)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer Tunnel DNS"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart DNS"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer Primary + Smart Fallback"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Off"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Hijack LAN Port 53"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Allow"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Block (Force Port 53)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Route via Tunnel"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer DNS Servers"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart DNS Servers"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Proxy policy applied."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Save & Apply Proxy Policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "1. Basic Settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Enable Proxy Split-Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Allow as Exit Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Also forward proxy traffic for other peers (role: both)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Node Region"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Split Policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Full Tunnel"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Local Only"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Apply locally without writing back to cloud"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "2. Exit Nodes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "3. Gateway DNS & Bypass"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "LAN DNS Hijack"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "DoH / DoT Handling"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Advanced: Raw Policy JSON"
+msgstr ""

@@ -2502,3 +2502,171 @@ msgstr "绑定节点并连接"
 #: htdocs/luci-static/resources/mynet/
 msgid "Please sign in first before binding a node."
 msgstr "请先登录账号，再绑定节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "International IPs direct, all other traffic via exit."
+msgstr "海外 IP 直连，其余流量全部走出口节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs via exit (return acceleration), others direct."
+msgstr "国内 IP 走出口节点（回国加速），其余直连。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs direct, all other traffic via exit."
+msgstr "国内 IP 直连，其余流量全部走出口节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic IPs direct, international traffic via exit."
+msgstr "国内 IP 直连，海外流量走出口节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Pending Cloud Sync"
+msgstr "待同步至云端"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Synced"
+msgstr "已同步"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Active Exits"
+msgstr "已选出口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "None selected"
+msgstr "未选择"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Cloud Sync"
+msgstr "云端同步"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Summary"
+msgstr "摘要"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic (China)"
+msgstr "国内（中国大陆）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Whitelist"
+msgstr "白名单"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Blacklist"
+msgstr "黑名单"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Order"
+msgstr "优先级"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Weight"
+msgstr "权重"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "No remote exit nodes available."
+msgstr "暂无可选的远端出口节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Off (Do Not Manage)"
+msgstr "关闭（不接管 DNS）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer Tunnel DNS"
+msgstr "隧道对端 DNS"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart DNS"
+msgstr "智能 DNS"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer Primary + Smart Fallback"
+msgstr "对端优先 + 智能兜底"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Off"
+msgstr "关闭"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Hijack LAN Port 53"
+msgstr "劫持局域网 53 端口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Allow"
+msgstr "放行"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Block (Force Port 53)"
+msgstr "拦截（强制走 53 端口）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Route via Tunnel"
+msgstr "经隧道转发"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Peer DNS Servers"
+msgstr "对端 DNS 服务器"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart DNS Servers"
+msgstr "智能 DNS 服务器"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Proxy policy applied."
+msgstr "代理分流策略已保存并生效。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Save & Apply Proxy Policy"
+msgstr "保存并应用代理策略"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "1. Basic Settings"
+msgstr "1. 基础设置"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Enable Proxy Split-Routing"
+msgstr "启用代理分流"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Allow as Exit Node"
+msgstr "允许作为出口节点"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Also forward proxy traffic for other peers (role: both)"
+msgstr "同时为其他对端节点提供出口转发（role: both）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Split Policy"
+msgstr "分流策略"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Full Tunnel"
+msgstr "全局隧道"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Local Only"
+msgstr "仅本机生效"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Apply locally without writing back to cloud"
+msgstr "仅在当前路由器生效，不回写云端"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "2. Exit Nodes"
+msgstr "2. 出口节点选择"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "3. Gateway DNS & Bypass"
+msgstr "3. 网关 DNS 与防绕过"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "LAN DNS Hijack"
+msgstr "LAN DNS 劫持"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "DoH / DoT Handling"
+msgstr "DoH / DoT 加密 DNS 处理"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Advanced: Raw Policy JSON"
+msgstr "高级：原始策略 JSON"

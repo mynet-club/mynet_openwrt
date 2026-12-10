@@ -4,6 +4,42 @@
 'require ui';
 'require mynet.rpc as mynet';
 
+function resolveProxySplit(region, policy) {
+	if (region === 'international') {
+		return policy === 'blacklist'
+			? { list_source: 'international', match_mode: 'inverted' }
+			: { list_source: 'china', match_mode: 'normal' };
+	}
+	return policy === 'blacklist'
+		? { list_source: 'china', match_mode: 'inverted' }
+		: { list_source: 'international', match_mode: 'normal' };
+}
+
+function splitHintText(region, policy) {
+	if (region === 'international') {
+		return policy === 'blacklist'
+			? _('International IPs direct, all other traffic via exit.')
+			: _('Domestic IPs via exit (return acceleration), others direct.');
+	}
+	return policy === 'blacklist'
+		? _('Domestic IPs direct, all other traffic via exit.')
+		: _('Domestic IPs direct, international traffic via exit.');
+}
+
+function parseServerList(text, source) {
+	return String(text || '')
+		.split(/[\s,;]+/)
+		.map(s => s.trim())
+		.filter(Boolean)
+		.map(addr => ({ source: source, addr: addr }));
+}
+
+function formatServerList(list) {
+	if (!Array.isArray(list))
+		return '';
+	return list.map(s => (typeof s === 'string' ? s : (s && s.addr) || '')).filter(Boolean).join(', ');
+}
+
 return view.extend({
 	handleSaveApply: null,
 	handleSave: null,
@@ -15,9 +51,19 @@ return view.extend({
 			mynet.safe(mynet.raw.utcStatus),
 			mynet.safe(mynet.raw.utcPairs),
 			mynet.safe(mynet.raw.remoteMonitor),
-			mynet.safe(mynet.raw.peerNames)
+			mynet.safe(mynet.raw.peerNames),
+			mynet.safe(mynet.raw.cloudNodes),
+			mynet.safe(mynet.raw.identity)
 		]).then(function(r) {
-			return { proxy: r[0], utc: r[1], utcPairs: r[2], remoteMonitor: r[3], peerNames: r[4] };
+			return {
+				proxy: r[0],
+				utc: r[1],
+				utcPairs: r[2],
+				remoteMonitor: r[3],
+				peerNames: r[4],
+				cloudNodes: r[5],
+				identity: r[6]
+			};
 		});
 	},
 
@@ -33,37 +79,260 @@ return view.extend({
 		});
 	},
 
-	buildContent: function(data) {
-		if (!data.proxy.ok && !data.utc.ok && !data.remoteMonitor.ok)
-			return mynet.daemonAlert(data.proxy.error || data.utc.error || data.remoteMonitor.error);
+	buildProxyPanel: function(data, peerMap) {
+		const proxyWrap = data.proxy.ok ? (data.proxy.data || {}) : {};
+		const effective = (proxyWrap.effective && proxyWrap.effective.policy)
+			|| (proxyWrap.local && proxyWrap.local.policy)
+			|| proxyWrap.policy
+			|| {};
+		const wbStatus = proxyWrap.status || {};
+		const pluginExits = Array.isArray(proxyWrap.plugin_exits) ? proxyWrap.plugin_exits : [];
+		const activeExits = (Array.isArray(effective.exits) && effective.exits.length) ? effective.exits : pluginExits;
 
-		// Tab 1: Proxy Split-Routing Policy
-		const proxy = data.proxy.ok ? (data.proxy.data || {}) : {};
-		const proxyPolicy = proxy.policy || proxy;
-		const proxyEnabled = !!proxyPolicy.enabled;
-		const proxyArea = E('textarea', {
-			rows: 6,
-			style: 'width:100%;font-family:monospace;font-size:12px;'
-		}, JSON.stringify(proxyPolicy, null, 2));
+		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
+		const selfNodeId = String(id.node_id || '');
+		const cloudNodes = data.cloudNodes && data.cloudNodes.ok
+			? (Array.isArray(data.cloudNodes.data) ? data.cloudNodes.data : (data.cloudNodes.data && data.cloudNodes.data.nodes) || [])
+			: [];
 
-		const toggleProxyBtn = E('button', {
-			'class': proxyEnabled ? 'btn cbi-button cbi-button-reset' : 'btn cbi-button cbi-button-positive',
+		const proxyEnabled = !!effective.enabled;
+		const curRole = String(effective.role || '');
+		const allowExitInit = curRole === 'both' || curRole === 'server';
+		const curRegion = effective.region === 'international' ? 'international' : 'domestic';
+		const curPolicy = effective.policy === 'blacklist' ? 'blacklist' : 'whitelist';
+		const curDns = effective.dns || {};
+		const curDnsMode = ['off', 'peer', 'smart', 'peer_smart'].indexOf(curDns.mode) >= 0 ? curDns.mode : 'off';
+		const curHijack = curDns.hijack === 'lan' ? 'lan' : 'off';
+		const curDoh = ['allow', 'block', 'tunnel'].indexOf(effective.doh_mode) >= 0 ? effective.doh_mode : 'allow';
+
+		// Build exit candidate map: cloud nodes (excluding self) + any existing configured exits
+		const existingExitMap = {};
+		activeExits.forEach(e => {
+			if (e && e.node_id)
+				existingExitMap[String(e.node_id)] = e;
+		});
+
+		const candidateList = [];
+		const seenIds = {};
+		cloudNodes.forEach(n => {
+			const nid = String(n.node_id || n.id || '');
+			if (!nid || nid === selfNodeId || seenIds[nid])
+				return;
+			seenIds[nid] = true;
+			const vip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0];
+			const name = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
+			candidateList.push({ node_id: nid, name: name, via: vip });
+		});
+		activeExits.forEach(e => {
+			const nid = String((e && e.node_id) || '');
+			if (!nid || nid === selfNodeId || seenIds[nid])
+				return;
+			seenIds[nid] = true;
+			candidateList.push({ node_id: nid, name: String(peerMap[nid] || '').trim(), via: String(e.via || '').split('/')[0] });
+		});
+
+		// Summary status rows
+		const enabledExitCount = activeExits.filter(e => e && e.enabled !== false && e.node_id).length;
+		const syncBadge = wbStatus.dirty
+			? mynet.badge(_('Pending Cloud Sync'), 'warn')
+			: mynet.badge(_('Synced'), 'ok');
+		const summaryRows = [
+			[_('Status'), mynet.badge(proxyEnabled ? _('Enabled') : _('Disabled'), proxyEnabled ? 'ok' : 'info')],
+			[_('Active Exits'), enabledExitCount > 0 ? String(enabledExitCount) : _('None selected')],
+			[_('Cloud Sync'), E('span', {}, [
+				syncBadge,
+				wbStatus.last_error ? E('span', { style: 'margin-left:8px;color:#c5221f;' }, String(wbStatus.last_error)) : ''
+			])]
+		];
+		if (proxyWrap.describe)
+			summaryRows.push([_('Summary'), String(proxyWrap.describe)]);
+
+		// 1. Switches
+		const enabledChk = E('input', { type: 'checkbox', checked: proxyEnabled });
+		const allowExitChk = E('input', { type: 'checkbox', checked: allowExitInit });
+		const fullTunnelChk = E('input', { type: 'checkbox', checked: !!effective.full_tunnel });
+		const localOnlyChk = E('input', { type: 'checkbox', checked: !!effective.local_only });
+
+		// 2. Region x Policy
+		const regionSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'domestic', selected: curRegion === 'domestic' }, _('Domestic (China)')),
+			E('option', { value: 'international', selected: curRegion === 'international' }, _('International'))
+		]);
+		const policySel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'whitelist', selected: curPolicy === 'whitelist' }, _('Whitelist')),
+			E('option', { value: 'blacklist', selected: curPolicy === 'blacklist' }, _('Blacklist'))
+		]);
+		const hintEl = E('div', { 'class': 'cbi-value-description', style: 'margin-top:4px;color:#555;' },
+			splitHintText(curRegion, curPolicy));
+		const updateHint = () => { hintEl.textContent = splitHintText(regionSel.value, policySel.value); };
+		regionSel.addEventListener('change', updateHint);
+		policySel.addEventListener('change', updateHint);
+
+		// 3. Exit Nodes selection table
+		const exitControls = [];
+		const exitRows = [
+			E('div', { 'class': 'tr table-titles' }, [
+				E('div', { 'class': 'th', style: 'width:56px;' }, _('Select')),
+				E('div', { 'class': 'th' }, _('Node')),
+				E('div', { 'class': 'th' }, _('Virtual IP')),
+				E('div', { 'class': 'th', style: 'width:90px;' }, _('Order')),
+				E('div', { 'class': 'th', style: 'width:90px;' }, _('Weight'))
+			])
+		];
+		if (!candidateList.length) {
+			exitRows.push(E('div', { 'class': 'tr' }, [
+				E('div', { 'class': 'td', style: 'padding:10px;' }, _('No remote exit nodes available.'))
+			]));
+		} else {
+			candidateList.forEach((cand, idx) => {
+				const prev = existingExitMap[cand.node_id];
+				const isChecked = !!(prev && prev.enabled !== false);
+				const chk = E('input', { type: 'checkbox', checked: isChecked });
+				const orderInput = E('input', {
+					type: 'number',
+					min: '0',
+					max: '99',
+					'class': 'cbi-input-text',
+					style: 'width:70px;',
+					value: String(prev && prev.order != null ? prev.order : (idx + 1))
+				});
+				const weightInput = E('input', {
+					type: 'number',
+					min: '1',
+					max: '100',
+					'class': 'cbi-input-text',
+					style: 'width:70px;',
+					value: String(prev && prev.weight > 0 ? prev.weight : 10)
+				});
+				exitControls.push({
+					node_id: cand.node_id,
+					via: cand.via || (prev && prev.via) || '',
+					chk: chk,
+					orderInput: orderInput,
+					weightInput: weightInput
+				});
+				exitRows.push(E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td' }, [chk]),
+					E('div', { 'class': 'td' }, mynet.nodeDisplay(cand.name, cand.node_id)),
+					E('div', { 'class': 'td' }, cand.via || (prev && prev.via) || '—'),
+					E('div', { 'class': 'td' }, [orderInput]),
+					E('div', { 'class': 'td' }, [weightInput])
+				]));
+			});
+		}
+
+		// 4. Gateway DNS & DoH
+		const dnsModeSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'off', selected: curDnsMode === 'off' }, _('Off (Do Not Manage)')),
+			E('option', { value: 'peer', selected: curDnsMode === 'peer' }, _('Peer Tunnel DNS')),
+			E('option', { value: 'smart', selected: curDnsMode === 'smart' }, _('Smart DNS')),
+			E('option', { value: 'peer_smart', selected: curDnsMode === 'peer_smart' }, _('Peer Primary + Smart Fallback'))
+		]);
+		const peerDnsInput = E('input', {
+			type: 'text',
+			'class': 'cbi-input-text',
+			placeholder: '10.182.236.180',
+			value: formatServerList(curDns.peer_servers)
+		});
+		const smartDnsInput = E('input', {
+			type: 'text',
+			'class': 'cbi-input-text',
+			placeholder: '223.5.5.5, 119.29.29.29',
+			value: formatServerList(curDns.smart_servers)
+		});
+		const hijackSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'off', selected: curHijack === 'off' }, _('Off')),
+			E('option', { value: 'lan', selected: curHijack === 'lan' }, _('Hijack LAN Port 53'))
+		]);
+		const dohSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'allow', selected: curDoh === 'allow' }, _('Allow')),
+			E('option', { value: 'block', selected: curDoh === 'block' }, _('Block (Force Port 53)')),
+			E('option', { value: 'tunnel', selected: curDoh === 'tunnel' }, _('Route via Tunnel'))
+		]);
+
+		const peerDnsRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Peer DNS Servers')),
+			E('div', { 'class': 'cbi-value-field' }, [peerDnsInput])
+		]);
+		const smartDnsRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Smart DNS Servers')),
+			E('div', { 'class': 'cbi-value-field' }, [smartDnsInput])
+		]);
+		const updateDnsRows = () => {
+			const m = dnsModeSel.value;
+			peerDnsRow.style.display = (m === 'peer' || m === 'peer_smart') ? '' : 'none';
+			smartDnsRow.style.display = (m === 'smart' || m === 'peer_smart') ? '' : 'none';
+		};
+		dnsModeSel.addEventListener('change', updateDnsRows);
+		updateDnsRows();
+
+		// Build & save structured policy
+		const saveFormBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, function(ev) {
+				const enabled = !!enabledChk.checked;
+				const allowExit = !!allowExitChk.checked;
+				const region = regionSel.value;
+				const policy = policySel.value;
+				const splitResolved = resolveProxySplit(region, policy);
+
+				const exits = [];
+				exitControls.forEach(item => {
+					if (!item.chk.checked)
+						return;
+					const w = Math.max(1, Math.min(100, parseInt(item.weightInput.value, 10) || 10));
+					const o = Math.max(0, Math.min(99, parseInt(item.orderInput.value, 10) || 0));
+					const entry = { node_id: item.node_id, weight: w, order: o, enabled: true };
+					if (item.via)
+						entry.via = item.via;
+					exits.push(entry);
+				});
+
+				const dnsObj = { mode: dnsModeSel.value, hijack: hijackSel.value };
+				const peerServers = parseServerList(peerDnsInput.value, 'self');
+				const smartServers = parseServerList(smartDnsInput.value, 'self');
+				if (peerServers.length)
+					dnsObj.peer_servers = peerServers;
+				if (smartServers.length)
+					dnsObj.smart_servers = smartServers;
+
+				const nextPolicy = Object.assign({}, effective, {
+					enabled: enabled,
+					role: allowExit ? 'both' : 'client',
+					region: region,
+					policy: policy,
+					split: Object.assign(
+						(effective.split && effective.split.list_source === splitResolved.list_source && effective.split.ip_list)
+							? { ip_list: effective.split.ip_list }
+							: {},
+						splitResolved
+					),
+					exits: exits,
+					dns: dnsObj,
+					doh_mode: dohSel.value,
+					full_tunnel: !!fullTunnelChk.checked,
+					local_only: !!localOnlyChk.checked
+				});
+
 				const btn = ev.currentTarget;
 				btn.disabled = true;
-				const next = Object.assign({}, proxyPolicy, { enabled: !proxyEnabled });
-				return mynet.proxySet(next).then(() => {
-					mynet.notify(_('Proxy policy updated.'), 'info');
+				return mynet.proxySet(nextPolicy).then(() => {
+					mynet.notify(_('Proxy policy applied.'), 'info');
 					return this.refresh();
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
 				}).finally(() => { btn.disabled = false; });
 			})
-		}, proxyEnabled ? _('Disable Proxy') : _('Enable Proxy'));
+		}, _('Save & Apply Proxy Policy'));
 
-		const saveProxyBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-action',
-			style: 'margin-left:8px;',
+		// Advanced collapsible raw JSON editor
+		const proxyArea = E('textarea', {
+			rows: 8,
+			style: 'width:100%;font-family:monospace;font-size:12px;'
+		}, JSON.stringify(effective, null, 2));
+		const saveJsonBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-neutral',
+			style: 'margin-top:8px;',
 			click: ui.createHandlerFn(this, function(ev) {
 				let parsed;
 				try {
@@ -83,19 +352,79 @@ return view.extend({
 			})
 		}, _('Save Policy JSON'));
 
-		const proxyPanel = [
-			mynet.kvTable([
-				[_('Status'), mynet.badge(proxyEnabled ? _('Enabled') : _('Disabled'), proxyEnabled ? 'ok' : 'info')]
+		return [
+			mynet.kvTable(summaryRows),
+			E('h4', { style: 'margin-top:16px;' }, _('1. Basic Settings')),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Enable Proxy Split-Routing')),
+				E('div', { 'class': 'cbi-value-field' }, [enabledChk])
 			]),
-			E('div', { style: 'margin:10px 0;' }, [proxyArea]),
-			E('div', {}, [toggleProxyBtn, saveProxyBtn])
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Allow as Exit Node')),
+				E('div', { 'class': 'cbi-value-field' }, [
+					E('label', { style: 'display:inline-flex;align-items:center;gap:6px;font-weight:normal;' }, [
+						allowExitChk,
+						E('span', {}, _('Also forward proxy traffic for other peers (role: both)'))
+					])
+				])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Node Region')),
+				E('div', { 'class': 'cbi-value-field' }, [regionSel])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Split Policy')),
+				E('div', { 'class': 'cbi-value-field' }, [policySel, hintEl])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Full Tunnel')),
+				E('div', { 'class': 'cbi-value-field' }, [fullTunnelChk])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Local Only')),
+				E('div', { 'class': 'cbi-value-field' }, [
+					E('label', { style: 'display:inline-flex;align-items:center;gap:6px;font-weight:normal;' }, [
+						localOnlyChk,
+						E('span', {}, _('Apply locally without writing back to cloud'))
+					])
+				])
+			]),
+			E('h4', { style: 'margin-top:16px;' }, _('2. Exit Nodes')),
+			E('div', { 'class': 'table' }, exitRows),
+			E('h4', { style: 'margin-top:16px;' }, _('3. Gateway DNS & Bypass')),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('DNS Mode')),
+				E('div', { 'class': 'cbi-value-field' }, [dnsModeSel])
+			]),
+			peerDnsRow,
+			smartDnsRow,
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('LAN DNS Hijack')),
+				E('div', { 'class': 'cbi-value-field' }, [hijackSel])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('DoH / DoT Handling')),
+				E('div', { 'class': 'cbi-value-field' }, [dohSel])
+			]),
+			E('div', { style: 'margin-top:14px;' }, [saveFormBtn]),
+			E('details', { style: 'margin-top:18px;' }, [
+				E('summary', { style: 'cursor:pointer;font-weight:600;' }, _('Advanced: Raw Policy JSON')),
+				E('div', { style: 'margin-top:8px;' }, [proxyArea, E('div', {}, [saveJsonBtn])])
+			])
 		];
+	},
+
+	buildContent: function(data) {
+		if (!data.proxy.ok && !data.utc.ok && !data.remoteMonitor.ok)
+			return mynet.daemonAlert(data.proxy.error || data.utc.error || data.remoteMonitor.error);
+
+		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
+		const proxyPanel = this.buildProxyPanel(data, peerMap);
 
 		// Tab 2: UTC Acceleration
 		const utc = data.utc.ok ? (data.utc.data || {}) : {};
 		const utcEnabled = !!utc.enabled;
 		const pairs = data.utcPairs.ok ? (Array.isArray(data.utcPairs.data) ? data.utcPairs.data : (data.utcPairs.data && data.utcPairs.data.pairs) || []) : [];
-		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
 
 		const utcToggleBtn = E('button', {
 			'class': utcEnabled ? 'btn cbi-button cbi-button-reset' : 'btn cbi-button cbi-button-positive',

@@ -172,3 +172,12 @@ test('non-dashboard views use horizontal tabs and nodeDisplay with Copy ID butto
         assert.match(src, /mynet\.nodeDisplay\(/, `${file} must render nodes via mynet.nodeDisplay`);
     }
 });
+
+test('plugins.js renders structured gateway proxy policy form with exit selection and role toggle', () => {
+    const src = fs.readFileSync(path.join(viewDir, 'plugins.js'), 'utf8');
+    assert.match(src, /proxyWrap\.effective\s*&&\s*proxyWrap\.effective\.policy/);
+    assert.match(src, /proxyWrap\.plugin_exits/);
+    assert.match(src, /mynet\.raw\.cloudNodes/);
+    assert.match(src, /resolveProxySplit/);
+    assert.match(src, /role:\s*allowExit\s*\?\s*'both'\s*:\s*'client'/);
+});
