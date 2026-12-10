@@ -14,7 +14,7 @@ return view.extend({
 			mynet.safe(mynet.raw.identity),
 			mynet.safe(mynet.raw.runtime),
 			mynet.safe(mynet.raw.experienceState),
-			mynet.safe(mynet.raw.nodes),
+			mynet.safe(mynet.raw.cloudNodes),
 			mynet.safe(mynet.raw.peerNames)
 		]).then(function(r) {
 			return { identity: r[0], runtime: r[1], exp: r[2], nodes: r[3], peerNames: r[4] };
@@ -46,7 +46,7 @@ return view.extend({
 		const nodeNameById = Object.assign({}, peerMap);
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
-			const nname = String(n.name || n.node_name || '').trim();
+			const nname = String(n.node_name || n.name || n.hostname || '').trim();
 			if (nid && nname)
 				nodeNameById[nid] = nname;
 		});
@@ -96,15 +96,20 @@ return view.extend({
 		} else {
 			nodes.forEach(n => {
 				const nid = String(n.node_id || n.id || '');
-				const nname = String(n.name || n.node_name || peerMap[nid] || '').trim();
+				const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
 				const isCurrent = nid && nid === String(activeNodeId || '');
+				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
+				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
 				const switchBtn = E('button', {
 					'class': isCurrent ? 'btn cbi-button cbi-button-neutral' : 'btn cbi-button cbi-button-action',
 					disabled: isCurrent,
 					click: ui.createHandlerFn(this, function(ev) {
 						const btn = ev.currentTarget;
 						btn.disabled = true;
-						return mynet.switchNode(nid).then(() => {
+						const req = targetTenant
+							? mynet.active({ tenant: targetTenant, node: nid, setup_only: false, vpn_type: targetVpn })
+							: mynet.switchNode(nid);
+						return req.then(() => {
 							mynet.notify(_('Switched active node to ') + (nname || nid), 'info');
 							return this.refresh();
 						}).catch(err => {
@@ -115,7 +120,7 @@ return view.extend({
 
 				nodeRows.push(E('div', { 'class': 'tr' }, [
 					E('div', { 'class': 'td' }, mynet.nodeDisplay(nname, nid)),
-					E('div', { 'class': 'td' }, String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || '—')),
+					E('div', { 'class': 'td' }, String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '—')),
 					E('div', { 'class': 'td' }, [switchBtn])
 				]));
 			});

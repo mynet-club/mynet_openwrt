@@ -49,7 +49,14 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table has thirty entries', () => assert.equal(Object.keys(bridge().methods).length, 30));
+test('method table has thirty-one entries', () => assert.equal(Object.keys(bridge().methods).length, 31));
+test('cloud-nodes gets /api/v1/config/cloud', () => {
+    const b = bridge('{"success":true,"data":{"nodes":[{"node_id":"1","node_name":"n1"}],"total":1}}');
+    const res = b.methods['cloud-nodes'].call({});
+    assert.match(b.commands[0], /\/api\/v1\/config\/cloud/);
+    assert.equal(res.success, true);
+    assert.equal(res.data.total, 1);
+});
 test('wizard-login requires email and password and strips unknown fields', () => {
     const b = bridge();
     assert.equal(b.methods['wizard-login'].call({ args: { email: '', password: 'secret' } }).success, false);

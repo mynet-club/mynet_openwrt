@@ -69,15 +69,15 @@ test('all JS view files parse cleanly and follow LuCI safety invariants', () => 
     }
 });
 
-test('rpc.js declares all 30 ubus methods and unwraps/formats responses', async () => {
+test('rpc.js declares all 31 ubus methods and unwraps/formats responses', async () => {
     const { mod, declared } = loadRpc({
         status: () => Promise.resolve({ success: true, data: { running: true } }),
         'wizard-login': () => Promise.resolve({ success: false, error: 'session-rejected' }),
         'proxy-set': (policyStr) => Promise.resolve({ success: true, data: { policyStr } }),
         apply: (startStr) => Promise.resolve({ success: true, data: { startStr } })
     });
-    assert.equal(mod.METHODS.length, 30);
-    assert.equal(declared.length, 30);
+    assert.equal(mod.METHODS.length, 31);
+    assert.equal(declared.length, 31);
     assert.deepEqual(
         declared.map(d => d.method).sort(),
         [...mod.METHODS].sort()

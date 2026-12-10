@@ -13,7 +13,7 @@ return view.extend({
 		return Promise.all([
 			mynet.safe(mynet.raw.wizardState),
 			mynet.safe(mynet.raw.tenants),
-			mynet.safe(mynet.raw.nodes),
+			mynet.safe(mynet.raw.cloudNodes),
 			mynet.safe(mynet.raw.identity),
 			mynet.safe(mynet.raw.peerNames)
 		]).then(function(r) {
@@ -46,7 +46,7 @@ return view.extend({
 		const nodeNameById = Object.assign({}, peerMap);
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
-			const nname = String(n.name || n.node_name || '').trim();
+			const nname = String(n.node_name || n.name || n.hostname || '').trim();
 			if (nid && nname)
 				nodeNameById[nid] = nname;
 		});
@@ -146,7 +146,7 @@ return view.extend({
 			const nodeOptions = [E('option', { value: '' }, _('(Auto / Default)'))].concat(
 				nodes.map(n => {
 					const nid = String(n.node_id || n.id || '');
-					const label = String(n.name || n.node_name || peerMap[nid] || '').trim() || _('Unnamed Node');
+					const label = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim() || _('Unnamed Node');
 					return E('option', { value: nid }, label);
 				})
 			);

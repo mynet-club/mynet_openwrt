@@ -12,6 +12,7 @@
 					"status",
 					"node-status",
 					"nodes",
+					"cloud-nodes",
 					"identity",
 					"runtime",
 					"tenants",
