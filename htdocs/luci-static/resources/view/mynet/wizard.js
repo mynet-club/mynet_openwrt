@@ -9,15 +9,16 @@ return view.extend({
 	handleSave: null,
 	handleReset: null,
 
-	fetchAll: function() {
+	fetchAll: function(opts) {
 		return Promise.all([
-			mynet.safe(mynet.raw.wizardState),
-			mynet.safe(mynet.raw.tenants),
-			mynet.safe(mynet.raw.cloudNodes),
-			mynet.safe(mynet.raw.identity),
-			mynet.safe(mynet.raw.peerNames)
+			mynet.cachedSafe('wizard-state', mynet.raw.wizardState, 5000, opts),
+			mynet.cachedSafe('experience-state', mynet.raw.experienceState, 5000, opts),
+			mynet.cachedSafe('tenants', mynet.raw.tenants, 60000, opts),
+			mynet.cachedSafe('cloud-nodes', mynet.raw.cloudNodes, 60000, opts),
+			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
+			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts)
 		]).then(function(r) {
-			return { wizard: r[0], tenants: r[1], nodes: r[2], identity: r[3], peerNames: r[4] };
+			return { wizard: r[0], exp: r[1], tenants: r[2], nodes: r[3], identity: r[4], peerNames: r[5] };
 		});
 	},
 
@@ -25,10 +26,10 @@ return view.extend({
 		return this.fetchAll();
 	},
 
-	refresh: function() {
+	refresh: function(opts) {
 		if (!this._container)
 			return Promise.resolve();
-		return this.fetchAll().then(data => {
+		return this.fetchAll(opts).then(data => {
 			dom.content(this._container, this.buildContent(data));
 		});
 	},
@@ -38,21 +39,30 @@ return view.extend({
 			return mynet.daemonAlert(data.wizard.error);
 
 		const wiz = data.wizard.data || {};
+		const nodeSt = (data.exp && data.exp.ok && data.exp.data && data.exp.data.node) || {};
 		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
 		const peerMap = data.peerNames && data.peerNames.ok ? (data.peerNames.data || {}) : {};
 		const tenants = data.tenants.ok ? (Array.isArray(data.tenants.data) ? data.tenants.data : (data.tenants.data && data.tenants.data.tenants) || []) : [];
 		const nodes = data.nodes.ok ? (Array.isArray(data.nodes.data) ? data.nodes.data : (data.nodes.data && data.nodes.data.nodes) || []) : [];
 
 		const nodeNameById = Object.assign({}, peerMap);
+		const nodeIpById = {};
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
 			const nname = String(n.node_name || n.name || n.hostname || '').trim();
+			const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
 			if (nid && nname)
 				nodeNameById[nid] = nname;
+			if (nid && nip)
+				nodeIpById[nid] = nip;
 		});
 
-		const activeNodeId = id.node_id || wiz.node_id || '';
-		const activeNodeName = id.node_name || wiz.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '';
+		const activeNodeId = String(id.node_id || wiz.node_id || nodeSt.node_id || '');
+		const activeNodeName = String(id.node_name || wiz.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '');
+		const activeNodeIp = String(nodeSt.overlay_ip || (activeNodeId && nodeIpById[activeNodeId]) || '').split('/')[0].trim();
+		const activeTenantId = String(id.tenant_id || wiz.tenant_id || '');
+		const activeTenantName = String(id.tenant_name || wiz.tenant_name || '');
+		const activeDriver = String(id.driver || wiz.vpn_type || 'gnb').toLowerCase();
 
 		// Tab 1: Account session
 		let accountPanel;
@@ -64,7 +74,7 @@ return view.extend({
 					btn.disabled = true;
 					return mynet.wizardLogout().then(() => {
 						mynet.notify(_('Signed out successfully.'), 'info');
-						return this.refresh();
+						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
 					}).finally(() => { btn.disabled = false; });
@@ -75,7 +85,7 @@ return view.extend({
 				mynet.kvTable([
 					[_('Status'), mynet.badge(_('Signed In'), 'ok')],
 					[_('Email'), wiz.user_email || id.user_email || '—'],
-					[_('Active Node'), activeNodeId ? mynet.nodeDisplay(activeNodeName, activeNodeId) : _('Not bound')],
+					[_('Active Node'), activeNodeId ? mynet.nodeDisplay(activeNodeName, activeNodeId, activeNodeIp) : _('Not bound')],
 					[_('Bundle Downloaded'), mynet.badge(wiz.bundle_downloaded ? _('Yes') : _('No'), wiz.bundle_downloaded ? 'ok' : 'warn')]
 				]),
 				E('div', { style: 'margin-top:10px;' }, [logoutBtn])
@@ -108,7 +118,7 @@ return view.extend({
 						passInput.value = '';
 						mynet.notify(_('Signed in successfully.'), 'info');
 						this._activeTab = 'bind';
-						return this.refresh();
+						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
 					}).finally(() => { btn.disabled = false; });
@@ -138,23 +148,56 @@ return view.extend({
 				E('div', { 'class': 'alert-message warning' }, _('Please sign in first before binding a node.'))
 			];
 		} else {
-			const tenantSelect = E('select', { 'class': 'cbi-input-select' },
-				tenants.length
-					? tenants.map(t => E('option', { value: String(t.id || t.tenant_id || t.name || '') }, String(t.name || t.tenant_name || t.id || '')))
-					: [E('option', { value: '' }, _('No tenants loaded'))]
-			);
-			const nodeOptions = [E('option', { value: '' }, _('(Auto / Default)'))].concat(
+			let matchedTenantVal = '';
+			const tenantOpts = tenants.length
+				? tenants.map(t => {
+					const val = String(t.id || t.tenant_id || t.name || '');
+					const label = String(t.name || t.tenant_name || t.id || '');
+					const isCur = !!(
+						(activeTenantId && (val === activeTenantId || String(t.tenant_id || '') === activeTenantId)) ||
+						(activeTenantName && label === activeTenantName)
+					);
+					if (isCur && !matchedTenantVal)
+						matchedTenantVal = val;
+					return E('option', { value: val, selected: isCur }, label);
+				})
+				: [];
+			if (activeTenantId && !matchedTenantVal) {
+				matchedTenantVal = activeTenantId;
+				tenantOpts.unshift(E('option', { value: activeTenantId, selected: true }, activeTenantName || activeTenantId));
+			}
+			if (!tenantOpts.length)
+				tenantOpts.push(E('option', { value: '' }, _('No tenants loaded')));
+			const tenantSelect = E('select', { 'class': 'cbi-input-select' }, tenantOpts);
+			if (matchedTenantVal)
+				tenantSelect.value = matchedTenantVal;
+
+			let matchedNode = false;
+			const nodeOptions = [E('option', { value: '', selected: !activeNodeId }, _('(Auto / Default)'))].concat(
 				nodes.map(n => {
 					const nid = String(n.node_id || n.id || '');
-					const label = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim() || _('Unnamed Node');
-					return E('option', { value: nid }, label);
+					const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
+					const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
+					const isCur = !!(activeNodeId && nid === activeNodeId);
+					if (isCur)
+						matchedNode = true;
+					return E('option', { value: nid, selected: isCur }, mynet.nodeOptionLabel(nname, nid, nip));
 				})
 			);
+			if (activeNodeId && !matchedNode) {
+				nodeOptions.splice(1, 0, E('option', { value: activeNodeId, selected: true },
+					mynet.nodeOptionLabel(activeNodeName, activeNodeId, activeNodeIp)));
+			}
 			const nodeSelect = E('select', { 'class': 'cbi-input-select' }, nodeOptions);
+			if (activeNodeId)
+				nodeSelect.value = activeNodeId;
+
+			const vpnVal = activeDriver === 'wireguard' ? 'wireguard' : 'gnb';
 			const vpnSelect = E('select', { 'class': 'cbi-input-select' }, [
-				E('option', { value: 'gnb' }, 'GNB'),
-				E('option', { value: 'wireguard' }, 'WireGuard')
+				E('option', { value: 'gnb', selected: vpnVal === 'gnb' }, 'GNB'),
+				E('option', { value: 'wireguard', selected: vpnVal === 'wireguard' }, 'WireGuard')
 			]);
+			vpnSelect.value = vpnVal;
 
 			const bindBtn = E('button', {
 				'class': 'btn cbi-button cbi-button-action',

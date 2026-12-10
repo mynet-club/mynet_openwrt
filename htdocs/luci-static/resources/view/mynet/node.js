@@ -9,13 +9,13 @@ return view.extend({
 	handleSave: null,
 	handleReset: null,
 
-	fetchAll: function() {
+	fetchAll: function(opts) {
 		return Promise.all([
-			mynet.safe(mynet.raw.identity),
-			mynet.safe(mynet.raw.runtime),
-			mynet.safe(mynet.raw.experienceState),
-			mynet.safe(mynet.raw.cloudNodes),
-			mynet.safe(mynet.raw.peerNames)
+			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
+			mynet.cachedSafe('runtime', mynet.raw.runtime, 15000, opts),
+			mynet.cachedSafe('experience-state', mynet.raw.experienceState, 5000, opts),
+			mynet.cachedSafe('cloud-nodes', mynet.raw.cloudNodes, 60000, opts),
+			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts)
 		]).then(function(r) {
 			return { identity: r[0], runtime: r[1], exp: r[2], nodes: r[3], peerNames: r[4] };
 		});
@@ -25,10 +25,10 @@ return view.extend({
 		return this.fetchAll();
 	},
 
-	refresh: function() {
+	refresh: function(opts) {
 		if (!this._container)
 			return Promise.resolve();
-		return this.fetchAll().then(data => {
+		return this.fetchAll(opts).then(data => {
 			dom.content(this._container, this.buildContent(data));
 		});
 	},
@@ -44,15 +44,20 @@ return view.extend({
 		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
 
 		const nodeNameById = Object.assign({}, peerMap);
+		const nodeIpById = {};
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
 			const nname = String(n.node_name || n.name || n.hostname || '').trim();
+			const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
 			if (nid && nname)
 				nodeNameById[nid] = nname;
+			if (nid && nip)
+				nodeIpById[nid] = nip;
 		});
 
-		const activeNodeId = id.node_id || nodeSt.node_id || '';
-		const activeNodeName = id.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '';
+		const activeNodeId = String(id.node_id || nodeSt.node_id || '');
+		const activeNodeName = String(id.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '');
+		const activeNodeIp = String(nodeSt.overlay_ip || rt.virtual_ip || (activeNodeId && nodeIpById[activeNodeId]) || '').split('/')[0].trim();
 
 		// Tab 1: Active Node Identity & Config Sync
 		const prepareBtn = E('button', {
@@ -62,7 +67,7 @@ return view.extend({
 				btn.disabled = true;
 				return mynet.prepare().then(() => {
 					mynet.notify(_('Configuration bundle synced.'), 'info');
-					return this.refresh();
+					return this.refresh({ force: true });
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
 				}).finally(() => { btn.disabled = false; });
@@ -71,10 +76,10 @@ return view.extend({
 
 		const identityPanel = [
 			mynet.kvTable([
-				[_('Active Node'), mynet.nodeDisplay(activeNodeName, activeNodeId)],
+				[_('Active Node'), mynet.nodeDisplay(activeNodeName, activeNodeId, activeNodeIp)],
 				[_('Tenant'), id.tenant_name || id.tenant_id || '—'],
 				[_('VPN Type'), id.driver || id.vpn_type || rt.vpn_type || '—'],
-				[_('Virtual IP'), nodeSt.overlay_ip || rt.virtual_ip || '—'],
+				[_('Virtual IP'), activeNodeIp || '—'],
 				[_('Interface'), nodeSt.tun_iface || rt.interface || '—'],
 				[_('MTU'), nodeSt.mtu ? String(nodeSt.mtu) : '—']
 			]),
@@ -85,7 +90,6 @@ return view.extend({
 		const nodeRows = [
 			E('div', { 'class': 'tr table-titles' }, [
 				E('div', { 'class': 'th' }, _('Node')),
-				E('div', { 'class': 'th' }, _('Virtual IP')),
 				E('div', { 'class': 'th' }, _('Action'))
 			])
 		];
@@ -97,6 +101,7 @@ return view.extend({
 			nodes.forEach(n => {
 				const nid = String(n.node_id || n.id || '');
 				const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
+				const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
 				const isCurrent = nid && nid === String(activeNodeId || '');
 				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
 				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
@@ -111,7 +116,7 @@ return view.extend({
 							: mynet.switchNode(nid);
 						return req.then(() => {
 							mynet.notify(_('Switched active node to ') + (nname || nid), 'info');
-							return this.refresh();
+							return this.refresh({ force: true });
 						}).catch(err => {
 							mynet.notify(mynet.formatError(err), 'error');
 						}).finally(() => { btn.disabled = false; });
@@ -119,8 +124,7 @@ return view.extend({
 				}, isCurrent ? _('Active') : _('Switch'));
 
 				nodeRows.push(E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td' }, mynet.nodeDisplay(nname, nid)),
-					E('div', { 'class': 'td' }, String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '—')),
+					E('div', { 'class': 'td' }, mynet.nodeDisplay(nname, nid, nip)),
 					E('div', { 'class': 'td' }, [switchBtn])
 				]));
 			});

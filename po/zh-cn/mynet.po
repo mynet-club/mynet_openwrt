@@ -2670,3 +2670,7 @@ msgstr "DoH / DoT 加密 DNS 处理"
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Advanced: Raw Policy JSON"
 msgstr "高级：原始策略 JSON"
+
+#: htdocs/luci-static/resources/mynet/rpc.js
+msgid "Copy"
+msgstr "复制"

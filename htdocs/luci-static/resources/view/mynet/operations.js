@@ -11,7 +11,7 @@ return view.extend({
 
 	load: function() {
 		return Promise.all([
-			mynet.safe(mynet.raw.status),
+			mynet.cachedSafe('status', mynet.raw.status, 5000),
 			mynet.safe(mynet.raw.logs, '100')
 		]).then(function(r) {
 			return { status: r[0], logs: r[1] };

@@ -45,15 +45,15 @@ return view.extend({
 	handleSave: null,
 	handleReset: null,
 
-	fetchAll: function() {
+	fetchAll: function(opts) {
 		return Promise.all([
-			mynet.safe(mynet.raw.proxyStatus),
-			mynet.safe(mynet.raw.utcStatus),
-			mynet.safe(mynet.raw.utcPairs),
-			mynet.safe(mynet.raw.remoteMonitor),
-			mynet.safe(mynet.raw.peerNames),
-			mynet.safe(mynet.raw.cloudNodes),
-			mynet.safe(mynet.raw.identity)
+			mynet.cachedSafe('proxy-status', mynet.raw.proxyStatus, 5000, opts),
+			mynet.cachedSafe('utc-status', mynet.raw.utcStatus, 5000, opts),
+			mynet.cachedSafe('utc-pairs', mynet.raw.utcPairs, 10000, opts),
+			mynet.cachedSafe('remote-monitor', mynet.raw.remoteMonitor, 10000, opts),
+			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts),
+			mynet.cachedSafe('cloud-nodes', mynet.raw.cloudNodes, 60000, opts),
+			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts)
 		]).then(function(r) {
 			return {
 				proxy: r[0],
@@ -71,10 +71,10 @@ return view.extend({
 		return this.fetchAll();
 	},
 
-	refresh: function() {
+	refresh: function(opts) {
 		if (!this._container)
 			return Promise.resolve();
-		return this.fetchAll().then(data => {
+		return this.fetchAll(opts).then(data => {
 			dom.content(this._container, this.buildContent(data));
 		});
 	},
@@ -174,7 +174,6 @@ return view.extend({
 			E('div', { 'class': 'tr table-titles' }, [
 				E('div', { 'class': 'th', style: 'width:56px;' }, _('Select')),
 				E('div', { 'class': 'th' }, _('Node')),
-				E('div', { 'class': 'th' }, _('Virtual IP')),
 				E('div', { 'class': 'th', style: 'width:90px;' }, _('Order')),
 				E('div', { 'class': 'th', style: 'width:90px;' }, _('Weight'))
 			])
@@ -187,6 +186,7 @@ return view.extend({
 			candidateList.forEach((cand, idx) => {
 				const prev = existingExitMap[cand.node_id];
 				const isChecked = !!(prev && prev.enabled !== false);
+				const exitIp = cand.via || (prev && prev.via) || '';
 				const chk = E('input', { type: 'checkbox', checked: isChecked });
 				const orderInput = E('input', {
 					type: 'number',
@@ -206,15 +206,14 @@ return view.extend({
 				});
 				exitControls.push({
 					node_id: cand.node_id,
-					via: cand.via || (prev && prev.via) || '',
+					via: exitIp,
 					chk: chk,
 					orderInput: orderInput,
 					weightInput: weightInput
 				});
 				exitRows.push(E('div', { 'class': 'tr' }, [
 					E('div', { 'class': 'td' }, [chk]),
-					E('div', { 'class': 'td' }, mynet.nodeDisplay(cand.name, cand.node_id)),
-					E('div', { 'class': 'td' }, cand.via || (prev && prev.via) || '—'),
+					E('div', { 'class': 'td' }, mynet.nodeDisplay(cand.name, cand.node_id, exitIp)),
 					E('div', { 'class': 'td' }, [orderInput]),
 					E('div', { 'class': 'td' }, [weightInput])
 				]));
@@ -419,6 +418,16 @@ return view.extend({
 			return mynet.daemonAlert(data.proxy.error || data.utc.error || data.remoteMonitor.error);
 
 		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
+		const cloudList = data.cloudNodes && data.cloudNodes.ok
+			? (Array.isArray(data.cloudNodes.data) ? data.cloudNodes.data : (data.cloudNodes.data && data.cloudNodes.data.nodes) || [])
+			: [];
+		const nodeIpById = {};
+		cloudList.forEach(n => {
+			const nid = String(n.node_id || n.id || '');
+			const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
+			if (nid && nip)
+				nodeIpById[nid] = nip;
+		});
 		const proxyPanel = this.buildProxyPanel(data, peerMap);
 
 		// Tab 2: UTC Acceleration
@@ -433,7 +442,7 @@ return view.extend({
 				btn.disabled = true;
 				return mynet.utcAccelSet(!utcEnabled).then(() => {
 					mynet.notify(_('UTC acceleration updated.'), 'info');
-					return this.refresh();
+					return this.refresh({ force: true });
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
 				}).finally(() => { btn.disabled = false; });
@@ -455,6 +464,7 @@ return view.extend({
 			pairs.forEach(p => {
 				const pid = String(p.peer_id || p.node_id || '');
 				const pname = String(peerMap[pid] || p.name || p.node_name || '').trim();
+				const peerIp = String(nodeIpById[pid] || p.overlay_ip || p.virtual_ip || p.vip || '').split('/')[0].trim();
 				const isOn = String(p.intent || '').toLowerCase() === 'on';
 				const nextIntent = isOn ? 'off' : 'on';
 				const pairBtn = E('button', {
@@ -464,7 +474,7 @@ return view.extend({
 						btn.disabled = true;
 						return mynet.utcPairSet(pid, nextIntent).then(() => {
 							mynet.notify(_('Updated UTC peer ') + (pname || pid) + ' -> ' + nextIntent, 'info');
-							return this.refresh();
+							return this.refresh({ force: true });
 						}).catch(err => {
 							mynet.notify(mynet.formatError(err), 'error');
 						}).finally(() => { btn.disabled = false; });
@@ -472,7 +482,7 @@ return view.extend({
 				}, isOn ? _('Turn Off') : _('Turn On'));
 
 				pairRows.push(E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td' }, mynet.nodeDisplay(pname, pid)),
+					E('div', { 'class': 'td' }, mynet.nodeDisplay(pname, pid, peerIp)),
 					E('div', { 'class': 'td' }, mynet.badge(isOn ? 'on' : 'off', isOn ? 'ok' : 'info')),
 					E('div', { 'class': 'td' }, [pairBtn])
 				]));

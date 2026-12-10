@@ -61,8 +61,8 @@ function renderStatusContent(res) {
 	const overallState = exp.state || nodeSt.state || (gw.connected ? 'ONLINE' : 'STOPPED');
 	const activeNodeId = id.node_id || wizard.node_id || nodeSt.node_id || '';
 	const activeNodeName = id.node_name || wizard.node_name || (activeNodeId && peerMap[activeNodeId]) || '';
-	const activeNodeDisplay = mynet.nodeDisplay(activeNodeName, activeNodeId);
-	const virtualIp = nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '—';
+	const virtualIp = nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '';
+	const activeNodeDisplay = mynet.nodeDisplay(activeNodeName, activeNodeId, virtualIp);
 	const ifaceName = nodeSt.tun_iface || vpn0.interface || rt.interface || '';
 	const driverName = id.driver || vpn0.driver || id.vpn_type || rt.vpn_type || '';
 	const ifaceDriver = [ifaceName, driverName].filter(Boolean).join(' / ') || '—';
@@ -104,7 +104,7 @@ function renderStatusContent(res) {
 		[_('Account'), wizard.user_email || id.user_email || _('Not signed in')],
 		[_('Tenant / Zone'), id.tenant_name || wizard.tenant_name || id.tenant_id || '—'],
 		[_('Active Node'), activeNodeDisplay],
-		[_('Virtual IP'), virtualIp],
+		[_('Virtual IP'), virtualIp || '—'],
 		[_('Interface / Driver'), ifaceDriver],
 		[_('Peers Online'), peersText],
 		[_('Traffic (RX / TX)'), trafficText]
@@ -118,14 +118,14 @@ return view.extend({
 	handleSave: null,
 	handleReset: null,
 
-	fetchAll: function() {
+	fetchAll: function(opts) {
 		return Promise.all([
-			mynet.safe(mynet.raw.experienceState),
-			mynet.safe(mynet.raw.status),
-			mynet.safe(mynet.raw.identity),
-			mynet.safe(mynet.raw.runtime),
-			mynet.safe(mynet.raw.metrics),
-			mynet.safe(mynet.raw.peerNames)
+			mynet.cachedSafe('experience-state', mynet.raw.experienceState, 5000, opts),
+			mynet.cachedSafe('status', mynet.raw.status, 5000, opts),
+			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
+			mynet.cachedSafe('runtime', mynet.raw.runtime, 15000, opts),
+			mynet.cachedSafe('metrics', mynet.raw.metrics, 5000, opts),
+			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts)
 		]).then(function(r) {
 			return { exp: r[0], status: r[1], identity: r[2], runtime: r[3], metrics: r[4], peerNames: r[5] };
 		});
@@ -139,7 +139,7 @@ return view.extend({
 		btn.disabled = true;
 		return Promise.resolve().then(fn).then(() => {
 			mynet.notify(label + ': ' + _('succeeded'), 'info');
-			return this.refresh();
+			return this.refresh({ force: true });
 		}).catch(err => {
 			mynet.notify(label + ': ' + mynet.formatError(err), 'error');
 		}).finally(() => {
@@ -147,10 +147,10 @@ return view.extend({
 		});
 	},
 
-	refresh: function() {
+	refresh: function(opts) {
 		if (!this._body)
 			return Promise.resolve();
-		return this.fetchAll().then(data => {
+		return this.fetchAll(opts).then(data => {
 			dom.content(this._body, renderStatusContent(data));
 		});
 	},
@@ -189,7 +189,7 @@ return view.extend({
 		const refreshBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-neutral',
 			click: ui.createHandlerFn(this, function() {
-				return this.refresh();
+				return this.refresh({ force: true });
 			})
 		}, _('Refresh'));
 

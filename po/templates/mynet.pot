@@ -2180,3 +2180,7 @@ msgstr ""
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Advanced: Raw Policy JSON"
 msgstr ""
+
+#: htdocs/luci-static/resources/mynet/rpc.js
+msgid "Copy"
+msgstr ""

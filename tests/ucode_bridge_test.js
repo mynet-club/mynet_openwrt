@@ -9,17 +9,23 @@ const source = fs.readFileSync(path.join(__dirname, '../root/usr/share/rpcd/ucod
     .replace("import { popen } from 'fs';", '');
 function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
     const commands = [];
+    let now = 1000;
     const context = {
         popen(cmd) {
             commands.push(cmd);
             return { read: () => `${body}\n${status}`, close: () => exit };
         },
+        time: () => now,
         trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
         sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
         substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
         match: (s, re) => s.match(re), length: v => v.length, push: (a, ...v) => a.push(...v),
     };
-    return { methods: vm.runInNewContext(`(function(){${source}})()`, context).mynet, commands };
+    return {
+        methods: vm.runInNewContext(`(function(){${source}})()`, context).mynet,
+        commands,
+        advance(sec) { now += sec; }
+    };
 }
 for (const [label, body, status, exit, error] of [
     ['non-JSON', '<html>gateway</html>', 200, 0, 'bad-json'],
@@ -131,4 +137,17 @@ test('utc-pair-set validates peer_id and intent before PUT', () => {
     assert.match(b.commands[0], /-X PUT/);
     assert.match(b.commands[0], /\/api\/v1\/utc\/pairs\/3722810996882027/);
     assert.match(b.commands[0], /"intent":"on"/);
+});
+test('L2 rpcd cache hits within TTL, expires after TTL, and clears on POST/PUT', () => {
+    const b = bridge('{"success":true,"data":{"nodes":[],"total":0}}');
+    b.methods['cloud-nodes'].call({});
+    b.methods['cloud-nodes'].call({});
+    assert.equal(b.commands.length, 1);
+    b.advance(31);
+    b.methods['cloud-nodes'].call({});
+    assert.equal(b.commands.length, 2);
+    b.methods['wizard-logout'].call({});
+    assert.equal(b.commands.length, 3);
+    b.methods['cloud-nodes'].call({});
+    assert.equal(b.commands.length, 4);
 });

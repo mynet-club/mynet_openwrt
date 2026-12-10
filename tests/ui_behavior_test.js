@@ -148,12 +148,16 @@ test('dashboard.js and node.js bind real mynetd node-status and metrics fields',
     assert.match(node, /id\.driver/);
 });
 
-test('non-dashboard views use horizontal tabs and nodeDisplay with Copy ID button', () => {
+test('non-dashboard views use horizontal tabs and paired nodeDisplay (Name + IP + #last4 + Copy)', () => {
     const { mod } = loadRpc();
-    const disp = mod.nodeDisplay('Office Router', '8283289760467957');
+    const disp = mod.nodeDisplay('Office Router', '8283289760467957', '10.182.236.182/32');
     assert.equal(disp.children[0].children, 'Office Router');
-    assert.equal(disp.children[1].attrs.title, '8283289760467957');
-    assert.equal(disp.children[1].children, 'Copy ID');
+    assert.equal(disp.children[1].children, '10.182.236.182');
+    assert.equal(disp.children[2].children, '#7957');
+    assert.equal(disp.children[2].attrs.title, '8283289760467957');
+    assert.equal(disp.children[3].attrs.title, '8283289760467957');
+    assert.equal(disp.children[3].children, 'Copy');
+    assert.equal(mod.nodeOptionLabel('Office Router', '8283289760467957', '10.182.236.182'), 'Office Router · 10.182.236.182 · #7957');
 
     const tabEl = mod.tabs([
         { key: 'a', label: 'Tab A', content: [] },
@@ -170,7 +174,42 @@ test('non-dashboard views use horizontal tabs and nodeDisplay with Copy ID butto
     for (const file of ['dashboard.js', 'wizard.js', 'node.js', 'plugins.js']) {
         const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
         assert.match(src, /mynet\.nodeDisplay\(/, `${file} must render nodes via mynet.nodeDisplay`);
+        assert.match(src, /mynet\.cachedSafe\(/, `${file} must use mynet.cachedSafe`);
     }
+});
+
+test('rpc.js L1 cachedSafe deduplicates/caches reads and invalidates after mutations', async () => {
+    let calls = 0;
+    const { mod } = loadRpc({
+        'cloud-nodes': () => {
+            calls++;
+            return Promise.resolve({ success: true, data: { total: calls } });
+        },
+        active: () => Promise.resolve({ success: true, data: {} })
+    });
+    const r1 = await mod.cachedSafe('cloud-nodes', mod.raw.cloudNodes, 60000);
+    const r2 = await mod.cachedSafe('cloud-nodes', mod.raw.cloudNodes, 60000);
+    assert.equal(calls, 1);
+    assert.equal(r1.data.total, 1);
+    assert.equal(r2.data.total, 1);
+
+    const r3 = await mod.cachedSafe('cloud-nodes', mod.raw.cloudNodes, 60000, { force: true });
+    assert.equal(calls, 2);
+    assert.equal(r3.data.total, 2);
+
+    await mod.active({ tenant: 't1', node: 'n1', vpn_type: 'gnb' });
+    const r4 = await mod.cachedSafe('cloud-nodes', mod.raw.cloudNodes, 60000);
+    assert.equal(calls, 3);
+    assert.equal(r4.data.total, 3);
+});
+
+test('wizard.js defaults tenant, node, and driver selects to currently active node', () => {
+    const src = fs.readFileSync(path.join(viewDir, 'wizard.js'), 'utf8');
+    assert.match(src, /activeTenantId/);
+    assert.match(src, /activeNodeId/);
+    assert.match(src, /activeDriver/);
+    assert.match(src, /mynet\.nodeOptionLabel\(/);
+    assert.match(src, /nodeSelect\.value\s*=\s*activeNodeId/);
 });
 
 test('plugins.js renders structured gateway proxy policy form with exit selection and role toggle', () => {

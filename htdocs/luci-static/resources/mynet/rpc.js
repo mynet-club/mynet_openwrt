@@ -90,6 +90,67 @@ const raw = {
 	utcPairSet:         declare('utc-pair-set', ['peer_id', 'intent'])
 };
 
+// ── L1 浏览器多级缓存（内存 + sessionStorage + 并发去重，写后自动失效）──
+const CACHE_PREFIX = 'mynet_cache_v1:';
+const memCache = {};
+const inflight = {};
+
+function cacheRead(key, ttlMs) {
+	const now = Date.now();
+	const m = memCache[key];
+	if (m && (now - m.ts) < ttlMs)
+		return m.data;
+	try {
+		if (typeof sessionStorage !== 'undefined') {
+			const s = sessionStorage.getItem(CACHE_PREFIX + key);
+			if (s) {
+				const parsed = JSON.parse(s);
+				if (parsed && (now - parsed.ts) < ttlMs) {
+					memCache[key] = parsed;
+					return parsed.data;
+				}
+			}
+		}
+	} catch (e) { /* ignore storage quota / private mode */ }
+	return undefined;
+}
+
+function cacheWrite(key, data) {
+	const entry = { ts: Date.now(), data: data };
+	memCache[key] = entry;
+	try {
+		if (typeof sessionStorage !== 'undefined')
+			sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
+	} catch (e) { /* ignore */ }
+}
+
+function invalidateCache(keys) {
+	if (Array.isArray(keys) && keys.length) {
+		keys.forEach(function(k) {
+			delete memCache[k];
+			delete inflight[k];
+			try {
+				if (typeof sessionStorage !== 'undefined')
+					sessionStorage.removeItem(CACHE_PREFIX + k);
+			} catch (e) { /* ignore */ }
+		});
+		return;
+	}
+	Object.keys(memCache).forEach(function(k) { delete memCache[k]; });
+	Object.keys(inflight).forEach(function(k) { delete inflight[k]; });
+	try {
+		if (typeof sessionStorage !== 'undefined') {
+			const toDel = [];
+			for (let i = 0; i < sessionStorage.length; i++) {
+				const k = sessionStorage.key(i);
+				if (k && k.indexOf(CACHE_PREFIX) === 0)
+					toDel.push(k);
+			}
+			toDel.forEach(function(k) { sessionStorage.removeItem(k); });
+		}
+	} catch (e) { /* ignore */ }
+}
+
 function formatError(res) {
 	if (!res)
 		return ERROR_TEXT['daemon-unavailable'];
@@ -117,11 +178,38 @@ function invoke(fn, ...args) {
 	return Promise.resolve().then(() => fn.apply(null, args)).then(unwrap);
 }
 
+function mutate(fn, ...args) {
+	return invoke(fn, ...args).then(function(res) {
+		invalidateCache();
+		return res;
+	});
+}
+
 function safe(fn, ...args) {
 	return invoke(fn, ...args).then(
 		data => ({ ok: true, data: data, error: null }),
 		err => ({ ok: false, data: null, error: err })
 	);
+}
+
+function cachedSafe(key, fn, ttlMs, opts) {
+	const force = !!(opts && opts.force);
+	const ttl = ttlMs != null ? ttlMs : 30000;
+	if (!force && ttl > 0) {
+		const hit = cacheRead(key, ttl);
+		if (hit !== undefined)
+			return Promise.resolve({ ok: true, data: hit, error: null });
+	}
+	if (!force && inflight[key])
+		return inflight[key];
+	const p = safe(fn).then(function(res) {
+		delete inflight[key];
+		if (res.ok)
+			cacheWrite(key, res.data);
+		return res;
+	});
+	inflight[key] = p;
+	return p;
 }
 
 function notify(msg, type) {
@@ -203,18 +291,48 @@ function copyText(text) {
 	return Promise.resolve(fallbackCopy(str));
 }
 
-function nodeDisplay(name, id) {
+function shortNodeId(id) {
+	const s = String(id || '').trim();
+	if (!s)
+		return '';
+	return '#' + (s.length > 4 ? s.slice(-4) : s);
+}
+
+function nodeOptionLabel(name, id, ip) {
+	const cleanName = String(name || '').trim() || _('Unnamed Node');
+	const cleanIp = String(ip || '').split('/')[0].trim();
+	const shortId = shortNodeId(id);
+	const parts = [cleanName];
+	if (cleanIp)
+		parts.push(cleanIp);
+	if (shortId)
+		parts.push(shortId);
+	return parts.join(' · ');
+}
+
+function nodeDisplay(name, id, ip) {
 	const cleanName = String(name || '').trim();
 	const cleanId = String(id || '').trim();
-	if (!cleanName && !cleanId)
+	const cleanIp = String(ip || '').split('/')[0].trim();
+	if (!cleanName && !cleanId && !cleanIp)
 		return '—';
 	const label = cleanName || _('Unnamed Node');
 	const children = [E('span', { style: 'font-weight:500;' }, label)];
+	if (cleanIp) {
+		children.push(E('span', {
+			style: 'padding:1px 6px;border-radius:4px;background:#f1f3f4;color:#3c4043;font-family:monospace;font-size:12px;'
+		}, cleanIp));
+	}
 	if (cleanId) {
+		const shortId = shortNodeId(cleanId);
+		children.push(E('span', {
+			style: 'color:#80868b;font-family:monospace;font-size:12px;',
+			title: cleanId
+		}, shortId));
 		const copyBtn = E('button', {
 			type: 'button',
 			'class': 'btn cbi-button cbi-button-neutral',
-			style: 'margin-left:8px;padding:1px 8px;font-size:12px;line-height:1.4;',
+			style: 'padding:1px 7px;font-size:11px;line-height:1.4;',
 			title: cleanId,
 			click: function(ev) {
 				ev.preventDefault();
@@ -230,10 +348,10 @@ function nodeDisplay(name, id) {
 					}
 				});
 			}
-		}, _('Copy ID'));
+		}, _('Copy'));
 		children.push(copyBtn);
 	}
-	return E('span', { style: 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;' }, children);
+	return E('span', { style: 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;' }, children);
 }
 
 function tabs(items, activeKey, onChange) {
@@ -298,12 +416,16 @@ return baseclass.extend({
 	formatError: formatError,
 	unwrap: unwrap,
 	safe: safe,
+	cachedSafe: cachedSafe,
+	invalidateCache: invalidateCache,
 	notify: notify,
 	formatBytes: formatBytes,
 	badge: badge,
 	kvTable: kvTable,
 	section: section,
 	copyText: copyText,
+	shortNodeId: shortNodeId,
+	nodeOptionLabel: nodeOptionLabel,
 	nodeDisplay: nodeDisplay,
 	tabs: tabs,
 	daemonAlert: daemonAlert,
@@ -325,35 +447,35 @@ return baseclass.extend({
 	utcStatus:        () => invoke(raw.utcStatus),
 	utcPairs:         () => invoke(raw.utcPairs),
 
-	wizardLogin:      (email, password) => invoke(raw.wizardLogin, String(email || ''), String(password || '')),
-	wizardLogout:     () => invoke(raw.wizardLogout),
-	connect:          () => invoke(raw.connect),
-	apply:            (start) => invoke(raw.apply, start ? 'true' : 'false'),
-	keys:             (opts) => invoke(raw.keys,
+	wizardLogin:      (email, password) => mutate(raw.wizardLogin, String(email || ''), String(password || '')),
+	wizardLogout:     () => mutate(raw.wizardLogout),
+	connect:          () => mutate(raw.connect),
+	apply:            (start) => mutate(raw.apply, start ? 'true' : 'false'),
+	keys:             (opts) => mutate(raw.keys,
 		opts && opts.generate ? 'true' : 'false',
 		(opts && opts.private_hex) || '',
 		(opts && opts.public_hex) || '',
 		(opts && opts.node_id) || '',
 		(opts && opts.vpn_type) || ''
 	),
-	active:           (opts) => invoke(raw.active,
+	active:           (opts) => mutate(raw.active,
 		(opts && opts.tenant) || '',
 		(opts && opts.node) || '',
 		opts && opts.setup_only ? 'true' : 'false',
 		(opts && opts.vpn_type) || ''
 	),
-	prepare:          () => invoke(raw.prepare),
-	switchNode:       (nodeId) => invoke(raw.switchNode, String(nodeId || '')),
-	proxySet:         (policyObj) => invoke(raw.proxySet, typeof policyObj === 'string' ? policyObj : JSON.stringify(policyObj || {})),
-	service:          (action) => invoke(raw.service, String(action || '')),
-	routeApply:       () => invoke(raw.routeApply),
-	remoteMonitorSet: (enabled) => invoke(raw.remoteMonitorSet, enabled ? 'true' : 'false'),
-	routeManage:      (opts) => invoke(raw.routeManage,
+	prepare:          () => mutate(raw.prepare),
+	switchNode:       (nodeId) => mutate(raw.switchNode, String(nodeId || '')),
+	proxySet:         (policyObj) => mutate(raw.proxySet, typeof policyObj === 'string' ? policyObj : JSON.stringify(policyObj || {})),
+	service:          (action) => mutate(raw.service, String(action || '')),
+	routeApply:       () => mutate(raw.routeApply),
+	remoteMonitorSet: (enabled) => mutate(raw.remoteMonitorSet, enabled ? 'true' : 'false'),
+	routeManage:      (opts) => mutate(raw.routeManage,
 		(opts && opts.action) || '',
 		(opts && opts.dest) || '',
 		(opts && opts.via) || '',
 		(opts && opts.dev) || ''
 	),
-	utcAccelSet:      (enabled) => invoke(raw.utcAccelSet, enabled ? 'true' : 'false'),
-	utcPairSet:       (peerId, intent) => invoke(raw.utcPairSet, String(peerId || ''), String(intent || ''))
+	utcAccelSet:      (enabled) => mutate(raw.utcAccelSet, enabled ? 'true' : 'false'),
+	utcPairSet:       (peerId, intent) => mutate(raw.utcPairSet, String(peerId || ''), String(intent || ''))
 });

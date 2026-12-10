@@ -23,25 +23,28 @@ function run(cmd) {
 	return { out: out, code: p.close() };
 }
 
+// L2 rpcd 进程内短缓存（只缓存成功只读响应；任何写操作立即清空，避免频繁跨网关拉云端）
+let CACHE = {};
+
 // 固定方法表：只读映射；argv 逐动作写死（不接受任意 argv）
 // 写侧 body 白名单与 mynetd localapi handler 的实际字段逐一对齐。
 const TABLE = {
-	// 读（15）
-	status:               { m: 'get',  p: '/api/v1/status' },
-	'node-status':        { m: 'get',  p: '/api/v1/node-status' },
-	nodes:                { m: 'get',  p: '/api/v1/nodes' },
-	'cloud-nodes':        { m: 'get',  p: '/api/v1/config/cloud' },
-	identity:             { m: 'get',  p: '/api/v1/config/identity' },
-	runtime:              { m: 'get',  p: '/api/v1/config/runtime' },
-	tenants:              { m: 'get',  p: '/api/v1/config/tenants' },
-	'wizard-state':       { m: 'get',  p: '/api/v1/wizard/state' },
-	'experience-state':   { m: 'get',  p: '/api/v1/experience/state' },
-	metrics:              { m: 'get',  p: '/api/v1/metrics' },
-	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy' },
-	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor' },
-	'peer-names':         { m: 'get',  p: '/api/v1/peers/names' },
-	'utc-status':         { m: 'get',  p: '/api/v1/utc/status' },
-	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs' },
+	// 读（16）
+	status:               { m: 'get',  p: '/api/v1/status', ttl: 5 },
+	'node-status':        { m: 'get',  p: '/api/v1/node-status', ttl: 5 },
+	nodes:                { m: 'get',  p: '/api/v1/nodes', ttl: 10 },
+	'cloud-nodes':        { m: 'get',  p: '/api/v1/config/cloud', ttl: 30 },
+	identity:             { m: 'get',  p: '/api/v1/config/identity', ttl: 15 },
+	runtime:              { m: 'get',  p: '/api/v1/config/runtime', ttl: 10 },
+	tenants:              { m: 'get',  p: '/api/v1/config/tenants', ttl: 30 },
+	'wizard-state':       { m: 'get',  p: '/api/v1/wizard/state', ttl: 5 },
+	'experience-state':   { m: 'get',  p: '/api/v1/experience/state', ttl: 5 },
+	metrics:              { m: 'get',  p: '/api/v1/metrics', ttl: 5 },
+	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy', ttl: 5 },
+	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor', ttl: 10 },
+	'peer-names':         { m: 'get',  p: '/api/v1/peers/names', ttl: 30 },
+	'utc-status':         { m: 'get',  p: '/api/v1/utc/status', ttl: 5 },
+	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs', ttl: 10 },
 	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
 	// 写（15）
 	'wizard-login':       { m: 'post', p: '/api/v1/wizard/login',  body: [ 'email', 'password' ], required: [ 'email', 'password' ] },
@@ -78,6 +81,12 @@ function call(name, req) {
 		return { success: false, error: 'unknown-method', detail: name };
 
 	const args = (req && req.args != null) ? req.args : {};
+	const now = time();
+	if (e.m == 'get' && e.ttl > 0) {
+		const hit = CACHE[name];
+		if (hit && (now - hit.ts) < e.ttl)
+			return hit.val;
+	}
 	let url = API + e.p;
 
 	if (e.lines && args.lines != null) {
@@ -206,6 +215,10 @@ function call(name, req) {
 	if (substr(trim(body), 0, 1) != '{' ||
 	    (envelope.success !== true && envelope.success !== false))
 		return { success: false, error: 'invalid-envelope' };
+	if (e.m == 'post' || e.m == 'put')
+		CACHE = {};
+	else if (e.ttl > 0 && envelope.success === true)
+		CACHE[name] = { ts: now, val: envelope };
 	return envelope;
 }
 
