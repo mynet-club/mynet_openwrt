@@ -120,6 +120,7 @@ define Package/luci-app-mynet/postinst
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -rf /etc/mynet/scripts/_src
 rm -rf /tmp/luci-*
+touch -c /www/luci-static/resources/view/mynet/*.js /www/luci-static/resources/mynet/*.js 2>/dev/null || true
 /etc/init.d/rpcd restart 2>/dev/null || true
 exit 0
 endef
