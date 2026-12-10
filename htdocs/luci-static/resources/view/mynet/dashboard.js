@@ -16,6 +16,29 @@ function stateTone(state) {
 	return 'info';
 }
 
+function stateLabel(state) {
+	const s = String(state || '').toUpperCase();
+	const map = {
+		READY: _('Ready'),
+		RUNNING: _('Running'),
+		CONNECTED: _('Connected'),
+		ONLINE: _('Online'),
+		DEGRADED: _('Degraded'),
+		NEEDS_CONFIGURATION: _('Needs Configuration'),
+		NEEDS_LOGIN: _('Needs Sign In'),
+		INITIALIZING: _('Initializing'),
+		STOPPED: _('Stopped'),
+		OFFLINE: _('Offline'),
+		UNAVAILABLE: _('Unavailable'),
+		ERROR: _('Error'),
+		FAILED: _('Failed'),
+		CONFIGURED: _('Configured'),
+		INSTALLED: _('Installed'),
+		UNINSTALLED: _('Uninstalled')
+	};
+	return map[s] || state || _('Unknown');
+}
+
 function renderStatusContent(res) {
 	if (!res.exp.ok && !res.status.ok)
 		return mynet.daemonAlert(res.exp.error || res.status.error);
@@ -27,11 +50,37 @@ function renderStatusContent(res) {
 	const id = res.identity.ok ? (res.identity.data || {}) : {};
 	const rt = res.runtime.ok ? (res.runtime.data || {}) : {};
 	const metrics = res.metrics.ok ? (res.metrics.data || {}) : {};
+	const vpnList = Array.isArray(metrics.vpn) ? metrics.vpn : [];
+	const vpn0 = vpnList.find(v => v && v.up) || vpnList[0] || {};
+	const vpnAddr = Array.isArray(vpn0.addrs) && vpn0.addrs.length ? String(vpn0.addrs[0]).split('/')[0] : '';
 
 	const gw = status.gateway || {};
-	const vpnState = String(nodeSt.state || '').toUpperCase();
+	const vpnState = String(nodeSt.state || (vpn0.up ? 'RUNNING' : '')).toUpperCase();
 	const vpnRunning = vpnState === 'RUNNING';
 	const overallState = exp.state || nodeSt.state || (gw.connected ? 'ONLINE' : 'STOPPED');
+	const activeNodeId = id.node_id || wizard.node_id || nodeSt.node_id || '';
+	const activeNodeDisplay = id.node_name && activeNodeId
+		? (id.node_name + ' (' + activeNodeId + ')')
+		: (activeNodeId || '—');
+	const virtualIp = nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '—';
+	const ifaceName = nodeSt.tun_iface || vpn0.interface || rt.interface || '';
+	const driverName = id.driver || vpn0.driver || id.vpn_type || rt.vpn_type || '';
+	const ifaceDriver = [ifaceName, driverName].filter(Boolean).join(' / ') || '—';
+
+	let peersText = '—';
+	if (nodeSt.peers_total != null || nodeSt.peers_routed != null) {
+		peersText = String(nodeSt.peers_routed || 0) + ' / ' + String(nodeSt.peers_total || 0);
+	} else if (vpn0.peers_up != null || vpn0.peers != null) {
+		peersText = String(vpn0.peers_up || 0) + (vpn0.peers != null ? (' / ' + vpn0.peers) : '');
+	}
+
+	const hasNodeTraffic = nodeSt.tun_up || (nodeSt.rx_bytes != null && nodeSt.rx_bytes > 0) || (nodeSt.tx_bytes != null && nodeSt.tx_bytes > 0);
+	const rxBytes = hasNodeTraffic ? (nodeSt.rx_bytes || 0) : (vpn0.rx_bytes != null ? vpn0.rx_bytes : null);
+	const txBytes = hasNodeTraffic ? (nodeSt.tx_bytes || 0) : (vpn0.tx_bytes != null ? vpn0.tx_bytes : null);
+	const trafficText = (rxBytes != null || txBytes != null)
+		? (mynet.formatBytes(rxBytes || 0) + ' / ' + mynet.formatBytes(txBytes || 0))
+		: '—';
+
 	const children = [];
 
 	if (!wizard.logged_in || !wizard.node_configured) {
@@ -46,23 +95,19 @@ function renderStatusContent(res) {
 	}
 
 	children.push(mynet.section(_('Overview'), mynet.kvTable([
-		[_('Overall State'), mynet.badge(overallState, stateTone(overallState))],
-		[_('VPN Service'), mynet.badge(vpnRunning ? _('Running') : (vpnState || _('Stopped')), stateTone(vpnState || 'STOPPED'))],
+		[_('Overall State'), mynet.badge(stateLabel(overallState), stateTone(overallState))],
+		[_('VPN Service'), mynet.badge(vpnRunning ? _('Running') : stateLabel(vpnState || 'STOPPED'), stateTone(vpnState || 'STOPPED'))],
 		[_('Gateway'), E('span', {}, [
 			mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn'),
 			gw.gateway ? E('span', { style: 'margin-left:8px;color:#666;' }, String(gw.gateway)) : ''
 		])],
 		[_('Account'), wizard.user_email || id.user_email || _('Not signed in')],
 		[_('Tenant / Zone'), id.tenant_name || wizard.tenant_name || id.tenant_id || '—'],
-		[_('Active Node'), id.node_id || wizard.node_id || '—'],
-		[_('Virtual IP'), rt.virtual_ip || nodeSt.virtual_ip || '—'],
-		[_('Interface / Driver'), [rt.interface, rt.vpn_type || id.vpn_type].filter(Boolean).join(' / ') || '—'],
-		[_('Peers Online'), metrics.online_peers != null
-			? (String(metrics.online_peers) + (metrics.total_peers != null ? (' / ' + metrics.total_peers) : ''))
-			: '—'],
-		[_('Traffic (RX / TX)'), (metrics.rx_bytes != null || metrics.tx_bytes != null)
-			? (mynet.formatBytes(metrics.rx_bytes) + ' / ' + mynet.formatBytes(metrics.tx_bytes))
-			: '—']
+		[_('Active Node'), activeNodeDisplay],
+		[_('Virtual IP'), virtualIp],
+		[_('Interface / Driver'), ifaceDriver],
+		[_('Peers Online'), peersText],
+		[_('Traffic (RX / TX)'), trafficText]
 	])));
 
 	return E('div', {}, children);

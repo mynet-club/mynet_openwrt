@@ -103,3 +103,47 @@ test('no luasrc directory or legacy Lua/Guest files remain', () => {
     assert.equal(fs.existsSync(path.join(root, 'luasrc')), false);
     assert.equal(fs.existsSync(path.join(root, 'htdocs/luci-static/resources/mynet/js/mynet.js')), false);
 });
+
+test('po/zh-cn/mynet.po translates 100% of JS view, rpc.js, and menu.d strings', () => {
+    const poPath = path.join(root, 'po/zh-cn/mynet.po');
+    const poText = fs.readFileSync(poPath, 'utf8');
+    const translated = new Map();
+    for (const m of poText.matchAll(/^msgid\s+"((?:\\.|[^"\\])*)"\r?\nmsgstr\s+"((?:\\.|[^"\\])*)"/gm)) {
+        translated.set(m[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\'), m[2]);
+    }
+
+    const sources = [rpcPath, ...fs.readdirSync(viewDir).filter(f => f.endsWith('.js')).map(f => path.join(viewDir, f))];
+    const missing = [];
+    for (const file of sources) {
+        const txt = fs.readFileSync(file, 'utf8');
+        for (const m of txt.matchAll(/\b_\(\s*'((?:\\.|[^'\\])*)'\s*\)/g)) {
+            const s = m[1].replace(/\\'/g, "'");
+            if (!translated.get(s)) missing.push(`${path.basename(file)}: ${s}`);
+        }
+        for (const m of txt.matchAll(/\b_\(\s*"((?:\\.|[^"\\])*)"\s*\)/g)) {
+            const s = m[1].replace(/\\"/g, '"');
+            if (!translated.get(s)) missing.push(`${path.basename(file)}: ${s}`);
+        }
+    }
+    const menu = JSON.parse(fs.readFileSync(menuPath, 'utf8'));
+    for (const def of Object.values(menu)) {
+        if (def && def.title && !translated.get(def.title)) {
+            missing.push(`menu.d: ${def.title}`);
+        }
+    }
+    assert.deepEqual(missing, [], `missing zh-cn translations:\n${missing.join('\n')}`);
+});
+
+test('dashboard.js and node.js bind real mynetd node-status and metrics fields', () => {
+    const dash = fs.readFileSync(path.join(viewDir, 'dashboard.js'), 'utf8');
+    const node = fs.readFileSync(path.join(viewDir, 'node.js'), 'utf8');
+    assert.match(dash, /nodeSt\.overlay_ip/);
+    assert.match(dash, /nodeSt\.tun_iface/);
+    assert.match(dash, /nodeSt\.peers_routed/);
+    assert.match(dash, /nodeSt\.rx_bytes/);
+    assert.match(dash, /metrics\.vpn/);
+    assert.match(dash, /id\.driver/);
+    assert.match(node, /nodeSt\.overlay_ip/);
+    assert.match(node, /nodeSt\.tun_iface/);
+    assert.match(node, /id\.driver/);
+});

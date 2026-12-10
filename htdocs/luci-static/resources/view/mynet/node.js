@@ -13,10 +13,11 @@ return view.extend({
 		return Promise.all([
 			mynet.safe(mynet.raw.identity),
 			mynet.safe(mynet.raw.runtime),
+			mynet.safe(mynet.raw.experienceState),
 			mynet.safe(mynet.raw.nodes),
 			mynet.safe(mynet.raw.peerNames)
 		]).then(function(r) {
-			return { identity: r[0], runtime: r[1], nodes: r[2], peerNames: r[3] };
+			return { identity: r[0], runtime: r[1], exp: r[2], nodes: r[3], peerNames: r[4] };
 		});
 	},
 
@@ -38,6 +39,7 @@ return view.extend({
 
 		const id = data.identity.ok ? (data.identity.data || {}) : {};
 		const rt = data.runtime.ok ? (data.runtime.data || {}) : {};
+		const nodeSt = (data.exp && data.exp.ok && data.exp.data && data.exp.data.node) || {};
 		const nodes = data.nodes.ok ? (Array.isArray(data.nodes.data) ? data.nodes.data : (data.nodes.data && data.nodes.data.nodes) || []) : [];
 		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
 		const blocks = [];
@@ -59,12 +61,12 @@ return view.extend({
 
 		blocks.push(mynet.section(_('Active Node Identity'), [
 			mynet.kvTable([
-				[_('Node ID'), id.node_id || '—'],
+				[_('Node ID'), id.node_id || nodeSt.node_id || '—'],
 				[_('Tenant'), id.tenant_name || id.tenant_id || '—'],
-				[_('VPN Type'), id.vpn_type || rt.vpn_type || '—'],
-				[_('Virtual IP'), rt.virtual_ip || '—'],
-				[_('Interface'), rt.interface || '—'],
-				[_('Listen Port'), rt.listen_port != null ? String(rt.listen_port) : '—']
+				[_('VPN Type'), id.driver || id.vpn_type || rt.vpn_type || '—'],
+				[_('Virtual IP'), nodeSt.overlay_ip || rt.virtual_ip || '—'],
+				[_('Interface'), nodeSt.tun_iface || rt.interface || '—'],
+				[_('MTU'), nodeSt.mtu ? String(nodeSt.mtu) : '—']
 			]),
 			E('div', { style: 'margin-top:10px;' }, [prepareBtn])
 		]));
@@ -104,7 +106,7 @@ return view.extend({
 				nodeRows.push(E('div', { 'class': 'tr' }, [
 					E('div', { 'class': 'td' }, nid || '—'),
 					E('div', { 'class': 'td' }, String(n.name || n.node_name || peerMap[nid] || '—')),
-					E('div', { 'class': 'td' }, String(n.virtual_ip || n.vip || '—')),
+					E('div', { 'class': 'td' }, String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || '—')),
 					E('div', { 'class': 'td' }, [switchBtn])
 				]));
 			});
@@ -123,7 +125,7 @@ return view.extend({
 				return mynet.keys({
 					generate: true,
 					node_id: id.node_id || '',
-					vpn_type: id.vpn_type || 'gnb'
+					vpn_type: id.driver || id.vpn_type || 'gnb'
 				}).then(() => {
 					mynet.notify(_('New keypair generated and saved.'), 'info');
 					return this.refresh();
@@ -150,7 +152,7 @@ return view.extend({
 					private_hex: priv,
 					public_hex: pub,
 					node_id: id.node_id || '',
-					vpn_type: id.vpn_type || 'gnb'
+					vpn_type: id.driver || id.vpn_type || 'gnb'
 				}).then(() => {
 					privInput.value = '';
 					pubInput.value = '';

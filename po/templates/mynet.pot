@@ -1424,3 +1424,551 @@ msgstr ""
 #: view/mynet/node.htm
 msgid "node.conf saved, current node set to"
 msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd daemon is not reachable on 127.0.0.1:8096. Check service mynetd."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Request to mynetd timed out."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Another operation is already in progress. Please retry shortly."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Session expired or unauthorized. Please sign in again via Setup Wizard."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd returned invalid JSON."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd returned an unexpected response envelope."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Invalid parameter."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Upstream request failed."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd unavailable: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Ready"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Degraded"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Needs Configuration"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Needs Sign In"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Initializing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Unavailable"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Error"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Failed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Installed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Uninstalled"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Unknown"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not signed in: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Node not configured: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign in with your MyNet account to bind this router. "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Select a tenant and node to complete initial setup. "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Open Setup Wizard"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Overview"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Overall State"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Service"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Connected"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disconnected"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not signed in"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Tenant / Zone"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Interface / Driver"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Peers Online"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Traffic (RX / TX)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "succeeded"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Start VPN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Stop VPN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Restart VPN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply Routes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Dashboard"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN status, active node identity, and quick service controls via mynetd local API."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configuration bundle synced."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sync Config Bundle"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active Node Identity"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Tenant"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Type"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MTU"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No nodes available."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Switched active node to "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Optional public key hex"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Optional private key hex (write-only)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "New keypair generated and saved."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Generate Keypair"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Provide a private or public key hex to import."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Keys imported successfully."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Import Keys"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Node Keys"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Public Key Hex"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Private Key Hex"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Inspect node identity, switch nodes, sync configuration bundles, and manage node keys."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "(No log output)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Add Route"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Delete Route"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Destination CIDR is required."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Kernel route updated (runtime only)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Execute Route Change"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Applied configured OS routes and firewall rules."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply All Configured Routes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Refresh Logs"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Operations"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Control VPN service lifecycle, manage runtime kernel routes, and inspect daemon logs."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Service Control"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Reload"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Kernel Routes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Manual route changes apply to the current kernel runtime only and are not persisted across config re-applies."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Destination CIDR"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Gateway (via)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Device (dev)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Daemon Logs"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Lines:"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy policy updated."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable Proxy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Invalid JSON in proxy policy: "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy policy saved."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Save Policy JSON"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy Split-Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "UTC acceleration updated."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable UTC Acceleration"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Enable UTC Acceleration"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Peer"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Intent"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No UTC peers reported."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Updated UTC peer "
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Turn Off"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Turn On"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "UTC Acceleration"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Global Acceleration"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Daemon State"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Remote monitor policy updated."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable Remote Monitor"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Enable Remote Monitor"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Remote Monitor & Cloud Command Policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Allowed"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Plugins & Policies"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configure split-routing proxy policy, UTC TCP acceleration, and remote monitoring policy."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed out successfully."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign Out"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "1. Account Session"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed In"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not bound"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Bundle Downloaded"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Yes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Email and password are required."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed in successfully."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "1. Sign In to MyNet"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No tenants loaded"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "(Auto / Default)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Please select a tenant first."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active tenant/node updated."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Activate Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Connect workflow completed."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "One-Click Connect"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configuration applied and VPN started."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply & Start"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "2. Bind Node & Connect"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Driver"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Setup Wizard"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign in, bind this router to a MyNet node, and apply tunnel configuration."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Online"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Offline"
+msgstr ""

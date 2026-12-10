@@ -1922,3 +1922,551 @@ msgstr "通过 MyNet 云端远程监控节点状态、流量和告警。"
 #: view/mynet/proxy.htm
 msgid "Route traffic through GNB peers with policy-based split and DNS interception."
 msgstr "通过 GNB 对端节点进行基于策略的流量分流和 DNS 拦截。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd daemon is not reachable on 127.0.0.1:8096. Check service mynetd."
+msgstr "无法连接本机 127.0.0.1:8096 上的 mynetd 守护进程，请检查 mynetd 服务状态。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Request to mynetd timed out."
+msgstr "请求 mynetd 超时。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Another operation is already in progress. Please retry shortly."
+msgstr "已有其他操作正在执行，请稍后重试。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Session expired or unauthorized. Please sign in again via Setup Wizard."
+msgstr "会话已过期或未授权，请前往配置向导重新登录。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd returned invalid JSON."
+msgstr "mynetd 返回了无效的 JSON 数据。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd returned an unexpected response envelope."
+msgstr "mynetd 返回了非预期的响应格式。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Invalid parameter."
+msgstr "参数无效。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Upstream request failed."
+msgstr "上游请求失败。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "mynetd unavailable: "
+msgstr "mynetd 不可用："
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Ready"
+msgstr "就绪"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Degraded"
+msgstr "降级"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Needs Configuration"
+msgstr "待配置"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Needs Sign In"
+msgstr "待登录"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Initializing"
+msgstr "初始化中"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Unavailable"
+msgstr "不可用"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Error"
+msgstr "错误"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Failed"
+msgstr "失败"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Installed"
+msgstr "已安装"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Uninstalled"
+msgstr "未安装"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Unknown"
+msgstr "未知"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not signed in: "
+msgstr "未登录："
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Node not configured: "
+msgstr "节点未配置："
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign in with your MyNet account to bind this router. "
+msgstr "请登录 MyNet 账号以绑定此路由器。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Select a tenant and node to complete initial setup. "
+msgstr "请选择租户与节点以完成初始化配置。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Open Setup Wizard"
+msgstr "打开配置向导"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Overview"
+msgstr "概览"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Overall State"
+msgstr "总体状态"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Service"
+msgstr "VPN 服务"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Gateway"
+msgstr "网关"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Connected"
+msgstr "已连接"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disconnected"
+msgstr "未连接"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not signed in"
+msgstr "未登录"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Tenant / Zone"
+msgstr "租户 / 区域"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active Node"
+msgstr "当前节点"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Interface / Driver"
+msgstr "网卡 / 驱动"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Peers Online"
+msgstr "在线对端"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Traffic (RX / TX)"
+msgstr "流量（接收 / 发送）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "succeeded"
+msgstr "成功"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Start VPN"
+msgstr "启动 VPN"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Stop VPN"
+msgstr "停止 VPN"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Restart VPN"
+msgstr "重启 VPN"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply Routes"
+msgstr "应用路由"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Dashboard"
+msgstr "MyNet 仪表盘"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN status, active node identity, and quick service controls via mynetd local API."
+msgstr "通过 mynetd 本地接口查看 VPN 运行状态、当前节点身份并快速控制服务。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configuration bundle synced."
+msgstr "配置包已同步。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sync Config Bundle"
+msgstr "同步配置包"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active Node Identity"
+msgstr "当前节点身份"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Tenant"
+msgstr "租户"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Type"
+msgstr "VPN 类型"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MTU"
+msgstr "MTU"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No nodes available."
+msgstr "暂无可用节点。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Switched active node to "
+msgstr "已切换当前节点至 "
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active"
+msgstr "当前使用"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Optional public key hex"
+msgstr "可选：公钥十六进制字符串"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Optional private key hex (write-only)"
+msgstr "可选：私钥十六进制字符串（仅写入不回显）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "New keypair generated and saved."
+msgstr "已生成并保存新的密钥对。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Generate Keypair"
+msgstr "生成密钥对"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Provide a private or public key hex to import."
+msgstr "请填写要导入的私钥或公钥十六进制字符串。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Keys imported successfully."
+msgstr "密钥导入成功。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Import Keys"
+msgstr "导入密钥"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Node Keys"
+msgstr "节点密钥"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Public Key Hex"
+msgstr "公钥（Hex）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Private Key Hex"
+msgstr "私钥（Hex）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Node"
+msgstr "MyNet 节点管理"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Inspect node identity, switch nodes, sync configuration bundles, and manage node keys."
+msgstr "查看当前节点身份、切换节点、同步配置包及管理节点密钥。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "(No log output)"
+msgstr "（暂无日志输出）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Add Route"
+msgstr "添加路由"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Delete Route"
+msgstr "删除路由"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Destination CIDR is required."
+msgstr "目标网段 CIDR 不能为空。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Kernel route updated (runtime only)."
+msgstr "内核路由已更新（仅当前运行态生效）。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Execute Route Change"
+msgstr "执行路由变更"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Applied configured OS routes and firewall rules."
+msgstr "已应用系统路由与防火墙规则。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply All Configured Routes"
+msgstr "应用全部已配置路由"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Refresh Logs"
+msgstr "刷新日志"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Operations"
+msgstr "MyNet 运维管理"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Control VPN service lifecycle, manage runtime kernel routes, and inspect daemon logs."
+msgstr "控制 VPN 服务生命周期、管理运行态内核路由及查看守护进程日志。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Service Control"
+msgstr "VPN 服务控制"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Reload"
+msgstr "重载"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Kernel Routes"
+msgstr "内核路由"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Manual route changes apply to the current kernel runtime only and are not persisted across config re-applies."
+msgstr "手动路由变更仅对当前内核运行态生效，重新应用配置后不会持久化保留。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Destination CIDR"
+msgstr "目标 CIDR"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Gateway (via)"
+msgstr "网关（via）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Device (dev)"
+msgstr "网卡（dev）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Daemon Logs"
+msgstr "守护进程日志"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Lines:"
+msgstr "行数："
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy policy updated."
+msgstr "代理策略已更新。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable Proxy"
+msgstr "停用代理"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Invalid JSON in proxy policy: "
+msgstr "代理策略 JSON 格式无效："
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy policy saved."
+msgstr "代理策略已保存。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Save Policy JSON"
+msgstr "保存策略 JSON"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Proxy Split-Routing"
+msgstr "代理分流"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "UTC acceleration updated."
+msgstr "UTC 加速设置已更新。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable UTC Acceleration"
+msgstr "停用 UTC 加速"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Enable UTC Acceleration"
+msgstr "启用 UTC 加速"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Peer"
+msgstr "对端节点"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Intent"
+msgstr "策略意图"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No UTC peers reported."
+msgstr "暂无上报的 UTC 对端。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Updated UTC peer "
+msgstr "已更新 UTC 对端 "
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Turn Off"
+msgstr "关闭"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Turn On"
+msgstr "开启"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "UTC Acceleration"
+msgstr "UTC 加速"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Global Acceleration"
+msgstr "全局加速"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Daemon State"
+msgstr "守护进程状态"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Remote monitor policy updated."
+msgstr "远程监控策略已更新。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Disable Remote Monitor"
+msgstr "停用远程监控"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Enable Remote Monitor"
+msgstr "启用远程监控"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Remote Monitor & Cloud Command Policy"
+msgstr "远程监控与云端指令策略"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Policy"
+msgstr "策略"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Allowed"
+msgstr "已允许"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Plugins & Policies"
+msgstr "MyNet 插件与策略"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configure split-routing proxy policy, UTC TCP acceleration, and remote monitoring policy."
+msgstr "配置代理分流策略、UTC TCP 加速及远程监控策略。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed out successfully."
+msgstr "已退出登录。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign Out"
+msgstr "退出登录"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "1. Account Session"
+msgstr "1. 账号会话"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed In"
+msgstr "已登录"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Not bound"
+msgstr "未绑定"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Bundle Downloaded"
+msgstr "配置包已下载"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Yes"
+msgstr "是"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No"
+msgstr "否"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Email and password are required."
+msgstr "请填写邮箱和密码。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Signed in successfully."
+msgstr "登录成功。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "1. Sign In to MyNet"
+msgstr "1. 登录 MyNet"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "No tenants loaded"
+msgstr "未加载到租户"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "(Auto / Default)"
+msgstr "（自动 / 默认）"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Please select a tenant first."
+msgstr "请先选择一个租户。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Active tenant/node updated."
+msgstr "当前租户与节点已更新。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Activate Node"
+msgstr "激活节点"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Connect workflow completed."
+msgstr "一键连接流程已完成。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "One-Click Connect"
+msgstr "一键连接"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Configuration applied and VPN started."
+msgstr "配置已应用并启动 VPN。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Apply & Start"
+msgstr "应用并启动"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "2. Bind Node & Connect"
+msgstr "2. 绑定节点并连接"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "VPN Driver"
+msgstr "VPN 驱动"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "MyNet Setup Wizard"
+msgstr "MyNet 配置向导"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Sign in, bind this router to a MyNet node, and apply tunnel configuration."
+msgstr "登录账号、将此路由器绑定到 MyNet 节点并应用隧道配置。"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Online"
+msgstr "在线"
+
+#: htdocs/luci-static/resources/view/mynet/
+msgid "Offline"
+msgstr "离线"
