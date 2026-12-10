@@ -32,6 +32,8 @@ return view.extend({
 	},
 
 	render: function(data) {
+		this._activeTab = 'service';
+
 		const logPre = E('pre', {
 			style: 'max-height:360px;overflow:auto;padding:10px;background:#1e1e1e;color:#d4d4d4;border-radius:4px;font-size:12px;white-space:pre-wrap;'
 		}, this.formatLogs(data.logs));
@@ -62,6 +64,15 @@ return view.extend({
 				}).finally(() => { btn.disabled = false; });
 			})
 		}, label);
+
+		const servicePanel = [
+			E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;padding:8px 0;' }, [
+				svcButton('start', _('Start'), 'cbi-button-positive'),
+				svcButton('stop', _('Stop'), 'cbi-button-reset'),
+				svcButton('reload', _('Reload'), 'cbi-button-neutral'),
+				svcButton('restart', _('Restart'), 'cbi-button-action')
+			])
+		];
 
 		// Route management controls
 		const actionSel = E('select', { 'class': 'cbi-input-select', style: 'width:auto;' }, [
@@ -111,53 +122,54 @@ return view.extend({
 			})
 		}, _('Apply All Configured Routes'));
 
+		const routesPanel = [
+			E('p', { 'class': 'cbi-section-descr' }, _('Manual route changes apply to the current kernel runtime only and are not persisted across config re-applies.')),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Action')),
+				E('div', { 'class': 'cbi-value-field' }, [actionSel])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Destination CIDR')),
+				E('div', { 'class': 'cbi-value-field' }, [destInput])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Gateway (via)')),
+				E('div', { 'class': 'cbi-value-field' }, [viaInput])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Device (dev)')),
+				E('div', { 'class': 'cbi-value-field' }, [devInput])
+			]),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, ''),
+				E('div', { 'class': 'cbi-value-field' }, [routeSubmitBtn, routeApplyBtn])
+			])
+		];
+
 		const refreshLogBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-neutral',
 			style: 'margin-left:8px;',
 			click: ui.createHandlerFn(this, reloadLogs)
 		}, _('Refresh Logs'));
 
+		const logsPanel = [
+			E('div', { style: 'margin-bottom:8px;display:flex;align-items:center;gap:8px;' }, [
+				E('span', {}, _('Lines:')),
+				linesSelect,
+				refreshLogBtn
+			]),
+			logPre
+		];
+
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('MyNet Operations')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Control VPN service lifecycle, manage runtime kernel routes, and inspect daemon logs.')),
 			!data.status.ok ? mynet.daemonAlert(data.status.error) : '',
-			mynet.section(_('VPN Service Control'), E('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;' }, [
-				svcButton('start', _('Start'), 'cbi-button-positive'),
-				svcButton('stop', _('Stop'), 'cbi-button-reset'),
-				svcButton('reload', _('Reload'), 'cbi-button-neutral'),
-				svcButton('restart', _('Restart'), 'cbi-button-action')
-			])),
-			mynet.section(_('Kernel Routes'), [
-				E('p', { 'class': 'cbi-section-descr' }, _('Manual route changes apply to the current kernel runtime only and are not persisted across config re-applies.')),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Action')),
-					E('div', { 'class': 'cbi-value-field' }, [actionSel])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Destination CIDR')),
-					E('div', { 'class': 'cbi-value-field' }, [destInput])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Gateway (via)')),
-					E('div', { 'class': 'cbi-value-field' }, [viaInput])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Device (dev)')),
-					E('div', { 'class': 'cbi-value-field' }, [devInput])
-				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, ''),
-					E('div', { 'class': 'cbi-value-field' }, [routeSubmitBtn, routeApplyBtn])
-				])
-			]),
-			mynet.section(_('Daemon Logs'), [
-				E('div', { style: 'margin-bottom:8px;display:flex;align-items:center;gap:8px;' }, [
-					E('span', {}, _('Lines:')),
-					linesSelect,
-					refreshLogBtn
-				]),
-				logPre
-			])
+			mynet.tabs([
+				{ key: 'service', label: _('VPN Service Control'), content: servicePanel },
+				{ key: 'routes', label: _('Kernel Routes'), content: routesPanel },
+				{ key: 'logs', label: _('Daemon Logs'), content: logsPanel }
+			], this._activeTab, key => { this._activeTab = key; })
 		]);
 	}
 });

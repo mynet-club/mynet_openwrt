@@ -2470,3 +2470,35 @@ msgstr "在线"
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Offline"
 msgstr "离线"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Unnamed Node"
+msgstr "未命名节点"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copy ID"
+msgstr "复制 ID"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copied"
+msgstr "已复制"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Node ID copied."
+msgstr "节点 ID 已复制。"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copy failed."
+msgstr "复制失败。"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Account Session"
+msgstr "账号会话"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Bind Node & Connect"
+msgstr "绑定节点并连接"
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Please sign in first before binding a node."
+msgstr "请先登录账号，再绑定节点。"

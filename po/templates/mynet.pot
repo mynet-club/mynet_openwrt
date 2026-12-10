@@ -1972,3 +1972,35 @@ msgstr ""
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Offline"
 msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Unnamed Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copy ID"
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copied"
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Node ID copied."
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Copy failed."
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Account Session"
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Bind Node & Connect"
+msgstr ""
+
+#: htdocs/luci-static/resources/mynet/
+msgid "Please sign in first before binding a node."
+msgstr ""

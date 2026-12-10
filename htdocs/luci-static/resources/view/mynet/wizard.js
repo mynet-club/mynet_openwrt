@@ -13,9 +13,11 @@ return view.extend({
 		return Promise.all([
 			mynet.safe(mynet.raw.wizardState),
 			mynet.safe(mynet.raw.tenants),
-			mynet.safe(mynet.raw.nodes)
+			mynet.safe(mynet.raw.nodes),
+			mynet.safe(mynet.raw.identity),
+			mynet.safe(mynet.raw.peerNames)
 		]).then(function(r) {
-			return { wizard: r[0], tenants: r[1], nodes: r[2] };
+			return { wizard: r[0], tenants: r[1], nodes: r[2], identity: r[3], peerNames: r[4] };
 		});
 	},
 
@@ -36,11 +38,24 @@ return view.extend({
 			return mynet.daemonAlert(data.wizard.error);
 
 		const wiz = data.wizard.data || {};
+		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
+		const peerMap = data.peerNames && data.peerNames.ok ? (data.peerNames.data || {}) : {};
 		const tenants = data.tenants.ok ? (Array.isArray(data.tenants.data) ? data.tenants.data : (data.tenants.data && data.tenants.data.tenants) || []) : [];
 		const nodes = data.nodes.ok ? (Array.isArray(data.nodes.data) ? data.nodes.data : (data.nodes.data && data.nodes.data.nodes) || []) : [];
-		const blocks = [];
 
-		// 1. Account section
+		const nodeNameById = Object.assign({}, peerMap);
+		nodes.forEach(n => {
+			const nid = String(n.node_id || n.id || '');
+			const nname = String(n.name || n.node_name || '').trim();
+			if (nid && nname)
+				nodeNameById[nid] = nname;
+		});
+
+		const activeNodeId = id.node_id || wiz.node_id || '';
+		const activeNodeName = id.node_name || wiz.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '';
+
+		// Tab 1: Account session
+		let accountPanel;
 		if (wiz.logged_in) {
 			const logoutBtn = E('button', {
 				'class': 'btn cbi-button cbi-button-reset',
@@ -56,15 +71,15 @@ return view.extend({
 				})
 			}, _('Sign Out'));
 
-			blocks.push(mynet.section(_('1. Account Session'), [
+			accountPanel = [
 				mynet.kvTable([
 					[_('Status'), mynet.badge(_('Signed In'), 'ok')],
-					[_('Email'), wiz.user_email || '—'],
-					[_('Active Node'), wiz.node_id || _('Not bound')],
+					[_('Email'), wiz.user_email || id.user_email || '—'],
+					[_('Active Node'), activeNodeId ? mynet.nodeDisplay(activeNodeName, activeNodeId) : _('Not bound')],
 					[_('Bundle Downloaded'), mynet.badge(wiz.bundle_downloaded ? _('Yes') : _('No'), wiz.bundle_downloaded ? 'ok' : 'warn')]
 				]),
 				E('div', { style: 'margin-top:10px;' }, [logoutBtn])
-			]));
+			];
 		} else {
 			const emailInput = E('input', {
 				type: 'email',
@@ -92,6 +107,7 @@ return view.extend({
 					return mynet.wizardLogin(email, password).then(() => {
 						passInput.value = '';
 						mynet.notify(_('Signed in successfully.'), 'info');
+						this._activeTab = 'bind';
 						return this.refresh();
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
@@ -99,7 +115,7 @@ return view.extend({
 				})
 			}, _('Sign In'));
 
-			blocks.push(mynet.section(_('1. Sign In to MyNet'), [
+			accountPanel = [
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title' }, _('Email')),
 					E('div', { 'class': 'cbi-value-field' }, [emailInput])
@@ -112,19 +128,27 @@ return view.extend({
 					E('label', { 'class': 'cbi-value-title' }, ''),
 					E('div', { 'class': 'cbi-value-field' }, [loginBtn])
 				])
-			]));
+			];
 		}
 
-		// 2. Tenant / Node Binding
-		if (wiz.logged_in) {
+		// Tab 2: Tenant / Node Binding
+		let bindPanel;
+		if (!wiz.logged_in) {
+			bindPanel = [
+				E('div', { 'class': 'alert-message warning' }, _('Please sign in first before binding a node.'))
+			];
+		} else {
 			const tenantSelect = E('select', { 'class': 'cbi-input-select' },
 				tenants.length
 					? tenants.map(t => E('option', { value: String(t.id || t.tenant_id || t.name || '') }, String(t.name || t.tenant_name || t.id || '')))
 					: [E('option', { value: '' }, _('No tenants loaded'))]
 			);
 			const nodeOptions = [E('option', { value: '' }, _('(Auto / Default)'))].concat(
-				nodes.map(n => E('option', { value: String(n.node_id || n.id || '') },
-					(n.name || n.node_name ? (n.name || n.node_name) + ' (' + (n.node_id || n.id) + ')' : String(n.node_id || n.id || ''))))
+				nodes.map(n => {
+					const nid = String(n.node_id || n.id || '');
+					const label = String(n.name || n.node_name || peerMap[nid] || '').trim() || _('Unnamed Node');
+					return E('option', { value: nid }, label);
+				})
 			);
 			const nodeSelect = E('select', { 'class': 'cbi-input-select' }, nodeOptions);
 			const vpnSelect = E('select', { 'class': 'cbi-input-select' }, [
@@ -185,7 +209,7 @@ return view.extend({
 				})
 			}, _('Apply & Start'));
 
-			blocks.push(mynet.section(_('2. Bind Node & Connect'), [
+			bindPanel = [
 				E('div', { 'class': 'cbi-value' }, [
 					E('label', { 'class': 'cbi-value-title' }, _('Tenant / Zone')),
 					E('div', { 'class': 'cbi-value-field' }, [tenantSelect])
@@ -202,13 +226,17 @@ return view.extend({
 					E('label', { 'class': 'cbi-value-title' }, ''),
 					E('div', { 'class': 'cbi-value-field' }, [bindBtn, connectBtn, applyBtn])
 				])
-			]));
+			];
 		}
 
-		return E('div', {}, blocks);
+		return mynet.tabs([
+			{ key: 'account', label: wiz.logged_in ? _('Account Session') : _('Sign In'), content: accountPanel },
+			{ key: 'bind', label: _('Bind Node & Connect'), content: bindPanel }
+		], this._activeTab || 'account', key => { this._activeTab = key; });
 	},
 
 	render: function(data) {
+		this._activeTab = 'account';
 		this._container = E('div', {}, this.buildContent(data));
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('MyNet Setup Wizard')),

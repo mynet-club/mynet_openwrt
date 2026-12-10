@@ -171,6 +171,118 @@ function section(title, children) {
 	return E('div', { 'class': 'cbi-section' }, nodes);
 }
 
+function fallbackCopy(str) {
+	if (typeof document === 'undefined')
+		return false;
+	const ta = document.createElement('textarea');
+	ta.value = str;
+	ta.setAttribute('readonly', '');
+	ta.style.position = 'fixed';
+	ta.style.top = '-9999px';
+	document.body.appendChild(ta);
+	ta.select();
+	let ok = false;
+	try {
+		ok = document.execCommand('copy');
+	} catch (e) {
+		ok = false;
+	}
+	document.body.removeChild(ta);
+	return ok;
+}
+
+function copyText(text) {
+	const str = String(text || '');
+	if (!str)
+		return Promise.resolve(false);
+	if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+		return navigator.clipboard.writeText(str).then(() => true, () => fallbackCopy(str));
+	}
+	return Promise.resolve(fallbackCopy(str));
+}
+
+function nodeDisplay(name, id) {
+	const cleanName = String(name || '').trim();
+	const cleanId = String(id || '').trim();
+	if (!cleanName && !cleanId)
+		return '—';
+	const label = cleanName || _('Unnamed Node');
+	const children = [E('span', { style: 'font-weight:500;' }, label)];
+	if (cleanId) {
+		const copyBtn = E('button', {
+			type: 'button',
+			'class': 'btn cbi-button cbi-button-neutral',
+			style: 'margin-left:8px;padding:1px 8px;font-size:12px;line-height:1.4;',
+			title: cleanId,
+			click: function(ev) {
+				ev.preventDefault();
+				const btn = ev.currentTarget;
+				copyText(cleanId).then(function(ok) {
+					if (ok) {
+						const orig = btn.textContent;
+						btn.textContent = _('Copied');
+						setTimeout(function() { btn.textContent = orig; }, 1500);
+						notify(_('Node ID copied.'), 'info');
+					} else {
+						notify(_('Copy failed.'), 'warning');
+					}
+				});
+			}
+		}, _('Copy ID'));
+		children.push(copyBtn);
+	}
+	return E('span', { style: 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;' }, children);
+}
+
+function tabs(items, activeKey, onChange) {
+	const list = Array.isArray(items) ? items.filter(Boolean) : [];
+	if (!list.length)
+		return E('div', {});
+	let current = list.some(it => it.key === activeKey) ? activeKey : list[0].key;
+	const tabEls = [];
+	const panelEls = [];
+
+	function activate(key) {
+		current = key;
+		tabEls.forEach(function(entry) {
+			entry.el.className = entry.key === current ? 'cbi-tab' : 'cbi-tab-disabled';
+		});
+		panelEls.forEach(function(entry) {
+			entry.el.style.display = entry.key === current ? '' : 'none';
+		});
+		if (typeof onChange === 'function')
+			onChange(current);
+	}
+
+	const menu = E('ul', { 'class': 'cbi-tabmenu' }, list.map(function(it) {
+		const li = E('li', {
+			'class': it.key === current ? 'cbi-tab' : 'cbi-tab-disabled'
+		}, [
+			E('a', {
+				href: '#',
+				click: function(ev) {
+					ev.preventDefault();
+					activate(it.key);
+				}
+			}, it.label)
+		]);
+		tabEls.push({ key: it.key, el: li });
+		return li;
+	}));
+
+	const panels = list.map(function(it) {
+		const body = Array.isArray(it.content) ? it.content : (it.content ? [it.content] : []);
+		const panel = E('div', {
+			'class': 'cbi-tabcontainer',
+			style: it.key === current ? '' : 'display:none;'
+		}, body);
+		panelEls.push({ key: it.key, el: panel });
+		return panel;
+	});
+
+	return E('div', { 'class': 'cbi-section' }, [menu].concat(panels));
+}
+
 function daemonAlert(err) {
 	return E('div', { 'class': 'alert-message warning' }, [
 		E('strong', {}, _('mynetd unavailable: ')),
@@ -189,6 +301,9 @@ return baseclass.extend({
 	badge: badge,
 	kvTable: kvTable,
 	section: section,
+	copyText: copyText,
+	nodeDisplay: nodeDisplay,
+	tabs: tabs,
 	daemonAlert: daemonAlert,
 
 	status:           () => invoke(raw.status),

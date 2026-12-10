@@ -50,6 +50,7 @@ function renderStatusContent(res) {
 	const id = res.identity.ok ? (res.identity.data || {}) : {};
 	const rt = res.runtime.ok ? (res.runtime.data || {}) : {};
 	const metrics = res.metrics.ok ? (res.metrics.data || {}) : {};
+	const peerMap = res.peerNames && res.peerNames.ok ? (res.peerNames.data || {}) : {};
 	const vpnList = Array.isArray(metrics.vpn) ? metrics.vpn : [];
 	const vpn0 = vpnList.find(v => v && v.up) || vpnList[0] || {};
 	const vpnAddr = Array.isArray(vpn0.addrs) && vpn0.addrs.length ? String(vpn0.addrs[0]).split('/')[0] : '';
@@ -59,9 +60,8 @@ function renderStatusContent(res) {
 	const vpnRunning = vpnState === 'RUNNING';
 	const overallState = exp.state || nodeSt.state || (gw.connected ? 'ONLINE' : 'STOPPED');
 	const activeNodeId = id.node_id || wizard.node_id || nodeSt.node_id || '';
-	const activeNodeDisplay = id.node_name && activeNodeId
-		? (id.node_name + ' (' + activeNodeId + ')')
-		: (activeNodeId || '—');
+	const activeNodeName = id.node_name || wizard.node_name || (activeNodeId && peerMap[activeNodeId]) || '';
+	const activeNodeDisplay = mynet.nodeDisplay(activeNodeName, activeNodeId);
 	const virtualIp = nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '—';
 	const ifaceName = nodeSt.tun_iface || vpn0.interface || rt.interface || '';
 	const driverName = id.driver || vpn0.driver || id.vpn_type || rt.vpn_type || '';
@@ -124,9 +124,10 @@ return view.extend({
 			mynet.safe(mynet.raw.status),
 			mynet.safe(mynet.raw.identity),
 			mynet.safe(mynet.raw.runtime),
-			mynet.safe(mynet.raw.metrics)
+			mynet.safe(mynet.raw.metrics),
+			mynet.safe(mynet.raw.peerNames)
 		]).then(function(r) {
-			return { exp: r[0], status: r[1], identity: r[2], runtime: r[3], metrics: r[4] };
+			return { exp: r[0], status: r[1], identity: r[2], runtime: r[3], metrics: r[4], peerNames: r[5] };
 		});
 	},
 

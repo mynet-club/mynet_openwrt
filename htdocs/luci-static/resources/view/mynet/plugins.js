@@ -37,9 +37,7 @@ return view.extend({
 		if (!data.proxy.ok && !data.utc.ok && !data.remoteMonitor.ok)
 			return mynet.daemonAlert(data.proxy.error || data.utc.error || data.remoteMonitor.error);
 
-		const blocks = [];
-
-		// 1. Proxy Split-Routing Policy
+		// Tab 1: Proxy Split-Routing Policy
 		const proxy = data.proxy.ok ? (data.proxy.data || {}) : {};
 		const proxyPolicy = proxy.policy || proxy;
 		const proxyEnabled = !!proxyPolicy.enabled;
@@ -85,15 +83,15 @@ return view.extend({
 			})
 		}, _('Save Policy JSON'));
 
-		blocks.push(mynet.section(_('Proxy Split-Routing'), [
+		const proxyPanel = [
 			mynet.kvTable([
 				[_('Status'), mynet.badge(proxyEnabled ? _('Enabled') : _('Disabled'), proxyEnabled ? 'ok' : 'info')]
 			]),
 			E('div', { style: 'margin:10px 0;' }, [proxyArea]),
 			E('div', {}, [toggleProxyBtn, saveProxyBtn])
-		]));
+		];
 
-		// 2. UTC Acceleration
+		// Tab 2: UTC Acceleration
 		const utc = data.utc.ok ? (data.utc.data || {}) : {};
 		const utcEnabled = !!utc.enabled;
 		const pairs = data.utcPairs.ok ? (Array.isArray(data.utcPairs.data) ? data.utcPairs.data : (data.utcPairs.data && data.utcPairs.data.pairs) || []) : [];
@@ -127,6 +125,7 @@ return view.extend({
 		} else {
 			pairs.forEach(p => {
 				const pid = String(p.peer_id || p.node_id || '');
+				const pname = String(peerMap[pid] || p.name || p.node_name || '').trim();
 				const isOn = String(p.intent || '').toLowerCase() === 'on';
 				const nextIntent = isOn ? 'off' : 'on';
 				const pairBtn = E('button', {
@@ -135,7 +134,7 @@ return view.extend({
 						const btn = ev.currentTarget;
 						btn.disabled = true;
 						return mynet.utcPairSet(pid, nextIntent).then(() => {
-							mynet.notify(_('Updated UTC peer ') + pid + ' -> ' + nextIntent, 'info');
+							mynet.notify(_('Updated UTC peer ') + (pname || pid) + ' -> ' + nextIntent, 'info');
 							return this.refresh();
 						}).catch(err => {
 							mynet.notify(mynet.formatError(err), 'error');
@@ -144,23 +143,23 @@ return view.extend({
 				}, isOn ? _('Turn Off') : _('Turn On'));
 
 				pairRows.push(E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td' }, (peerMap[pid] ? (peerMap[pid] + ' (#' + pid + ')') : pid) || '—'),
+					E('div', { 'class': 'td' }, mynet.nodeDisplay(pname, pid)),
 					E('div', { 'class': 'td' }, mynet.badge(isOn ? 'on' : 'off', isOn ? 'ok' : 'info')),
 					E('div', { 'class': 'td' }, [pairBtn])
 				]));
 			});
 		}
 
-		blocks.push(mynet.section(_('UTC Acceleration'), [
+		const utcPanel = [
 			mynet.kvTable([
 				[_('Global Acceleration'), mynet.badge(utcEnabled ? _('Enabled') : _('Disabled'), utcEnabled ? 'ok' : 'info')],
 				[_('Daemon State'), utc.state || (utc.running ? _('Running') : '—')]
 			]),
 			E('div', { style: 'margin:10px 0;' }, [utcToggleBtn]),
 			E('div', { 'class': 'table' }, pairRows)
-		]));
+		];
 
-		// 3. Remote Monitor Policy
+		// Tab 3: Remote Monitor Policy
 		const rm = data.remoteMonitor.ok ? (data.remoteMonitor.data || {}) : {};
 		const rmEnabled = !!rm.enabled;
 		const rmBtn = E('button', {
@@ -177,17 +176,22 @@ return view.extend({
 			})
 		}, rmEnabled ? _('Disable Remote Monitor') : _('Enable Remote Monitor'));
 
-		blocks.push(mynet.section(_('Remote Monitor & Cloud Command Policy'), [
+		const remotePanel = [
 			mynet.kvTable([
 				[_('Policy'), mynet.badge(rmEnabled ? _('Allowed') : _('Disabled'), rmEnabled ? 'ok' : 'warn')]
 			]),
 			E('div', { style: 'margin-top:10px;' }, [rmBtn])
-		]));
+		];
 
-		return E('div', {}, blocks);
+		return mynet.tabs([
+			{ key: 'proxy', label: _('Proxy Split-Routing'), content: proxyPanel },
+			{ key: 'utc', label: _('UTC Acceleration'), content: utcPanel },
+			{ key: 'remote', label: _('Remote Monitor & Cloud Command Policy'), content: remotePanel }
+		], this._activeTab || 'proxy', key => { this._activeTab = key; });
 	},
 
 	render: function(data) {
+		this._activeTab = 'proxy';
 		this._container = E('div', {}, this.buildContent(data));
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('MyNet Plugins & Policies')),

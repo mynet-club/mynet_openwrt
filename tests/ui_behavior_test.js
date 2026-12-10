@@ -147,3 +147,28 @@ test('dashboard.js and node.js bind real mynetd node-status and metrics fields',
     assert.match(node, /nodeSt\.tun_iface/);
     assert.match(node, /id\.driver/);
 });
+
+test('non-dashboard views use horizontal tabs and nodeDisplay with Copy ID button', () => {
+    const { mod } = loadRpc();
+    const disp = mod.nodeDisplay('Office Router', '8283289760467957');
+    assert.equal(disp.children[0].children, 'Office Router');
+    assert.equal(disp.children[1].attrs.title, '8283289760467957');
+    assert.equal(disp.children[1].children, 'Copy ID');
+
+    const tabEl = mod.tabs([
+        { key: 'a', label: 'Tab A', content: [] },
+        { key: 'b', label: 'Tab B', content: [] }
+    ], 'b');
+    assert.equal(tabEl.children[0].attrs['class'], 'cbi-tabmenu');
+    assert.equal(tabEl.children[0].children[0].attrs['class'], 'cbi-tab-disabled');
+    assert.equal(tabEl.children[0].children[1].attrs['class'], 'cbi-tab');
+
+    for (const file of ['wizard.js', 'node.js', 'operations.js', 'plugins.js']) {
+        const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
+        assert.match(src, /mynet\.tabs\(/, `${file} must use horizontal tabs`);
+    }
+    for (const file of ['dashboard.js', 'wizard.js', 'node.js', 'plugins.js']) {
+        const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
+        assert.match(src, /mynet\.nodeDisplay\(/, `${file} must render nodes via mynet.nodeDisplay`);
+    }
+});
