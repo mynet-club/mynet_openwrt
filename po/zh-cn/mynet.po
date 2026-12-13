@@ -2399,6 +2399,9 @@ msgstr "是"
 msgid "No"
 msgstr "否"
 
+msgid "Node selected. Click \"One-Click Connect\" to download config and connect."
+msgstr "节点已绑定，请点击「一键连接」拉取配置并启动。"
+
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Email and password are required."
 msgstr "请填写邮箱和密码。"

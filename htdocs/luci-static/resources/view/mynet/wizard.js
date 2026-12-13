@@ -211,10 +211,12 @@ return view.extend({
 					return mynet.active({
 						tenant: tenantSelect.value,
 						node: nodeSelect.value,
-						setup_only: false,
+						setup_only: !wiz.node_configured,
 						vpn_type: vpnSelect.value
 					}).then(() => {
-						mynet.notify(_('Active tenant/node updated.'), 'info');
+						mynet.notify(!wiz.node_configured
+							? _('Node selected. Click "One-Click Connect" to download config and connect.')
+							: _('Active tenant/node updated.'), 'info');
 						return this.refresh();
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
