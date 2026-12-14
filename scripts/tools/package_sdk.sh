@@ -1,11 +1,13 @@
 #!/bin/sh
 # package_sdk.sh — 在自托管构建机（192.168.100.20, /opt/openwrt-sdk）上使用 OpenWrt SDK
-# 打包 luci-app-mynet（.ipk / .apk）与 mynet-agent（.ipk / .apk）。
+# 打包 luci-app-mynet / mynet-agent / mynet-gnb / mynet（.ipk / .apk）。
 #
 # 用法：
-#   sh scripts/tools/package_sdk.sh luci  24.10.8 x86-64 /tmp/out
 #   sh scripts/tools/package_sdk.sh luci  25.12.6 x86-64 /tmp/out
 #   sh scripts/tools/package_sdk.sh agent 25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
+#   sh scripts/tools/package_sdk.sh gnb   25.12.6 x86-64 /tmp/out /path/to/gnb_dir
+#   sh scripts/tools/package_sdk.sh meta  25.12.6 x86-64 /tmp/out
+#   sh scripts/tools/package_sdk.sh all   25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd /path/to/gnb_dir
 #
 # 环境变量：
 #   SDK_ROOT          默认 /opt/openwrt-sdk
@@ -16,11 +18,12 @@ PKG_KIND="${1:-}"
 SDK_VER="${2:-}"
 TARGET="${3:-}"
 OUT_DIR="${4:-}"
-MYNET_BIN="${5:-}"
-MYNETD_BIN="${6:-}"
+ARG5="${5:-}"
+ARG6="${6:-}"
+ARG7="${7:-}"
 
 if [ -z "$PKG_KIND" ] || [ -z "$SDK_VER" ] || [ -z "$TARGET" ] || [ -z "$OUT_DIR" ]; then
-  echo "用法: $0 <luci|agent> <23.05.6|24.10.8|25.12.6> <x86-64|armsr-armv8> <out_dir> [mynet_bin mynetd_bin]" >&2
+  echo "用法: $0 <luci|agent|gnb|meta|all> <23.05.6|24.10.8|25.12.6> <x86-64|armsr-armv8> <out_dir> [args...]" >&2
   exit 1
 fi
 
@@ -30,9 +33,29 @@ SDK_DIR="$SDK_ROOT/$SDK_VER/$TARGET"
 
 [ -d "$SDK_DIR" ] || { echo "✗ 找不到 SDK 目录: $SDK_DIR" >&2; exit 1; }
 
-PKG_NAME="luci-app-mynet"
+if [ "$PKG_KIND" = "all" ]; then
+  MYNET_BIN="$ARG5"
+  MYNETD_BIN="$ARG6"
+  GNB_DIR="$ARG7"
+  [ -f "$MYNET_BIN" ]  || { echo "✗ all 打包必须提供 mynet 二进制: $MYNET_BIN" >&2; exit 1; }
+  [ -f "$MYNETD_BIN" ] || { echo "✗ all 打包必须提供 mynetd 二进制: $MYNETD_BIN" >&2; exit 1; }
+  [ -d "$GNB_DIR" ]    || { echo "✗ all 打包必须提供 gnb 目录: $GNB_DIR" >&2; exit 1; }
+  sh "$0" luci  "$SDK_VER" "$TARGET" "$OUT_DIR"
+  sh "$0" agent "$SDK_VER" "$TARGET" "$OUT_DIR" "$MYNET_BIN" "$MYNETD_BIN"
+  sh "$0" gnb   "$SDK_VER" "$TARGET" "$OUT_DIR" "$GNB_DIR"
+  sh "$0" meta  "$SDK_VER" "$TARGET" "$OUT_DIR"
+  exit 0
+fi
+
+PKG_NAME=""
 ENABLE_LUCI=""
 ENABLE_AGENT=""
+ENABLE_GNB=""
+ENABLE_META=""
+MYNET_BIN=""
+MYNETD_BIN=""
+GNB_DIR=""
+
 case "$PKG_KIND" in
   luci)
     PKG_NAME="luci-app-mynet"
@@ -41,43 +64,76 @@ case "$PKG_KIND" in
   agent)
     PKG_NAME="mynet-agent"
     ENABLE_AGENT="m"
+    MYNET_BIN="$ARG5"
+    MYNETD_BIN="$ARG6"
     [ -f "$MYNET_BIN" ]  || { echo "✗ agent 打包必须提供 mynet 二进制: $MYNET_BIN" >&2; exit 1; }
     [ -f "$MYNETD_BIN" ] || { echo "✗ agent 打包必须提供 mynetd 二进制: $MYNETD_BIN" >&2; exit 1; }
     ;;
-  *) echo "✗ 未知包类型: $PKG_KIND（仅支持 luci|agent）" >&2; exit 1 ;;
+  gnb)
+    PKG_NAME="mynet-gnb"
+    ENABLE_GNB="m"
+    GNB_DIR="$ARG5"
+    [ -d "$GNB_DIR" ] || { echo "✗ gnb 打包必须提供 gnb 目录: $GNB_DIR" >&2; exit 1; }
+    for b in gnb gnb_ctl gnb_es gnb_crypto; do
+      [ -f "$GNB_DIR/$b" ] || { echo "✗ gnb 目录缺二进制: $GNB_DIR/$b" >&2; exit 1; }
+    done
+    ;;
+  meta)
+    PKG_NAME="mynet"
+    ENABLE_META="m"
+    ;;
+  *)
+    echo "✗ 未知包类型: $PKG_KIND（仅支持 luci|agent|gnb|meta|all）" >&2
+    exit 1
+    ;;
 esac
 
 REL="${MYNET_PKG_RELEASE:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 STAGE="$SDK_DIR/package/mynet-openwrt"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-cp -a "$ROOT/Makefile" "$ROOT/htdocs" "$ROOT/root" "$ROOT/scripts" "$ROOT/po" "$ROOT/tools" "$STAGE/"
+cp -a "$ROOT/Makefile" "$ROOT/versions.mk" "$ROOT/htdocs" "$ROOT/root" "$ROOT/scripts" "$ROOT/po" "$ROOT/tools" "$STAGE/"
 
 if [ "$PKG_KIND" = "agent" ]; then
   mkdir -p "$STAGE/files"
   cp -a "$MYNET_BIN"  "$STAGE/files/mynet"
   cp -a "$MYNETD_BIN" "$STAGE/files/mynetd"
   chmod 755 "$STAGE/files/mynet" "$STAGE/files/mynetd"
+elif [ "$PKG_KIND" = "gnb" ]; then
+  mkdir -p "$STAGE/files"
+  for b in gnb gnb_ctl gnb_es gnb_crypto; do
+    cp -a "$GNB_DIR/$b" "$STAGE/files/$b"
+    chmod 755 "$STAGE/files/$b"
+  done
 fi
 
-# 清理同包旧产物，防捞到历史版本（24.10 在 bin/packages，25.12 在 bin/targets/.../packages）
-find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) -delete 2>/dev/null || true
+# 清理同包旧产物，防捞到历史版本（meta 包名 mynet 需避免误删 mynet-agent / mynet-gnb）
+if [ "$PKG_KIND" = "meta" ]; then
+  find "$SDK_DIR/bin" -type f \( -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" \) -delete 2>/dev/null || true
+else
+  find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) -delete 2>/dev/null || true
+fi
 
 echo "▸ SDK=$SDK_VER/$TARGET PKG=$PKG_NAME MYNET_PKG_RELEASE=$REL"
 (
   cd "$SDK_DIR"
-  # 直接编译目标包（不触发 package/kernel/linux 全量 kmod 重打包）
   make -C "package/mynet-openwrt" \
     TOPDIR="$SDK_DIR" \
     MYNET_PKG_RELEASE="$REL" \
     "CONFIG_PACKAGE_luci-app-mynet=$ENABLE_LUCI" \
     "CONFIG_PACKAGE_mynet-agent=$ENABLE_AGENT" \
+    "CONFIG_PACKAGE_mynet-gnb=$ENABLE_GNB" \
+    "CONFIG_PACKAGE_mynet=$ENABLE_META" \
     V=s \
     compile
 )
 
 mkdir -p "$OUT_DIR"
-FOUND=$(find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) | sort)
+if [ "$PKG_KIND" = "meta" ]; then
+  FOUND=$(find "$SDK_DIR/bin" -type f \( -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" \) | sort)
+else
+  FOUND=$(find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) | sort)
+fi
 if [ -z "$FOUND" ]; then
   echo "✗ 构建完成但未在 $SDK_DIR/bin 找到 ${PKG_NAME}*.{ipk,apk}" >&2
   exit 1

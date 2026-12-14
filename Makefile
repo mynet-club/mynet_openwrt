@@ -1,7 +1,8 @@
 include $(TOPDIR)/rules.mk
+include $(CURDIR)/versions.mk
 
 PKG_NAME:=luci-app-mynet
-PKG_VERSION:=2.2.0
+PKG_VERSION:=$(MYNET_LUCI_VERSION)
 # opkg/apk 判「是不是升级」用的是 version-release。PKG_RELEASE 固定成 1 时，同一
 # 产品版本下的任何重建在包管理器眼里都是「已是最新」。CI 传入本次构建的单调序号
 # （git 提交计数：同提交可复现、跨提交递增）覆盖它；没传（本地手编）时退回 1。
@@ -23,6 +24,7 @@ endef
 define Package/luci-app-mynet/description
   MyNet VPN management interface for OpenWrt (23.05 / 24.10 / 25.12+).
   Pure LuCI JavaScript Views backed by rpcd ucode bridge and mynetd local API.
+  Compatible with mynet-agent >= $(MYNET_MIN_AGENT_VERSION), mynet-gnb >= $(MYNET_MIN_GNB_VERSION).
 endef
 
 # 运维配置必须声明为 conffiles，升级时保留设备侧改动。
@@ -119,6 +121,15 @@ define Package/luci-app-mynet/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -rf /etc/mynet/scripts/_src
+if ! uci -q get luci.mynet_nav >/dev/null 2>&1; then
+	uci -q batch <<-EOF
+		set luci.mynet_nav=mynet_nav
+		set luci.mynet_nav.proxy='1'
+		set luci.mynet_nav.utc='1'
+		set luci.mynet_nav.monitor='1'
+		commit luci
+	EOF
+fi
 rm -rf /tmp/luci-*
 touch -c /www/luci-static/resources/view/mynet/*.js /www/luci-static/resources/mynet/*.js 2>/dev/null || true
 /etc/init.d/rpcd restart 2>/dev/null || true
@@ -143,12 +154,14 @@ define Package/mynet-agent
   CATEGORY:=Network
   TITLE:=MyNet agent (mynetd transport-only)
   DEPENDS:=+libc
+  VERSION:=$(MYNET_AGENT_VERSION)-r$(PKG_RELEASE)
   # ⚠️ 不设 PKGARCH:=all。本包装的是编译产物 mynetd，架构相关。
 endef
 
 define Package/mynet-agent/description
   mynetd 纯通信层（心跳/WS/命令分派）+ mynet L6 执行器（唯一配置与路由写入者）。
   全平台统一走 Go mynet 执行器，零 Lua 依赖。
+  Upstream ref: mynet_agent@$(MYNET_AGENT_REF). Recommended: mynet-gnb >= $(MYNET_MIN_GNB_VERSION).
 endef
 
 define Package/mynet-agent/install
@@ -195,3 +208,61 @@ exit 0
 endef
 
 $(eval $(call BuildPackage,mynet-agent))
+
+# ── mynet-gnb：GNB 数据面四件套（可独立安装/升级）──
+define Package/mynet-gnb
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=MyNet GNB data plane suite
+  DEPENDS:=+libc
+  VERSION:=$(MYNET_GNB_VERSION)-r$(PKG_RELEASE)
+  # ⚠️ 不设 PKGARCH:=all。本包装的是 musl 编译产物，架构相关。
+endef
+
+define Package/mynet-gnb/description
+  MyNet GNB P2P VPN data plane binaries (gnb, gnb_ctl, gnb_es, gnb_crypto).
+  Installed under /etc/mynet/driver/gnb/bin/ for independent upgrades.
+  Upstream ref: mynet_gnb@$(MYNET_GNB_REF). Recommended: mynet-agent >= $(MYNET_MIN_AGENT_VERSION).
+endef
+
+define Package/mynet-gnb/install
+	$(INSTALL_DIR) $(1)/etc/mynet/driver/gnb/bin
+	@if [ ! -f ./files/gnb ] || [ ! -f ./files/gnb_ctl ] || [ ! -f ./files/gnb_es ] || [ ! -f ./files/gnb_crypto ]; then \
+		echo "ERROR: 缺 ./files/{gnb,gnb_ctl,gnb_es,gnb_crypto} —— mynet-gnb 包必须带四件套二进制，拒绝产出空壳包。" >&2; \
+		exit 1; \
+	fi
+	$(INSTALL_BIN) ./files/gnb $(1)/etc/mynet/driver/gnb/bin/gnb
+	$(INSTALL_BIN) ./files/gnb_ctl $(1)/etc/mynet/driver/gnb/bin/gnb_ctl
+	$(INSTALL_BIN) ./files/gnb_es $(1)/etc/mynet/driver/gnb/bin/gnb_es
+	$(INSTALL_BIN) ./files/gnb_crypto $(1)/etc/mynet/driver/gnb/bin/gnb_crypto
+endef
+
+$(eval $(call BuildPackage,mynet-gnb))
+
+# ── mynet：聚合元包（一键装齐全套；不锁定子包等值版本，允许后续单包独立升级）──
+define Package/mynet
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=MyNet VPN complete OpenWrt suite (meta-package)
+  DEPENDS:=+mynet-agent +mynet-gnb +luci-app-mynet
+  PKGARCH:=all
+  VERSION:=$(MYNET_META_VERSION)-r$(PKG_RELEASE)
+endef
+
+define Package/mynet/description
+  Meta-package installing mynet-agent, mynet-gnb, and luci-app-mynet together.
+  Sub-packages can still be upgraded independently after installation.
+  Validated refs: agent@$(MYNET_AGENT_REF) ($(MYNET_AGENT_VERSION)), gnb@$(MYNET_GNB_REF) ($(MYNET_GNB_VERSION)), luci ($(MYNET_LUCI_VERSION)).
+endef
+
+define Package/mynet/install
+	$(INSTALL_DIR) $(1)/usr/share/mynet
+	printf '{\n  "bundle_version": "%s",\n  "luci_version": "%s",\n  "agent_version": "%s",\n  "agent_ref": "%s",\n  "gnb_version": "%s",\n  "gnb_ref": "%s",\n  "min_agent_version": "%s",\n  "min_gnb_version": "%s"\n}\n' \
+		"$(MYNET_META_VERSION)" "$(MYNET_LUCI_VERSION)" \
+		"$(MYNET_AGENT_VERSION)" "$(MYNET_AGENT_REF)" \
+		"$(MYNET_GNB_VERSION)" "$(MYNET_GNB_REF)" \
+		"$(MYNET_MIN_AGENT_VERSION)" "$(MYNET_MIN_GNB_VERSION)" \
+		> $(1)/usr/share/mynet/openwrt-bundle.json
+endef
+
+$(eval $(call BuildPackage,mynet))
