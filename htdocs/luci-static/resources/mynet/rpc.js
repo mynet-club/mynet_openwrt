@@ -21,6 +21,8 @@ const METHODS = Object.freeze([
 	'peer-names',
 	'utc-status',
 	'utc-pairs',
+	'utc-relay-status',
+	'kernel-routes',
 	'wizard-login',
 	'wizard-logout',
 	'connect',
@@ -31,11 +33,14 @@ const METHODS = Object.freeze([
 	'switch-node',
 	'proxy-set',
 	'service',
+	'daemon-service',
 	'route-apply',
 	'remote-monitor-set',
 	'route-manage',
 	'utc-accel-set',
-	'utc-pair-set'
+	'utc-pair-set',
+	'utc-relay-toggle',
+	'utc-relay-config'
 ]);
 
 const ERROR_TEXT = {
@@ -48,6 +53,23 @@ const ERROR_TEXT = {
 	'bad-param': _('Invalid parameter.'),
 	'upstream': _('Upstream request failed.')
 };
+
+function ensureStyles() {
+	if (typeof document === 'undefined' || !document.head)
+		return;
+	if (document.getElementById('mynet-theme-css'))
+		return;
+	const baseHref = (typeof L !== 'undefined' && typeof L.resource === 'function')
+		? L.resource('mynet/css/mynet.css')
+		: '/luci-static/resources/mynet/css/mynet.css';
+	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r98';
+	const link = document.createElement('link');
+	link.id = 'mynet-theme-css';
+	link.rel = 'stylesheet';
+	link.href = href;
+	document.head.appendChild(link);
+}
+ensureStyles();
 
 function declare(method, params) {
 	const spec = { object: 'mynet', method: method };
@@ -73,6 +95,8 @@ const raw = {
 	peerNames:          declare('peer-names'),
 	utcStatus:          declare('utc-status'),
 	utcPairs:           declare('utc-pairs'),
+	utcRelayStatus:     declare('utc-relay-status'),
+	kernelRoutes:       declare('kernel-routes'),
 	wizardLogin:        declare('wizard-login', ['email', 'password']),
 	wizardLogout:       declare('wizard-logout'),
 	connect:            declare('connect'),
@@ -83,11 +107,14 @@ const raw = {
 	switchNode:         declare('switch-node', ['node_id']),
 	proxySet:           declare('proxy-set', ['policy']),
 	service:            declare('service', ['action']),
+	daemonService:      declare('daemon-service', ['action']),
 	routeApply:         declare('route-apply'),
 	remoteMonitorSet:   declare('remote-monitor-set', ['enabled']),
 	routeManage:        declare('route-manage', ['action', 'dest', 'via', 'dev']),
 	utcAccelSet:        declare('utc-accel-set', ['enabled']),
-	utcPairSet:         declare('utc-pair-set', ['peer_id', 'intent'])
+	utcPairSet:         declare('utc-pair-set', ['peer_id', 'intent']),
+	utcRelayToggle:     declare('utc-relay-toggle', ['enabled']),
+	utcRelayConfig:     declare('utc-relay-config', ['listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override'])
 };
 
 // ── L1 浏览器多级缓存（内存 + sessionStorage + 并发去重，写后自动失效）──
@@ -213,7 +240,67 @@ function cachedSafe(key, fn, ttlMs, opts) {
 }
 
 function notify(msg, type) {
-	ui.addNotification(null, E('p', String(msg)), type || 'info');
+	const tone = type || 'info';
+	const timeout = tone === 'error' ? 6000 : 3500;
+	if (typeof ui.addTimeLimitedNotification === 'function') {
+		ui.addTimeLimitedNotification(null, E('p', String(msg)), timeout, tone);
+		return;
+	}
+	const node = ui.addNotification(null, E('p', String(msg)), tone);
+	if (node && typeof setTimeout === 'function') {
+		setTimeout(function() {
+			if (node.parentNode)
+				node.parentNode.removeChild(node);
+		}, timeout);
+	}
+}
+
+function confirmAction(title, message, confirmLabel, tone) {
+	return new Promise(function(resolve) {
+		if (typeof ui.showModal !== 'function') {
+			resolve(typeof confirm === 'function' ? !!confirm(String(title || '') + '\n' + String(message || '')) : true);
+			return;
+		}
+		let settled = false;
+		const done = function(ok) {
+			if (settled)
+				return;
+			settled = true;
+			if (typeof ui.hideModal === 'function')
+				ui.hideModal();
+			resolve(ok);
+		};
+		const btnClass = tone === 'danger'
+			? 'btn cbi-button cbi-button-reset'
+			: 'btn cbi-button cbi-button-action';
+		ui.showModal(String(title || _('Confirm')), [
+			E('p', { 'class': 'mn-modal-msg' }, String(message || '')),
+			E('div', { 'class': 'right mn-modal-actions' }, [
+				E('button', {
+					'class': 'btn cbi-button cbi-button-neutral',
+					click: function() { done(false); }
+				}, _('Cancel')),
+				E('button', {
+					'class': btnClass,
+					click: function() { done(true); }
+				}, String(confirmLabel || _('OK')))
+			])
+		]);
+	});
+}
+
+function withBusy(btn, fn, busyLabel) {
+	const origText = btn ? btn.textContent : '';
+	if (btn) {
+		btn.disabled = true;
+		btn.textContent = busyLabel || _('Working...');
+	}
+	return Promise.resolve().then(fn).finally(function() {
+		if (btn) {
+			btn.disabled = false;
+			btn.textContent = origText;
+		}
+	});
 }
 
 function formatBytes(n) {
@@ -232,33 +319,54 @@ function formatBytes(n) {
 }
 
 function badge(label, tone) {
-	const colors = {
-		ok:   'background:#e6f4ea;color:#137333;border:1px solid #a8dab5;',
-		warn: 'background:#fef7e0;color:#b06000;border:1px solid #fdd663;',
-		err:  'background:#fce8e6;color:#c5221f;border:1px solid #f28b82;',
-		info: 'background:#e8f0fe;color:#1967d2;border:1px solid #aecbfa;'
-	};
-	return E('span', {
-		style: 'display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;' + (colors[tone] || colors.info)
-	}, String(label));
+	const valid = ['ok', 'warn', 'err', 'info', 'muted'];
+	const cls = valid.indexOf(tone) >= 0 ? tone : 'info';
+	return E('span', { 'class': 'mn-badge mn-badge-' + cls }, String(label));
+}
+
+function mono(text) {
+	const s = text == null ? '' : String(text).trim();
+	if (!s || s === '—')
+		return '—';
+	return E('span', { 'class': 'mn-mono' }, s);
 }
 
 function kvTable(rows) {
-	return E('div', { 'class': 'table' }, rows.map(function(row) {
+	return E('div', { 'class': 'table mn-kv' }, rows.map(function(row) {
 		return E('div', { 'class': 'tr' }, [
-			E('div', { 'class': 'td left', style: 'width:32%;font-weight:600;' }, row[0]),
-			E('div', { 'class': 'td left' }, (row[1] == null || row[1] === '') ? '—' : row[1])
+			E('div', { 'class': 'td left mn-kv-key' }, row[0]),
+			E('div', { 'class': 'td left mn-kv-val' }, (row[1] == null || row[1] === '') ? '—' : row[1])
 		]);
 	}));
 }
 
+function tableWrap(rows) {
+	return E('div', { 'class': 'mn-table-wrap' }, [
+		E('div', { 'class': 'table' }, rows)
+	]);
+}
+
+function emptyRow(colCount, message) {
+	const cells = [E('div', { 'class': 'td left mn-empty' }, String(message || ''))];
+	for (let i = 1; i < colCount; i++)
+		cells.push(E('div', { 'class': 'td left' }, ''));
+	return E('div', { 'class': 'tr' }, cells);
+}
+
+function actionBar(buttons, isFormFooter) {
+	return E('div', { 'class': isFormFooter ? 'mn-form-actions' : 'mn-actions' }, buttons);
+}
+
+function groupTitle(title, isFirst) {
+	return E('h4', { 'class': isFirst ? 'mn-group-title mn-group-title-first' : 'mn-group-title' }, title);
+}
+
 function section(title, children) {
-	const nodes = [E('h3', {}, title)];
-	if (Array.isArray(children))
-		nodes.push.apply(nodes, children);
-	else if (children)
-		nodes.push(children);
-	return E('div', { 'class': 'cbi-section' }, nodes);
+	const body = Array.isArray(children) ? children : (children ? [children] : []);
+	return E('div', { 'class': 'cbi-section' }, [
+		E('h3', {}, title),
+		E('div', { 'class': 'mn-section-body' }, body)
+	]);
 }
 
 function fallbackCopy(str) {
@@ -291,6 +399,29 @@ function copyText(text) {
 	return Promise.resolve(fallbackCopy(str));
 }
 
+function formatIp(val) {
+	if (val == null || val === '')
+		return '';
+	const s = String(val).split('/')[0].trim();
+	if (!s)
+		return '';
+	if (/^[0-9]+$/.test(s)) {
+		const n = Number(s);
+		if (isFinite(n) && n > 0 && n <= 4294967295) {
+			return ((n >>> 24) & 255) + '.' + ((n >>> 16) & 255) + '.' + ((n >>> 8) & 255) + '.' + (n & 255);
+		}
+	}
+	return s;
+}
+
+function extractPeerNames(res) {
+	if (!res || !res.ok || !res.data || typeof res.data !== 'object')
+		return {};
+	if (res.data.names && typeof res.data.names === 'object')
+		return res.data.names;
+	return res.data;
+}
+
 function shortNodeId(id) {
 	const s = String(id || '').trim();
 	if (!s)
@@ -300,7 +431,7 @@ function shortNodeId(id) {
 
 function nodeOptionLabel(name, id, ip) {
 	const cleanName = String(name || '').trim() || _('Unnamed Node');
-	const cleanIp = String(ip || '').split('/')[0].trim();
+	const cleanIp = formatIp(ip);
 	const shortId = shortNodeId(id);
 	const parts = [cleanName];
 	if (cleanIp)
@@ -313,26 +444,20 @@ function nodeOptionLabel(name, id, ip) {
 function nodeDisplay(name, id, ip) {
 	const cleanName = String(name || '').trim();
 	const cleanId = String(id || '').trim();
-	const cleanIp = String(ip || '').split('/')[0].trim();
+	const cleanIp = formatIp(ip);
 	if (!cleanName && !cleanId && !cleanIp)
 		return '—';
 	const label = cleanName || _('Unnamed Node');
-	const children = [E('span', { style: 'font-weight:500;' }, label)];
+	const children = [E('span', { 'class': 'mn-node-name' }, label)];
 	if (cleanIp) {
-		children.push(E('span', {
-			style: 'padding:1px 6px;border-radius:4px;background:#f1f3f4;color:#3c4043;font-family:monospace;font-size:12px;'
-		}, cleanIp));
+		children.push(E('span', { 'class': 'mn-node-ip' }, cleanIp));
 	}
 	if (cleanId) {
 		const shortId = shortNodeId(cleanId);
-		children.push(E('span', {
-			style: 'color:#80868b;font-family:monospace;font-size:12px;',
-			title: cleanId
-		}, shortId));
+		children.push(E('span', { 'class': 'mn-node-id', title: cleanId }, shortId));
 		const copyBtn = E('button', {
 			type: 'button',
-			'class': 'btn cbi-button cbi-button-neutral',
-			style: 'padding:1px 7px;font-size:11px;line-height:1.4;',
+			'class': 'btn cbi-button cbi-button-neutral mn-copy-btn',
 			title: cleanId,
 			click: function(ev) {
 				ev.preventDefault();
@@ -351,7 +476,7 @@ function nodeDisplay(name, id, ip) {
 		}, _('Copy'));
 		children.push(copyBtn);
 	}
-	return E('span', { style: 'display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;' }, children);
+	return E('span', { 'class': 'mn-node' }, children);
 }
 
 function tabs(items, activeKey, onChange) {
@@ -393,14 +518,14 @@ function tabs(items, activeKey, onChange) {
 	const panels = list.map(function(it) {
 		const body = Array.isArray(it.content) ? it.content : (it.content ? [it.content] : []);
 		const panel = E('div', {
-			'class': 'cbi-tabcontainer',
+			'class': 'cbi-tabcontainer mn-tab-panel',
 			style: it.key === current ? '' : 'display:none;'
 		}, body);
 		panelEls.push({ key: it.key, el: panel });
 		return panel;
 	});
 
-	return E('div', { 'class': 'cbi-section' }, [menu].concat(panels));
+	return E('div', { 'class': 'cbi-section mn-tabs-section' }, [menu].concat(panels));
 }
 
 function daemonAlert(err) {
@@ -413,17 +538,27 @@ function daemonAlert(err) {
 return baseclass.extend({
 	METHODS: METHODS,
 	raw: raw,
+	ensureStyles: ensureStyles,
 	formatError: formatError,
 	unwrap: unwrap,
 	safe: safe,
 	cachedSafe: cachedSafe,
 	invalidateCache: invalidateCache,
 	notify: notify,
+	confirmAction: confirmAction,
+	withBusy: withBusy,
 	formatBytes: formatBytes,
 	badge: badge,
+	mono: mono,
 	kvTable: kvTable,
+	tableWrap: tableWrap,
+	emptyRow: emptyRow,
+	actionBar: actionBar,
+	groupTitle: groupTitle,
 	section: section,
 	copyText: copyText,
+	formatIp: formatIp,
+	extractPeerNames: extractPeerNames,
 	shortNodeId: shortNodeId,
 	nodeOptionLabel: nodeOptionLabel,
 	nodeDisplay: nodeDisplay,
@@ -446,6 +581,8 @@ return baseclass.extend({
 	peerNames:        () => invoke(raw.peerNames),
 	utcStatus:        () => invoke(raw.utcStatus),
 	utcPairs:         () => invoke(raw.utcPairs),
+	utcRelayStatus:   () => invoke(raw.utcRelayStatus),
+	kernelRoutes:     () => invoke(raw.kernelRoutes),
 
 	wizardLogin:      (email, password) => mutate(raw.wizardLogin, String(email || ''), String(password || '')),
 	wizardLogout:     () => mutate(raw.wizardLogout),
@@ -468,6 +605,7 @@ return baseclass.extend({
 	switchNode:       (nodeId) => mutate(raw.switchNode, String(nodeId || '')),
 	proxySet:         (policyObj) => mutate(raw.proxySet, typeof policyObj === 'string' ? policyObj : JSON.stringify(policyObj || {})),
 	service:          (action) => mutate(raw.service, String(action || '')),
+	daemonService:    (action) => mutate(raw.daemonService, String(action || '')),
 	routeApply:       () => mutate(raw.routeApply),
 	remoteMonitorSet: (enabled) => mutate(raw.remoteMonitorSet, enabled ? 'true' : 'false'),
 	routeManage:      (opts) => mutate(raw.routeManage,
@@ -477,5 +615,13 @@ return baseclass.extend({
 		(opts && opts.dev) || ''
 	),
 	utcAccelSet:      (enabled) => mutate(raw.utcAccelSet, enabled ? 'true' : 'false'),
-	utcPairSet:       (peerId, intent) => mutate(raw.utcPairSet, String(peerId || ''), String(intent || ''))
+	utcPairSet:       (peerId, intent) => mutate(raw.utcPairSet, String(peerId || ''), String(intent || '')),
+	utcRelayToggle:   (enabled) => mutate(raw.utcRelayToggle, enabled ? 'true' : 'false'),
+	utcRelayConfig:   (opts) => mutate(raw.utcRelayConfig,
+		opts && opts.listen_port != null && opts.listen_port !== '' ? String(opts.listen_port) : '',
+		opts && opts.bandwidth_mbps != null && opts.bandwidth_mbps !== '' ? String(opts.bandwidth_mbps) : '',
+		opts && opts.max_pairs != null && opts.max_pairs !== '' ? String(opts.max_pairs) : '',
+		opts && opts.ipv4_external_port != null && opts.ipv4_external_port !== '' ? String(opts.ipv4_external_port) : '',
+		opts && opts.ipv4_host_override != null ? String(opts.ipv4_host_override) : ''
+	)
 });

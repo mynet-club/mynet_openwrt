@@ -55,7 +55,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table has thirty-one entries', () => assert.equal(Object.keys(bridge().methods).length, 31));
+test('method table has thirty-six entries', () => assert.equal(Object.keys(bridge().methods).length, 36));
 test('cloud-nodes gets /api/v1/config/cloud', () => {
     const b = bridge('{"success":true,"data":{"nodes":[{"node_id":"1","node_name":"n1"}],"total":1}}');
     const res = b.methods['cloud-nodes'].call({});
@@ -138,6 +138,20 @@ test('utc-pair-set validates peer_id and intent before PUT', () => {
     assert.match(b.commands[0], /\/api\/v1\/utc\/pairs\/3722810996882027/);
     assert.match(b.commands[0], /"intent":"on"/);
 });
+test('utc-relay-status, utc-relay-toggle, and utc-relay-config enforce types and omit empty fields', () => {
+    const b = bridge();
+    b.methods['utc-relay-status'].call({});
+    assert.match(b.commands[0], /\/api\/v1\/utc\/relay\/status/);
+    b.methods['utc-relay-toggle'].call({ args: { enabled: 'true' } });
+    assert.match(b.commands[1], /-X PUT/);
+    assert.match(b.commands[1], /"enabled":true/);
+    assert.equal(b.methods['utc-relay-config'].call({ args: { listen_port: 'abc' } }).success, false);
+    b.methods['utc-relay-config'].call({ args: { listen_port: '4433', bandwidth_mbps: '50', max_pairs: '', ipv4_external_port: '' } });
+    assert.match(b.commands[2], /\/api\/v1\/utc\/relay\/config/);
+    assert.match(b.commands[2], /"listen_port":4433/);
+    assert.match(b.commands[2], /"bandwidth_mbps":50/);
+    assert.doesNotMatch(b.commands[2], /max_pairs/);
+});
 test('L2 rpcd cache hits within TTL, expires after TTL, and clears on POST/PUT', () => {
     const b = bridge('{"success":true,"data":{"nodes":[],"total":0}}');
     b.methods['cloud-nodes'].call({});
@@ -150,4 +164,41 @@ test('L2 rpcd cache hits within TTL, expires after TTL, and clears on POST/PUT',
     assert.equal(b.commands.length, 3);
     b.methods['cloud-nodes'].call({});
     assert.equal(b.commands.length, 4);
+});
+test('kernel-routes parses ip -4 route show output including special route types', () => {
+    const rawRoutes = 'default via 192.168.0.1 dev eth0 proto static metric 10\n10.182.0.0/16 dev gnb_tun_16 proto kernel scope link\n10.88.0.0/24 via 10.182.0.1 dev gnb_tun_16 metric 50\nblackhole 198.51.100.0/24 proto static';
+    const commands = [];
+    const context = {
+        popen(cmd) {
+            commands.push(cmd);
+            return { read: () => rawRoutes, close: () => 0 };
+        },
+        time: () => 1000,
+        trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
+        sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
+        substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
+        split: (s, sep) => s.split(sep),
+        match: (s, re) => s.match(re), length: v => v.length, push: (a, ...v) => a.push(...v),
+    };
+    const methods = vm.runInNewContext(`(function(){${source}})()`, context).mynet;
+    const res = methods['kernel-routes'].call({});
+    assert.equal(res.success, true);
+    assert.equal(res.data.routes.length, 4);
+    assert.equal(res.data.routes[0].dest, 'default');
+    assert.equal(res.data.routes[0].via, '192.168.0.1');
+    assert.equal(res.data.routes[0].dev, 'eth0');
+    assert.equal(res.data.routes[0].metric, '10');
+    assert.equal(res.data.routes[1].dev, 'gnb_tun_16');
+    assert.equal(res.data.routes[3].type, 'blackhole');
+    assert.equal(res.data.routes[3].dest, '198.51.100.0/24');
+    assert.equal(res.data.routes[3].proto, 'static');
+    assert.match(commands[0], /ip -4 route show/);
+});
+test('daemon-service enforces start/stop/restart whitelist via /etc/init.d/mynetd', () => {
+    const b = bridge();
+    assert.equal(b.methods['daemon-service'].call({ args: { action: 'reload;id' } }).success, false);
+    assert.equal(b.commands.length, 0);
+    const ok = b.methods['daemon-service'].call({ args: { action: 'restart' } });
+    assert.equal(ok.success, true);
+    assert.match(b.commands[0], /^\/etc\/init\.d\/mynetd restart/);
 });

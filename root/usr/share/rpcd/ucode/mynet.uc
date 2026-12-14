@@ -29,7 +29,7 @@ let CACHE = {};
 // 固定方法表：只读映射；argv 逐动作写死（不接受任意 argv）
 // 写侧 body 白名单与 mynetd localapi handler 的实际字段逐一对齐。
 const TABLE = {
-	// 读（16）
+	// 读（18）
 	status:               { m: 'get',  p: '/api/v1/status', ttl: 5 },
 	'node-status':        { m: 'get',  p: '/api/v1/node-status', ttl: 5 },
 	nodes:                { m: 'get',  p: '/api/v1/nodes', ttl: 10 },
@@ -45,8 +45,10 @@ const TABLE = {
 	'peer-names':         { m: 'get',  p: '/api/v1/peers/names', ttl: 30 },
 	'utc-status':         { m: 'get',  p: '/api/v1/utc/status', ttl: 5 },
 	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs', ttl: 10 },
+	'utc-relay-status':   { m: 'get',  p: '/api/v1/utc/relay/status', ttl: 5 },
+	'kernel-routes':      { m: 'get',  localCmd: 'ip -4 route show', ttl: 3 },
 	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
-	// 写（15）
+	// 写（17）
 	'wizard-login':       { m: 'post', p: '/api/v1/wizard/login',  body: [ 'email', 'password' ], required: [ 'email', 'password' ] },
 	'wizard-logout':      { m: 'post', p: '/api/v1/wizard/logout' },
 	connect:              { m: 'post', p: '/api/v1/config/connect' },
@@ -63,15 +65,23 @@ const TABLE = {
 	'route-apply':        { m: 'post', p: '/api/v1/command', fixedArgv: [ 'apply', '--auto' ] },
 	// route-manage：白名单参数受控的 OS 路由增删（Go mynet route add|del，不接受任意 argv）
 	'route-manage':       { m: 'post', p: '/api/v1/command', routeManage: true },
-	// UTC 全局开关与单对端 TCP 意图开关
+	// UTC 全局开关、单对端 TCP 意图开关、个人 Relay Edge 共享开关与配置
 	'utc-accel-set':      { m: 'put',  p: '/api/v1/utc/acceleration', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
 	'utc-pair-set':       { m: 'put',  p: '/api/v1/utc/pairs/', utcPair: true },
+	'utc-relay-toggle':   { m: 'put',  p: '/api/v1/utc/relay/toggle', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
+	'utc-relay-config':   { m: 'post', p: '/api/v1/utc/relay/config', body: [ 'listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override' ], intBody: [ 'listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port' ], omitEmpty: true },
 	// service：mynetd 统一经 mynet 执行器，白名单 = start|stop|reload|restart（状态请用 status/runtime）
 	service:              { m: 'post', p: '/api/v1/command', argv: {
 		start:   [ 'service', 'start',   'gnb' ],
 		stop:    [ 'service', 'stop',    'gnb' ],
 		reload:  [ 'service', 'reload',  'gnb' ],
 		restart: [ 'service', 'restart', 'gnb' ]
+	} },
+	// daemon-service：由 rpcd 直接调用固定 OpenWrt init 脚本启停 mynetd（mynetd 停止时仍可拉起）
+	'daemon-service':     { m: 'post', localActionCmd: {
+		start:   '/etc/init.d/mynetd start',
+		stop:    '/etc/init.d/mynetd stop',
+		restart: '/etc/init.d/mynetd restart'
 	} }
 };
 
@@ -86,6 +96,60 @@ function call(name, req) {
 		const hit = CACHE[name];
 		if (hit && (now - hit.ts) < e.ttl)
 			return hit.val;
+	}
+	if (e.localActionCmd) {
+		const act = args.action != null ? args.action : '';
+		const actCmd = e.localActionCmd[act];
+		if (actCmd == null)
+			return { success: false, error: 'bad-param', detail: 'action' };
+		let dr;
+		try { dr = run(actCmd + ' 2>&1'); }
+		catch (derr) { return { success: false, error: 'upstream', detail: 'daemon-service failed' }; }
+		CACHE = {};
+		if (dr.code !== 0)
+			return { success: false, error: 'upstream', detail: substr(dr.out != '' ? dr.out : ('mynetd ' + act + ' failed'), 0, 200) };
+		return { success: true, data: { action: act, output: dr.out } };
+	}
+	if (e.localCmd) {
+		let lr;
+		try { lr = run(e.localCmd); }
+		catch (lerr) { return { success: false, error: 'upstream', detail: 'kernel-routes failed' }; }
+		if (lr.code !== 0)
+			return { success: false, error: 'upstream', detail: 'ip route failed' };
+		const lines = lr.out != '' ? split(lr.out, '\n') : [];
+		const routes = [];
+		const routeTypes = {
+			blackhole: true, unreachable: true, prohibit: true, throw: true,
+			unicast: true, local: true, broadcast: true, anycast: true, multicast: true, nat: true
+		};
+		for (let li = 0; li < length(lines); li++) {
+			const ln = trim(lines[li]);
+			if (ln == '')
+				continue;
+			const parts = split(ln, /\s+/);
+			let startIdx = 1;
+			let rtype = '';
+			let dest = parts[0] != null ? parts[0] : '';
+			if (routeTypes[dest] && length(parts) >= 2) {
+				rtype = dest;
+				dest = parts[1];
+				startIdx = 2;
+			}
+			const rec = { dest: dest, type: rtype, via: '', dev: '', proto: '', scope: '', metric: '', raw: ln };
+			for (let pi = startIdx; pi < length(parts) - 1; pi++) {
+				const k = parts[pi];
+				if (k == 'via') { rec.via = parts[pi + 1]; pi++; }
+				else if (k == 'dev') { rec.dev = parts[pi + 1]; pi++; }
+				else if (k == 'proto') { rec.proto = parts[pi + 1]; pi++; }
+				else if (k == 'scope') { rec.scope = parts[pi + 1]; pi++; }
+				else if (k == 'metric') { rec.metric = parts[pi + 1]; pi++; }
+			}
+			push(routes, rec);
+		}
+		const env = { success: true, data: { routes: routes } };
+		if (e.ttl > 0)
+			CACHE[name] = { ts: now, val: env };
+		return env;
 	}
 	let url = API + e.p;
 
@@ -153,6 +217,8 @@ function call(name, req) {
 				if (args[fld] == null)
 					continue;
 				let v = args[fld];
+				if (e.omitEmpty && trim('' + v) == '')
+					continue;
 				if (e.jsonArg == fld) {
 					let d2 = null;
 					try { d2 = json(v); } catch (je) { d2 = null; }
@@ -179,6 +245,16 @@ function call(name, req) {
 						data[bf] = false;
 					else
 						return { success: false, error: 'bad-param', detail: bf };
+				}
+			}
+			const ints = e.intBody != null ? e.intBody : [];
+			for (let i2 = 0; i2 < length(ints); i2++) {
+				const inf = ints[i2];
+				if (data[inf] != null) {
+					const iv = trim('' + data[inf]);
+					if (!match(iv, /^[0-9]{1,6}$/))
+						return { success: false, error: 'bad-param', detail: inf };
+					data[inf] = +iv;
 				}
 			}
 		}
@@ -238,6 +314,8 @@ const methods = {
 	'peer-names':         { call: (req) => call('peer-names', req) },
 	'utc-status':         { call: (req) => call('utc-status', req) },
 	'utc-pairs':          { call: (req) => call('utc-pairs', req) },
+	'utc-relay-status':   { call: (req) => call('utc-relay-status', req) },
+	'kernel-routes':      { call: (req) => call('kernel-routes', req) },
 	logs:                 { args: { lines: 'lines' }, call: (req) => call('logs', req) },
 	'wizard-login':       { args: { email: 'email', password: 'password' }, call: (req) => call('wizard-login', req) },
 	'wizard-logout':      { call: (req) => call('wizard-logout', req) },
@@ -253,7 +331,10 @@ const methods = {
 	'remote-monitor-set': { args: { enabled: 'enabled' }, call: (req) => call('remote-monitor-set', req) },
 	'utc-accel-set':      { args: { enabled: 'enabled' }, call: (req) => call('utc-accel-set', req) },
 	'utc-pair-set':       { args: { peer_id: 'peer_id', intent: 'intent' }, call: (req) => call('utc-pair-set', req) },
-	service:              { args: { action: 'action' }, call: (req) => call('service', req) }
+	'utc-relay-toggle':   { args: { enabled: 'enabled' }, call: (req) => call('utc-relay-toggle', req) },
+	'utc-relay-config':   { args: { listen_port: 'listen_port', bandwidth_mbps: 'bandwidth_mbps', max_pairs: 'max_pairs', ipv4_external_port: 'ipv4_external_port', ipv4_host_override: 'ipv4_host_override' }, call: (req) => call('utc-relay-config', req) },
+	service:              { args: { action: 'action' }, call: (req) => call('service', req) },
+	'daemon-service':     { args: { action: 'action' }, call: (req) => call('daemon-service', req) }
 };
 
 return { mynet: methods };

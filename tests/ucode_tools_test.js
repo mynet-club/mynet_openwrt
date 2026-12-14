@@ -168,9 +168,12 @@ test('optimize_gnb_conntrack.uc writes valid fw4 chain drop-in and sysctl rules'
 		fs.writeFileSync(sysctlConf, '# base\n');
 
 		fs.writeFileSync(path.join(bin, 'id'), '#!/bin/sh\necho 0\n');
-		fs.writeFileSync(path.join(bin, 'netstat'), '#!/bin/sh\necho "udp 0 0 0.0.0.0:9016 0.0.0.0:* 123/gnb"\n');
+		const nftCalls = path.join(tmp, 'nft_calls.txt');
+		fs.writeFileSync(path.join(bin, 'netstat'), '#!/bin/sh\necho "udp 0 0 0.0.0.0:90 0.0.0.0:* 123/gnb"\necho "udp 0 0 0.0.0.0:8998 0.0.0.0:* 124/gnb_es"\n');
 		fs.writeFileSync(path.join(bin, 'nft'), `#!/bin/sh
+echo "$*" >> "${nftCalls}"
 if [ "$1" = "list" ] && [ "$2" = "table" ]; then echo "masquerade"; fi
+if [ "$1" = "list" ] && [ "$2" = "chain" ]; then echo "udp dport 9016 notrack"; fi
 exit 0
 `);
 		fs.writeFileSync(path.join(bin, 'sysctl'), '#!/bin/sh\nexit 0\n');
@@ -190,9 +193,12 @@ exit 0
 		assert.equal(res.status, 0, res.stderr);
 		const dropin = fs.readFileSync(path.join(dropinDir, '90-mynet-gnb-notrack.nft'), 'utf8');
 		assert.match(dropin, /chain raw_prerouting \{/);
-		assert.match(dropin, /udp dport 9016 notrack/);
+		assert.match(dropin, /udp dport 90 notrack/);
+		assert.doesNotMatch(dropin, /8998/, 'must not include gnb_es port');
 		assert.match(dropin, /chain raw_output \{/);
 		assert.doesNotMatch(dropin, /add rule inet fw4/);
+		const nftLog = fs.readFileSync(nftCalls, 'utf8');
+		assert.match(nftLog, /add rule inet fw4 raw_prerouting udp dport 90 notrack/, 'port 90 must not be shadowed by 9016');
 		const sysctlText = fs.readFileSync(sysctlConf, 'utf8');
 		assert.match(sysctlText, /nf_conntrack_udp_timeout=15/);
 		assert.match(sysctlText, /nf_conntrack_tcp_timeout_established=3600/);
@@ -272,6 +278,14 @@ open(p, 'w').write(json.dumps(s))
 		assert.equal(st.config['firewall.mynet_include.path'], path.join(home, 'scripts/firewall.mynet.include'));
 		assert.equal(st.config['firewall.zone_0.name'], 'mynet');
 
+		// nat with missing or invalid value must fail without mutating masq
+		const natBad1 = cp.spawnSync('sh', [fwScript, 'nat', 'outbound'], { env, encoding: 'utf8' });
+		assert.notEqual(natBad1.status, 0);
+		const natBad2 = cp.spawnSync('sh', [fwScript, 'nat', 'outbound', 'true'], { env, encoding: 'utf8' });
+		assert.notEqual(natBad2.status, 0);
+		st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+		assert.equal(st.config['firewall.zone_0.masq'], '1');
+
 		// Trailing --mynet-home without env MYNET_HOME must work
 		const envNoHome = { ...env };
 		delete envNoHome.MYNET_HOME;
@@ -292,6 +306,7 @@ open(p, 'w').write(json.dumps(s))
 		st = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 		assert.equal(st.config['firewall.mynet_include'], undefined);
 		assert.equal(st.config['firewall.zone_0'], undefined);
+		assert.equal(st.config['network.mynet'], undefined);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

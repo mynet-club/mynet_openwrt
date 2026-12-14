@@ -2677,3 +2677,435 @@ msgstr "高级：原始策略 JSON"
 #: htdocs/luci-static/resources/mynet/rpc.js
 msgid "Copy"
 msgstr "复制"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "UTC relay sharing updated."
+msgstr "UTC 中继共享状态已更新。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Disable Relay Edge Sharing"
+msgstr "停止共享 Relay Edge"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share My UTC as Relay Edge"
+msgstr "共享我的 UTC 加速（成为 Relay Edge）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Optional external IPv4 port"
+msgstr "可选：公网 IPv4 映射端口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay edge settings saved."
+msgstr "Relay Edge 设置已保存。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Save Relay Edge Settings"
+msgstr "保存 Relay Edge 设置"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay Edge Sharing"
+msgstr "Relay Edge 共享"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay Endpoint"
+msgstr "中继接入地址"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Last Error"
+msgstr "最近错误"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share My UTC Acceleration (Relay Edge)"
+msgstr "共享我的 UTC 加速（个人 Relay Edge）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share idle bandwidth as a personal UTC Data Relay Edge (isolated from Proxy Exit)."
+msgstr "将闲置带宽共享为个人 UTC 数据中继边缘节点（与代理出口严格隔离）。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Personal UTC Relay runtime is not available on this mynetd version."
+msgstr "当前 mynetd 版本未装配个人 UTC 中继运行时，请升级 mynet-agent。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Bandwidth Limit (Mbps)"
+msgstr "带宽上限（Mbps）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Max Concurrent Pairs"
+msgstr "最大并发对端数"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "External IPv4 Port"
+msgstr "公网 IPv4 端口"
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "mynetd Daemon"
+msgstr "mynetd 守护进程"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Switch Node"
+msgstr "切换节点"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "VPN Tunnel Service"
+msgstr "VPN 隧道服务"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Controls the VPN data-plane tunnel (GNB / WireGuard) via mynetd."
+msgstr "通过 mynetd 控制 VPN 数据面隧道（GNB / WireGuard）。"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "VPN State"
+msgstr "VPN 状态"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Active Driver"
+msgstr "当前驱动"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Reload VPN"
+msgstr "重载 VPN"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "mynetd Control Daemon"
+msgstr "mynetd 控制面守护进程"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Local control-plane daemon managed by OpenWrt procd (/etc/init.d/mynetd), independent from the VPN tunnel above."
+msgstr "由 OpenWrt procd 管理的本地控制面守护进程（/etc/init.d/mynetd），独立于上方 VPN 隧道服务。"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Daemon Status"
+msgstr "守护进程状态"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Local API"
+msgstr "本地接口"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Refresh Routes"
+msgstr "刷新路由表"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Protocol / Metric"
+msgstr "协议 / 跃点"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "No matching kernel routes found."
+msgstr "未找到匹配的内核路由。"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Only MyNet / VPN Routes"
+msgstr "仅显示 MyNet / VPN 路由"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Manual Runtime Route Change"
+msgstr "手动变更运行态路由"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Service Control"
+msgstr "服务控制"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Control VPN tunnel lifecycle, inspect mynetd daemon status, view and manage kernel routes, and read daemon logs."
+msgstr "控制 VPN 隧道生命周期、查看 mynetd 守护进程状态、浏览与管理内核路由表及查看日志。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart Split: Domestic Direct, International via Exit (Recommended)"
+msgstr "智能分流：国内直连，海外走出口（推荐）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic Direct, All Other Traffic via Exit"
+msgstr "国内直连，其余流量全部走出口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Return Acceleration: Overseas Direct, Domestic via Exit"
+msgstr "回国加速：海外直连，国内走出口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Overseas Direct, All Other Traffic via Exit"
+msgstr "海外直连，其余流量全部走出口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Full Tunnel: All Traffic via Exit"
+msgstr "全局隧道：全部出站流量走出口"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is in mainland China: domestic IPs connect directly, international traffic routes through the selected exit."
+msgstr "路由器位于中国大陆：国内 IP 直连，国际流量经所选出口转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is in mainland China: domestic IPs connect directly, all non-domestic traffic routes through the selected exit."
+msgstr "路由器位于中国大陆：国内 IP 直连，所有非国内流量经所选出口转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is overseas: overseas IPs connect directly, mainland China traffic routes through a domestic exit."
+msgstr "路由器位于海外：海外 IP 直连，中国大陆流量经国内出口转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is overseas: overseas IPs connect directly, all other traffic routes through the selected exit."
+msgstr "路由器位于海外：海外 IP 直连，其余流量经所选出口转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Mutually exclusive with split lists: all outbound traffic routes through the selected exit node."
+msgstr "与分流名单互斥：所有出站流量均经所选出口节点转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Exit Node Only (Server)"
+msgstr "仅作出口节点（服务端）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Gateway + Exit Node (Both)"
+msgstr "透明网关 + 出口节点（双向）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Transparent Gateway (Client)"
+msgstr "局域网透明网关（客户端）"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Local Config Only"
+msgstr "仅本地配置"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Traffic Routing Mode"
+msgstr "流量分流模式"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This error is left over from an older mynet-agent binary. Upgrade mynet-agent and click \"Save & Apply Proxy Policy\" below to clear it."
+msgstr "该错误为旧版 mynet-agent 遗留的缓存状态。升级 mynet-agent 后点击下方「保存并应用代理策略」即可清除。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Accept and forward proxy traffic from other peers only; no split-routing is applied on this router."
+msgstr "仅接收并转发其他对端节点的代理流量，本路由器不启用局域网分流。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Route LAN/router traffic via remote exits while also accepting proxy traffic from other peers."
+msgstr "在作为局域网透明网关分流的同时，也为其他对端节点提供出口转发。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Act as a LAN transparent gateway routing outbound traffic through selected remote exit nodes."
+msgstr "作为局域网透明网关，将本网段出站流量按策略转发至所选远端出口节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "No proxy-capable exit nodes found in cloud inventory."
+msgstr "云端节点列表中未找到具备代理/出口能力的节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Filtered to cloud nodes with gateway/proxy exit capability."
+msgstr "已按云端能力筛选，仅展示具备网关/代理出口能力的节点。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Show other non-exit nodes"
+msgstr "显示其他非出口节点"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "1. Proxy Mode & Routing"
+msgstr "1. 代理模式与分流"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Proxy Role"
+msgstr "节点角色"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Cloud Sync Option"
+msgstr "云端同步选项"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Keep config local on this router (do not push to cloud)"
+msgstr "仅保留本机配置，不回写云端"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Does not affect LAN transparent gateway forwarding; only prevents writing policy back to cloud."
+msgstr "不影响局域网透明网关转发，仅控制是否将策略同步写回云端。"
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "Live overview of mynetd daemon, VPN tunnel state, active node identity, and traffic."
+msgstr "实时查看 mynetd 守护进程、VPN 隧道状态、当前节点身份与流量概览。"
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "Open Operations"
+msgstr "前往运维控制"
+
+#: htdocs/luci-static/resources/mynet/rpc.js
+msgid "Confirm"
+msgstr "确认操作"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Start mynetd first to manage the VPN tunnel."
+msgstr "请先启动 mynetd 守护进程，再控制 VPN 隧道服务。"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Start mynetd"
+msgstr "启动 mynetd"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Stop mynetd"
+msgstr "停止 mynetd"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Restart mynetd"
+msgstr "重启 mynetd"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Stopping the VPN tunnel will disconnect all remote peers and interrupt tunnel traffic. Continue?"
+msgstr "停止 VPN 隧道将断开与所有远端节点的连接并中断隧道流量，确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Restarting the VPN tunnel will briefly interrupt active tunnel connections. Continue?"
+msgstr "重启 VPN 隧道会短暂中断当前隧道连接并重新建链，确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Stopping mynetd will pause heartbeat, config sync, and WebUI status queries until started again (existing VPN tunnel is unaffected). Continue?"
+msgstr "停止 mynetd 将暂停心跳、配置同步及页面状态查询（不影响已运行的 VPN 隧道），之后可在本页点击「启动 mynetd」恢复。确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Restarting mynetd will briefly interrupt local management API access. Continue?"
+msgstr "重启 mynetd 会短暂中断本地管理接口访问（不影响已运行的 VPN 隧道），确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Delete Kernel Route"
+msgstr "删除内核路由"
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Delete runtime kernel route for "
+msgstr "确认删除运行态内核路由 "
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Switch Active Node"
+msgstr "切换当前节点"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Switching to node "
+msgstr "确认切换当前节点至 "
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid " will update active configuration and reconnect the VPN tunnel. Continue?"
+msgstr "？此操作将更新当前配置并重连 VPN 隧道。"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Generate New Keypair"
+msgstr "生成新密钥对"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Generating a new keypair will replace the current private key and require peers to sync the new public key. Continue?"
+msgstr "生成新密钥对将替换当前私钥，对端节点需要同步新公钥后才能重连。确认继续？"
+
+#: htdocs/luci-static/resources/mynet/rpc.js
+msgid "Working..."
+msgstr "处理中..."
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "Peers & Traffic"
+msgstr "对端与流量"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Import Node Keys"
+msgstr "导入节点密钥"
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Importing keys will overwrite the current node keypair and may interrupt tunnel connections until peers sync. Continue?"
+msgstr "导入密钥将覆盖当前节点密钥对，在对端同步前可能中断隧道连接。确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Proxy Mode & Routing"
+msgstr "代理模式与分流"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Exit Nodes"
+msgstr "出口节点"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Gateway DNS & Bypass"
+msgstr "网关 DNS 与防绕过"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Apply Raw Policy JSON"
+msgstr "应用原始策略 JSON"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Saving raw policy JSON will overwrite the current proxy policy directly. Continue?"
+msgstr "保存原始策略 JSON 将直接覆盖当前代理分流配置。确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/wizard.js
+msgid "Signing out will clear the local account session on this router. Continue?"
+msgstr "退出登录将清除本路由器保存的账号会话。确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/wizard.js
+msgid "This router is already bound to a node. Re-running this setup action will overwrite the active binding and may interrupt the VPN tunnel. Continue?"
+msgstr "本路由器已绑定节点。重新执行此向导操作将覆盖当前绑定并可能中断 VPN 隧道，确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "MyNet Proxy Split-Routing"
+msgstr "MyNet 代理分流"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Configure transparent gateway proxy role, traffic split mode, exit nodes, and gateway DNS / DoH handling."
+msgstr "配置透明网关代理角色、流量分流模式、出口节点以及网关 DNS / DoH 处理策略。"
+
+#: htdocs/luci-static/resources/view/mynet/utc.js
+msgid "MyNet UTC Acceleration"
+msgstr "MyNet UTC 加速"
+
+#: htdocs/luci-static/resources/view/mynet/utc.js
+msgid "Configure global UTC TCP acceleration, per-peer acceleration intents, and personal UTC Relay Edge bandwidth sharing."
+msgstr "配置全局 UTC TCP 加速、按对端节点的加速策略以及个人 UTC Relay Edge 带宽共享。"
+
+#: htdocs/luci-static/resources/view/mynet/monitor.js
+msgid "Remote Monitor"
+msgstr "运维监控"
+
+#: htdocs/luci-static/resources/view/mynet/monitor.js
+msgid "MyNet Remote Monitor"
+msgstr "MyNet 运维监控"
+
+#: htdocs/luci-static/resources/view/mynet/monitor.js
+msgid "Control whether this router allows remote monitoring and cloud management commands from MyNet Cloud."
+msgstr "控制是否允许 MyNet 云端对本路由器执行远程监控与运维指令下发。"
+
+#: htdocs/luci-static/resources/view/mynet/monitor.js
+msgid "Allow MyNet Cloud to collect health telemetry and dispatch remote operational commands to this router."
+msgstr "允许 MyNet 云端采集本路由器的健康遥测数据并下发远程运维指令。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "MyNet Plugins"
+msgstr "MyNet 插件管理"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Manage plugin tab visibility in the top navigation bar and inspect live plugin status."
+msgstr "管理各插件在顶部导航栏的显示与隐藏，并查看各插件当前运行状态。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Toggle which plugin views appear in the top navigation bar. Hiding a tab only removes it from navigation and does not change its runtime configuration."
+msgstr "勾选要在顶部导航栏显示的插件页。隐藏标签页仅从导航中移除入口，不会影响插件本身的运行与配置。"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Plugin"
+msgstr "插件"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Runtime Status"
+msgstr "运行状态"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Top Navigation"
+msgstr "顶部导航"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Show Tab"
+msgstr "显示标签页"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Open"
+msgstr "打开"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Hidden"
+msgstr "已隐藏"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Save Navigation Settings"
+msgstr "保存导航设置"
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Plugin navigation settings saved."
+msgstr "插件导航设置已保存。"

@@ -57,14 +57,19 @@ function main() {
 
 	header('当前 MASQUERADE 规则');
 	if (fw_type == 'nft') {
+		let total_hits = 0;
 		let fw4 = run_out('nft list table inet fw4');
 		if (fw4.out) {
-			print('=== nftables masquerade 规则 ===\n');
-			if (print_matching_lines(fw4.out, /masquerade/i) == 0) {
-				print('WARN: 未找到 masquerade 规则\n');
-			}
-		} else {
-			print('WARN: 未找到 inet fw4 表\n');
+			print('=== inet fw4 masquerade 规则 ===\n');
+			total_hits += print_matching_lines(fw4.out, /masquerade/i);
+		}
+		let mynet_tbl = run_out('nft list table ip mynet');
+		if (mynet_tbl.out) {
+			print('=== ip mynet masquerade 规则 ===\n');
+			total_hits += print_matching_lines(mynet_tbl.out, /masquerade/i);
+		}
+		if (total_hits == 0) {
+			print('WARN: 未找到 masquerade 规则\n');
 		}
 	} else {
 		let nat = run_out('iptables -t nat -S');

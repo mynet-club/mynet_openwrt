@@ -26,7 +26,24 @@ fi
 if [ -n "$TARGET_PORT" ]; then
     printf '[2/3] 测试 TCP 端口 %s...\n' "$TARGET_PORT"
     if command -v nc >/dev/null 2>&1; then
-        if nc -z -w 3 "$TARGET_HOST" "$TARGET_PORT" >/dev/null 2>&1; then
+        PORT_OK=0
+        if nc --help 2>&1 | grep -q -- '-z'; then
+            if nc -z -w 3 "$TARGET_HOST" "$TARGET_PORT" >/dev/null 2>&1; then
+                PORT_OK=1
+            fi
+        else
+            # OpenWrt BusyBox nc 仅支持 nc IPADDR PORT，用 3 秒看门狗避免挂死
+            nc "$TARGET_HOST" "$TARGET_PORT" </dev/null >/dev/null 2>&1 &
+            NC_PID=$!
+            (sleep 3; kill "$NC_PID" 2>/dev/null) &
+            TIMER_PID=$!
+            NC_RC=0
+            wait "$NC_PID" 2>/dev/null || NC_RC=$?
+            kill "$TIMER_PID" 2>/dev/null || true
+            wait "$TIMER_PID" 2>/dev/null || true
+            [ "$NC_RC" -eq 0 ] && PORT_OK=1
+        fi
+        if [ "$PORT_OK" -eq 1 ]; then
             printf 'OK: TCP 端口 %s 可达\n' "$TARGET_PORT"
         else
             printf 'FAIL: TCP 端口 %s 不可达\n' "$TARGET_PORT"

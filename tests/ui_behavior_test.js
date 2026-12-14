@@ -44,15 +44,22 @@ test('menu.d uses pure JS views with zero Lua controller or guest routes', () =>
     assert.doesNotMatch(raw, /luci\.controller\.mynet/);
     assert.doesNotMatch(raw, /guest/i);
     let viewCount = 0;
+    let visibleNavCount = 0;
     for (const [route, def] of Object.entries(menu)) {
         assert.notEqual(def.action.type, 'call', `route ${route} must not use Lua call`);
         if (def.action.type === 'view') {
             viewCount++;
+            if (def.title) visibleNavCount++;
             const target = path.join(root, 'htdocs/luci-static/resources/view', def.action.path + '.js');
             assert.ok(fs.existsSync(target), `missing view file for ${route}: ${target}`);
         }
     }
-    assert.equal(viewCount, 5);
+    assert.equal(viewCount, 8);
+    assert.equal(visibleNavCount, 7);
+    assert.equal(menu['admin/services/mynet/wizard'].title, undefined, 'Setup Wizard must be hidden from main navigation');
+    assert.equal(menu['admin/services/mynet/proxy'].depends.uci.luci.mynet_nav.proxy, '1');
+    assert.equal(menu['admin/services/mynet/utc'].depends.uci.luci.mynet_nav.utc, '1');
+    assert.equal(menu['admin/services/mynet/monitor'].depends.uci.luci.mynet_nav.monitor, '1');
 });
 
 test('all JS view files parse cleanly and follow LuCI safety invariants', () => {
@@ -66,18 +73,24 @@ test('all JS view files parse cleanly and follow LuCI safety invariants', () => 
         assert.doesNotMatch(src, /\.innerHTML\s*=/, `${file} must not assign innerHTML (use LuCI E/dom)`);
         assert.doesNotMatch(src, /\bfetch\s*\(/, `${file} must use rpcd ubus via mynet.rpc, not raw fetch`);
         assert.doesNotMatch(src, /priv_fingerprint/, `${file} must not display private key fingerprints`);
+        // LuCI E() writes HTML boolean attributes verbatim (checked="false" -> truthy in browsers!)
+        for (const m of src.matchAll(/\b(checked|selected|disabled)\s*:\s*([^,}]+)/g)) {
+            const val = m[2].trim();
+            const ok = /^'(checked|selected|disabled)'$/.test(val) || /\?\s*'(checked|selected|disabled)'\s*:\s*null$/.test(val) || /\?\s*null\s*:\s*'(checked|selected|disabled)'$/.test(val);
+            assert.ok(ok, `${file} must pass '${m[1]}' or null to LuCI E(), not boolean expression: ${m[0]}`);
+        }
     }
 });
 
-test('rpc.js declares all 31 ubus methods and unwraps/formats responses', async () => {
+test('rpc.js declares all 36 ubus methods and unwraps/formats responses', async () => {
     const { mod, declared } = loadRpc({
         status: () => Promise.resolve({ success: true, data: { running: true } }),
         'wizard-login': () => Promise.resolve({ success: false, error: 'session-rejected' }),
         'proxy-set': (policyStr) => Promise.resolve({ success: true, data: { policyStr } }),
         apply: (startStr) => Promise.resolve({ success: true, data: { startStr } })
     });
-    assert.equal(mod.METHODS.length, 31);
-    assert.equal(declared.length, 31);
+    assert.equal(mod.METHODS.length, 36);
+    assert.equal(declared.length, 36);
     assert.deepEqual(
         declared.map(d => d.method).sort(),
         [...mod.METHODS].sort()
@@ -158,6 +171,12 @@ test('non-dashboard views use horizontal tabs and paired nodeDisplay (Name + IP 
     assert.equal(disp.children[3].attrs.title, '8283289760467957');
     assert.equal(disp.children[3].children, 'Copy');
     assert.equal(mod.nodeOptionLabel('Office Router', '8283289760467957', '10.182.236.182'), 'Office Router · 10.182.236.182 · #7957');
+    assert.equal(mod.formatIp(179760306), '10.182.236.178');
+    assert.equal(mod.formatIp('179760306'), '10.182.236.178');
+    assert.equal(mod.formatIp('10.182.236.182/32'), '10.182.236.182');
+    assert.equal(mod.nodeOptionLabel('HomeGW', '2027', 179760306), 'HomeGW · 10.182.236.178 · #2027');
+    assert.deepEqual(mod.extractPeerNames({ ok: true, data: { names: { '2027': 'HomeGW' } } }), { '2027': 'HomeGW' });
+    assert.deepEqual(mod.extractPeerNames({ ok: true, data: { '2027': 'FlatGW' } }), { '2027': 'FlatGW' });
 
     const tabEl = mod.tabs([
         { key: 'a', label: 'Tab A', content: [] },
@@ -167,13 +186,16 @@ test('non-dashboard views use horizontal tabs and paired nodeDisplay (Name + IP 
     assert.equal(tabEl.children[0].children[0].attrs['class'], 'cbi-tab-disabled');
     assert.equal(tabEl.children[0].children[1].attrs['class'], 'cbi-tab');
 
-    for (const file of ['wizard.js', 'node.js', 'operations.js', 'plugins.js']) {
+    for (const file of ['wizard.js', 'node.js', 'operations.js']) {
         const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
         assert.match(src, /mynet\.tabs\(/, `${file} must use horizontal tabs`);
     }
-    for (const file of ['dashboard.js', 'wizard.js', 'node.js', 'plugins.js']) {
+    for (const file of ['dashboard.js', 'wizard.js', 'node.js', 'proxy.js', 'utc.js']) {
         const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
         assert.match(src, /mynet\.nodeDisplay\(/, `${file} must render nodes via mynet.nodeDisplay`);
+    }
+    for (const file of ['dashboard.js', 'wizard.js', 'node.js', 'proxy.js', 'utc.js', 'monitor.js', 'plugins.js']) {
+        const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
         assert.match(src, /mynet\.cachedSafe\(/, `${file} must use mynet.cachedSafe`);
     }
 });
@@ -212,11 +234,110 @@ test('wizard.js defaults tenant, node, and driver selects to currently active no
     assert.match(src, /nodeSelect\.value\s*=\s*activeNodeId/);
 });
 
-test('plugins.js renders structured gateway proxy policy form with exit selection and role toggle', () => {
-    const src = fs.readFileSync(path.join(viewDir, 'plugins.js'), 'utf8');
-    assert.match(src, /proxyWrap\.effective\s*&&\s*proxyWrap\.effective\.policy/);
-    assert.match(src, /proxyWrap\.plugin_exits/);
-    assert.match(src, /mynet\.raw\.cloudNodes/);
-    assert.match(src, /resolveProxySplit/);
-    assert.match(src, /role:\s*allowExit\s*\?\s*'both'\s*:\s*'client'/);
+test('proxy.js, utc.js, monitor.js, and plugins.js provide dedicated top-level views and tab visibility manager', () => {
+    const proxy = fs.readFileSync(path.join(viewDir, 'proxy.js'), 'utf8');
+    assert.match(proxy, /proxyWrap\.effective\s*&&\s*proxyWrap\.effective\.policy/);
+    assert.match(proxy, /proxyWrap\.plugin_exits/);
+    assert.match(proxy, /mynet\.raw\.cloudNodes/);
+    assert.match(proxy, /resolveProxySplit/);
+    assert.match(proxy, /routingModeToFields/);
+    assert.match(proxy, /hasProxyExitCapability/);
+    assert.match(proxy, /roleSel\.value/);
+    assert.doesNotMatch(proxy, /older mynet-agent binary/i);
+
+    const utc = fs.readFileSync(path.join(viewDir, 'utc.js'), 'utf8');
+    assert.match(utc, /mynet\.raw\.utcRelayStatus/);
+    assert.match(utc, /mynet\.utcRelayToggle/);
+    assert.match(utc, /mynet\.utcRelayConfig/);
+    assert.match(utc, /mynet\.extractPeerNames/);
+    assert.match(utc, /utcDetailsBlock/);
+    assert.match(utc, /relayConfigBlock/);
+    assert.match(utc, /utcEnableChk/);
+    assert.match(utc, /utcSaveBtn/);
+    assert.match(utc, /relayEnableChk/);
+
+    const monitor = fs.readFileSync(path.join(viewDir, 'monitor.js'), 'utf8');
+    assert.match(monitor, /rmEnableChk/);
+    assert.match(monitor, /rmSaveBtn/);
+    assert.match(monitor, /mynet\.remoteMonitorSet/);
+
+    const plugins = fs.readFileSync(path.join(viewDir, 'plugins.js'), 'utf8');
+    assert.match(plugins, /uci\.load\('luci'\)/);
+    assert.match(plugins, /mynet_nav/);
+    assert.match(plugins, /ui\.menu\.flushCache/);
+});
+
+test('operations.js renders kernel routing table, daemon controls, state-machine guards, and confirm modals', () => {
+    const dash = fs.readFileSync(path.join(viewDir, 'dashboard.js'), 'utf8');
+    const ops = fs.readFileSync(path.join(viewDir, 'operations.js'), 'utf8');
+    const node = fs.readFileSync(path.join(viewDir, 'node.js'), 'utf8');
+    assert.doesNotMatch(dash, /mynet\.service\(/);
+    assert.match(dash, /Open Operations/);
+    assert.match(ops, /mynet\.raw\.kernelRoutes/);
+    assert.match(ops, /mynet\.daemonService\(/);
+    assert.match(ops, /mynet\.confirmAction\(/);
+    assert.match(ops, /VPN Tunnel Service/);
+    assert.match(ops, /mynetd Control Daemon/);
+    assert.match(ops, /Start mynetd/);
+    assert.match(ops, /Stop mynetd/);
+    assert.match(ops, /Restart mynetd/);
+    assert.match(node, /Switch Node/);
+    assert.match(node, /mynet\.confirmAction\(/);
+    assert.doesNotMatch(node, /_\('Switch'\)/);
+});
+
+test('UI design system is theme-adaptive with zero hardcoded inline colors in views', () => {
+    const cssPath = path.join(root, 'htdocs/luci-static/resources/mynet/css/mynet.css');
+    const css = fs.readFileSync(cssPath, 'utf8');
+    const rpcSrc = fs.readFileSync(rpcPath, 'utf8');
+    assert.match(rpcSrc, /ensureStyles/);
+    assert.match(rpcSrc, /mynet\/css\/mynet\.css/);
+    assert.match(css, /--border-color-medium/);
+    assert.match(css, /\.mn-kpi-grid/);
+    assert.match(css, /\.mn-badge-muted/);
+    assert.doesNotMatch(css, /#ffffff/i, 'mynet.css must not hardcode opaque white surfaces');
+
+    for (const file of fs.readdirSync(viewDir).filter(f => f.endsWith('.js'))) {
+        const src = fs.readFileSync(path.join(viewDir, file), 'utf8');
+        assert.doesNotMatch(src, /(?:background|color)\s*:\s*#[0-9a-f]{3,6}/i, `${file} must use theme-adaptive CSS classes instead of inline hex colors`);
+    }
+
+    const proxy = fs.readFileSync(path.join(viewDir, 'proxy.js'), 'utf8');
+    const node = fs.readFileSync(path.join(viewDir, 'node.js'), 'utf8');
+    const wizard = fs.readFileSync(path.join(viewDir, 'wizard.js'), 'utf8');
+    const ops = fs.readFileSync(path.join(viewDir, 'operations.js'), 'utf8');
+    const dash = fs.readFileSync(path.join(viewDir, 'dashboard.js'), 'utf8');
+    assert.match(proxy, /proxyDetailsBlock/);
+    assert.match(proxy, /otherRowEls/);
+    assert.match(node, /cbi-button-reset[\s\S]*Generate Keypair/);
+    assert.match(node, /Import Node Keys/);
+    assert.match(wizard, /mynet\.confirmAction\(/);
+    assert.match(rpcSrc, /cbi-tabcontainer mn-tab-panel/);
+    assert.match(rpcSrc, /mn-section-body/);
+    assert.match(css, /\.mn-tab-panel/);
+    assert.match(css, /\.mn-card-body/);
+    assert.match(css, /\.mn-check-label > input\[type="checkbox"\]/);
+    assert.match(dash, /mn-page-toolbar/);
+    assert.match(ops, /d\.events/);
+    assert.match(ops, /nonVpnRowEls/);
+
+    // Verify operations.js formatLogs renders mynetd events arrays cleanly (not raw JSON)
+    const opsSandbox = {
+        _: s => s,
+        E: (tag, attrs, children) => ({ tag, attrs, children }),
+        view: { extend: obj => obj },
+        dom: { content: () => {} },
+        ui: { createHandlerFn: (ctx, fn) => fn },
+        mynet: { formatError: e => String(e) }
+    };
+    const opsMod = vm.runInNewContext(`(function(){${ops}})()`, opsSandbox, { filename: 'operations.js' });
+    const formatted = opsMod.formatLogs({
+        ok: true,
+        data: {
+            events: [
+                { time: '09:38:08', level: 'info', comp: 'localapi', msg: 'http', attrs: 'method=GET path=/api/v1/utc/status' }
+            ]
+        }
+    });
+    assert.equal(formatted, '09:38:08 [INFO] [localapi] http method=GET path=/api/v1/utc/status');
 });

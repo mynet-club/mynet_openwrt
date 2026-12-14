@@ -24,7 +24,9 @@
 					"remote-monitor",
 					"peer-names",
 					"utc-status",
-					"utc-pairs"
+					"utc-pairs",
+					"utc-relay-status",
+					"kernel-routes"
 				]
 			}
 		},
@@ -44,11 +46,14 @@
 					"switch-node",
 					"proxy-set",
 					"service",
+					"daemon-service",
 					"route-apply",
 					"remote-monitor-set",
 					"route-manage",
 					"utc-accel-set",
-					"utc-pair-set"
+					"utc-pair-set",
+					"utc-relay-toggle",
+					"utc-relay-config"
 				]
 			}
 		}

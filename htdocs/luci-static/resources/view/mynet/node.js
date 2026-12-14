@@ -41,14 +41,14 @@ return view.extend({
 		const rt = data.runtime.ok ? (data.runtime.data || {}) : {};
 		const nodeSt = (data.exp && data.exp.ok && data.exp.data && data.exp.data.node) || {};
 		const nodes = data.nodes.ok ? (Array.isArray(data.nodes.data) ? data.nodes.data : (data.nodes.data && data.nodes.data.nodes) || []) : [];
-		const peerMap = data.peerNames.ok ? (data.peerNames.data || {}) : {};
+		const peerMap = mynet.extractPeerNames(data.peerNames);
 
 		const nodeNameById = Object.assign({}, peerMap);
 		const nodeIpById = {};
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
 			const nname = String(n.node_name || n.name || n.hostname || '').trim();
-			const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
+			const nip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 			if (nid && nname)
 				nodeNameById[nid] = nname;
 			if (nid && nip)
@@ -57,105 +57,125 @@ return view.extend({
 
 		const activeNodeId = String(id.node_id || nodeSt.node_id || '');
 		const activeNodeName = String(id.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '');
-		const activeNodeIp = String(nodeSt.overlay_ip || rt.virtual_ip || (activeNodeId && nodeIpById[activeNodeId]) || '').split('/')[0].trim();
+		const activeNodeIp = mynet.formatIp(nodeSt.overlay_ip || rt.virtual_ip || (activeNodeId && nodeIpById[activeNodeId]) || '');
 
 		// Tab 1: Active Node Identity & Config Sync
 		const prepareBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
 			click: ui.createHandlerFn(this, function(ev) {
-				const btn = ev.currentTarget;
-				btn.disabled = true;
-				return mynet.prepare().then(() => {
+				return mynet.withBusy(ev.currentTarget, () => mynet.prepare().then(() => {
 					mynet.notify(_('Configuration bundle synced.'), 'info');
 					return this.refresh({ force: true });
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
-				}).finally(() => { btn.disabled = false; });
+				}));
 			})
 		}, _('Sync Config Bundle'));
 
+		const wizardLink = E('a', {
+			'class': 'btn cbi-button cbi-button-neutral',
+			href: L.url('admin', 'services', 'mynet', 'wizard')
+		}, _('Open Setup Wizard'));
+
 		const identityPanel = [
 			mynet.kvTable([
-				[_('Active Node'), mynet.nodeDisplay(activeNodeName, activeNodeId, activeNodeIp)],
+				[_('Active Node'), mynet.nodeDisplay(activeNodeName, activeNodeId, '')],
 				[_('Tenant'), id.tenant_name || id.tenant_id || '—'],
-				[_('VPN Type'), id.driver || id.vpn_type || rt.vpn_type || '—'],
-				[_('Virtual IP'), activeNodeIp || '—'],
-				[_('Interface'), nodeSt.tun_iface || rt.interface || '—'],
-				[_('MTU'), nodeSt.mtu ? String(nodeSt.mtu) : '—']
+				[_('VPN Type'), mynet.mono(id.driver || id.vpn_type || rt.vpn_type)],
+				[_('Virtual IP'), mynet.mono(activeNodeIp)],
+				[_('Interface'), mynet.mono(nodeSt.tun_iface || rt.interface)],
+				[_('MTU'), mynet.mono(nodeSt.mtu ? String(nodeSt.mtu) : '')]
 			]),
-			E('div', { style: 'margin-top:10px;' }, [prepareBtn])
+			mynet.actionBar([prepareBtn, wizardLink], true)
 		];
 
-		// Tab 2: Nodes list + switch
+		// Tab 2: Nodes list + switch (name & IP separated into left-aligned columns)
 		const nodeRows = [
 			E('div', { 'class': 'tr table-titles' }, [
-				E('div', { 'class': 'th' }, _('Node')),
-				E('div', { 'class': 'th' }, _('Action'))
+				E('div', { 'class': 'th left' }, _('Node Name')),
+				E('div', { 'class': 'th left mn-col-ip' }, _('Virtual IP')),
+				E('div', { 'class': 'th left mn-col-md' }, _('Action'))
 			])
 		];
 		if (!nodes.length) {
-			nodeRows.push(E('div', { 'class': 'tr' }, [
-				E('div', { 'class': 'td', style: 'padding:10px;' }, _('No nodes available.'))
-			]));
+			nodeRows.push(mynet.emptyRow(3, _('No nodes available.')));
 		} else {
 			nodes.forEach(n => {
 				const nid = String(n.node_id || n.id || '');
 				const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
-				const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
+				const nip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 				const isCurrent = nid && nid === String(activeNodeId || '');
 				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
 				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
 				const switchBtn = E('button', {
-					'class': isCurrent ? 'btn cbi-button cbi-button-neutral' : 'btn cbi-button cbi-button-action',
-					disabled: isCurrent,
+					'class': isCurrent ? 'btn cbi-button cbi-button-neutral mn-btn-sm' : 'btn cbi-button cbi-button-action mn-btn-sm',
+					disabled: isCurrent ? 'disabled' : null,
 					click: ui.createHandlerFn(this, function(ev) {
 						const btn = ev.currentTarget;
-						btn.disabled = true;
-						const req = targetTenant
-							? mynet.active({ tenant: targetTenant, node: nid, setup_only: false, vpn_type: targetVpn })
-							: mynet.switchNode(nid);
-						return req.then(() => {
-							mynet.notify(_('Switched active node to ') + (nname || nid), 'info');
-							return this.refresh({ force: true });
-						}).catch(err => {
-							mynet.notify(mynet.formatError(err), 'error');
-						}).finally(() => { btn.disabled = false; });
+						return mynet.confirmAction(
+							_('Switch Active Node'),
+							_('Switching to node ') + (nname || nid) + _(' will update active configuration and reconnect the VPN tunnel. Continue?'),
+							_('Switch Node'),
+							'action'
+						).then(ok => {
+							if (!ok)
+								return null;
+							return mynet.withBusy(btn, () => {
+								const req = targetTenant
+									? mynet.active({ tenant: targetTenant, node: nid, setup_only: false, vpn_type: targetVpn })
+									: mynet.switchNode(nid);
+								return req.then(() => {
+									mynet.notify(_('Switched active node to ') + (nname || nid), 'info');
+									return this.refresh({ force: true });
+								}).catch(err => {
+									mynet.notify(mynet.formatError(err), 'error');
+								});
+							});
+						});
 					})
-				}, isCurrent ? _('Active') : _('Switch'));
+				}, isCurrent ? _('Active') : _('Switch Node'));
 
-				nodeRows.push(E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td' }, mynet.nodeDisplay(nname, nid, nip)),
-					E('div', { 'class': 'td' }, [switchBtn])
+				nodeRows.push(E('div', { 'class': isCurrent ? 'tr mn-row-active' : 'tr' }, [
+					E('div', { 'class': 'td left' }, mynet.nodeDisplay(nname, nid, '')),
+					E('div', { 'class': 'td left' }, mynet.mono(nip)),
+					E('div', { 'class': 'td left' }, [switchBtn])
 				]));
 			});
 		}
-		const nodesPanel = [E('div', { 'class': 'table' }, nodeRows)];
+		const nodesPanel = [mynet.tableWrap(nodeRows)];
 
 		// Tab 3: Key management (write-only for private key; never echoed back)
 		const pubInput = E('input', { type: 'text', 'class': 'cbi-input-text', placeholder: _('Optional public key hex') });
 		const privInput = E('input', { type: 'password', 'class': 'cbi-input-password', placeholder: _('Optional private key hex (write-only)') });
 
 		const genKeyBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-positive',
+			'class': 'btn cbi-button cbi-button-reset',
 			click: ui.createHandlerFn(this, function(ev) {
 				const btn = ev.currentTarget;
-				btn.disabled = true;
-				return mynet.keys({
-					generate: true,
-					node_id: activeNodeId,
-					vpn_type: id.driver || id.vpn_type || 'gnb'
-				}).then(() => {
-					mynet.notify(_('New keypair generated and saved.'), 'info');
-					return this.refresh();
-				}).catch(err => {
-					mynet.notify(mynet.formatError(err), 'error');
-				}).finally(() => { btn.disabled = false; });
+				return mynet.confirmAction(
+					_('Generate New Keypair'),
+					_('Generating a new keypair will replace the current private key and require peers to sync the new public key. Continue?'),
+					_('Generate Keypair'),
+					'danger'
+				).then(ok => {
+					if (!ok)
+						return null;
+					return mynet.withBusy(btn, () => mynet.keys({
+						generate: true,
+						node_id: activeNodeId,
+						vpn_type: id.driver || id.vpn_type || 'gnb'
+					}).then(() => {
+						mynet.notify(_('New keypair generated and saved.'), 'info');
+						return this.refresh({ force: true });
+					}).catch(err => {
+						mynet.notify(mynet.formatError(err), 'error');
+					}));
+				});
 			})
 		}, _('Generate Keypair'));
 
 		const saveKeyBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-action',
-			style: 'margin-left:8px;',
 			click: ui.createHandlerFn(this, function(ev) {
 				const priv = (privInput.value || '').trim();
 				const pub = (pubInput.value || '').trim();
@@ -164,21 +184,29 @@ return view.extend({
 					return;
 				}
 				const btn = ev.currentTarget;
-				btn.disabled = true;
-				return mynet.keys({
-					generate: false,
-					private_hex: priv,
-					public_hex: pub,
-					node_id: activeNodeId,
-					vpn_type: id.driver || id.vpn_type || 'gnb'
-				}).then(() => {
-					privInput.value = '';
-					pubInput.value = '';
-					mynet.notify(_('Keys imported successfully.'), 'info');
-					return this.refresh();
-				}).catch(err => {
-					mynet.notify(mynet.formatError(err), 'error');
-				}).finally(() => { btn.disabled = false; });
+				return mynet.confirmAction(
+					_('Import Node Keys'),
+					_('Importing keys will overwrite the current node keypair and may interrupt tunnel connections until peers sync. Continue?'),
+					_('Import Keys'),
+					'danger'
+				).then(ok => {
+					if (!ok)
+						return null;
+					return mynet.withBusy(btn, () => mynet.keys({
+						generate: false,
+						private_hex: priv,
+						public_hex: pub,
+						node_id: activeNodeId,
+						vpn_type: id.driver || id.vpn_type || 'gnb'
+					}).then(() => {
+						privInput.value = '';
+						pubInput.value = '';
+						mynet.notify(_('Keys imported successfully.'), 'info');
+						return this.refresh({ force: true });
+					}).catch(err => {
+						mynet.notify(mynet.formatError(err), 'error');
+					}));
+				});
 			})
 		}, _('Import Keys'));
 
@@ -191,10 +219,7 @@ return view.extend({
 				E('label', { 'class': 'cbi-value-title' }, _('Private Key Hex')),
 				E('div', { 'class': 'cbi-value-field' }, [privInput])
 			]),
-			E('div', { 'class': 'cbi-value' }, [
-				E('label', { 'class': 'cbi-value-title' }, ''),
-				E('div', { 'class': 'cbi-value-field' }, [genKeyBtn, saveKeyBtn])
-			])
+			mynet.actionBar([saveKeyBtn, genKeyBtn], true)
 		];
 
 		return mynet.tabs([

@@ -41,7 +41,7 @@ return view.extend({
 		const wiz = data.wizard.data || {};
 		const nodeSt = (data.exp && data.exp.ok && data.exp.data && data.exp.data.node) || {};
 		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
-		const peerMap = data.peerNames && data.peerNames.ok ? (data.peerNames.data || {}) : {};
+		const peerMap = mynet.extractPeerNames(data.peerNames);
 		const tenants = data.tenants.ok ? (Array.isArray(data.tenants.data) ? data.tenants.data : (data.tenants.data && data.tenants.data.tenants) || []) : [];
 		const nodes = data.nodes.ok ? (Array.isArray(data.nodes.data) ? data.nodes.data : (data.nodes.data && data.nodes.data.nodes) || []) : [];
 
@@ -50,7 +50,7 @@ return view.extend({
 		nodes.forEach(n => {
 			const nid = String(n.node_id || n.id || '');
 			const nname = String(n.node_name || n.name || n.hostname || '').trim();
-			const nip = String(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '').split('/')[0].trim();
+			const nip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 			if (nid && nname)
 				nodeNameById[nid] = nname;
 			if (nid && nip)
@@ -59,7 +59,7 @@ return view.extend({
 
 		const activeNodeId = String(id.node_id || wiz.node_id || nodeSt.node_id || '');
 		const activeNodeName = String(id.node_name || wiz.node_name || (activeNodeId && nodeNameById[activeNodeId]) || '');
-		const activeNodeIp = String(nodeSt.overlay_ip || (activeNodeId && nodeIpById[activeNodeId]) || '').split('/')[0].trim();
+		const activeNodeIp = mynet.formatIp(nodeSt.overlay_ip || (activeNodeId && nodeIpById[activeNodeId]) || '');
 		const activeTenantId = String(id.tenant_id || wiz.tenant_id || '');
 		const activeTenantName = String(id.tenant_name || wiz.tenant_name || '');
 		const activeDriver = String(id.driver || wiz.vpn_type || 'gnb').toLowerCase();
@@ -71,13 +71,21 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-reset',
 				click: ui.createHandlerFn(this, function(ev) {
 					const btn = ev.currentTarget;
-					btn.disabled = true;
-					return mynet.wizardLogout().then(() => {
-						mynet.notify(_('Signed out successfully.'), 'info');
-						return this.refresh({ force: true });
-					}).catch(err => {
-						mynet.notify(mynet.formatError(err), 'error');
-					}).finally(() => { btn.disabled = false; });
+					return mynet.confirmAction(
+						_('Sign Out'),
+						_('Signing out will clear the local account session on this router. Continue?'),
+						_('Sign Out'),
+						'danger'
+					).then(ok => {
+						if (!ok)
+							return null;
+						return mynet.withBusy(btn, () => mynet.wizardLogout().then(() => {
+							mynet.notify(_('Signed out successfully.'), 'info');
+							return this.refresh({ force: true });
+						}).catch(err => {
+							mynet.notify(mynet.formatError(err), 'error');
+						}));
+					});
 				})
 			}, _('Sign Out'));
 
@@ -88,7 +96,7 @@ return view.extend({
 					[_('Active Node'), activeNodeId ? mynet.nodeDisplay(activeNodeName, activeNodeId, activeNodeIp) : _('Not bound')],
 					[_('Bundle Downloaded'), mynet.badge(wiz.bundle_downloaded ? _('Yes') : _('No'), wiz.bundle_downloaded ? 'ok' : 'warn')]
 				]),
-				E('div', { style: 'margin-top:10px;' }, [logoutBtn])
+				mynet.actionBar([logoutBtn], true)
 			];
 		} else {
 			const emailInput = E('input', {
@@ -112,16 +120,14 @@ return view.extend({
 						mynet.notify(_('Email and password are required.'), 'warning');
 						return;
 					}
-					const btn = ev.currentTarget;
-					btn.disabled = true;
-					return mynet.wizardLogin(email, password).then(() => {
+					return mynet.withBusy(ev.currentTarget, () => mynet.wizardLogin(email, password).then(() => {
 						passInput.value = '';
 						mynet.notify(_('Signed in successfully.'), 'info');
 						this._activeTab = 'bind';
 						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
-					}).finally(() => { btn.disabled = false; });
+					}));
 				})
 			}, _('Sign In'));
 
@@ -134,10 +140,7 @@ return view.extend({
 					E('label', { 'class': 'cbi-value-title' }, _('Password')),
 					E('div', { 'class': 'cbi-value-field' }, [passInput])
 				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, ''),
-					E('div', { 'class': 'cbi-value-field' }, [loginBtn])
-				])
+				mynet.actionBar([loginBtn], true)
 			];
 		}
 
@@ -159,12 +162,12 @@ return view.extend({
 					);
 					if (isCur && !matchedTenantVal)
 						matchedTenantVal = val;
-					return E('option', { value: val, selected: isCur }, label);
+					return E('option', { value: val, selected: isCur ? 'selected' : null }, label);
 				})
 				: [];
 			if (activeTenantId && !matchedTenantVal) {
 				matchedTenantVal = activeTenantId;
-				tenantOpts.unshift(E('option', { value: activeTenantId, selected: true }, activeTenantName || activeTenantId));
+				tenantOpts.unshift(E('option', { value: activeTenantId, selected: 'selected' }, activeTenantName || activeTenantId));
 			}
 			if (!tenantOpts.length)
 				tenantOpts.push(E('option', { value: '' }, _('No tenants loaded')));
@@ -173,7 +176,7 @@ return view.extend({
 				tenantSelect.value = matchedTenantVal;
 
 			let matchedNode = false;
-			const nodeOptions = [E('option', { value: '', selected: !activeNodeId }, _('(Auto / Default)'))].concat(
+			const nodeOptions = [E('option', { value: '', selected: !activeNodeId ? 'selected' : null }, _('(Auto / Default)'))].concat(
 				nodes.map(n => {
 					const nid = String(n.node_id || n.id || '');
 					const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
@@ -181,11 +184,11 @@ return view.extend({
 					const isCur = !!(activeNodeId && nid === activeNodeId);
 					if (isCur)
 						matchedNode = true;
-					return E('option', { value: nid, selected: isCur }, mynet.nodeOptionLabel(nname, nid, nip));
+					return E('option', { value: nid, selected: isCur ? 'selected' : null }, mynet.nodeOptionLabel(nname, nid, nip));
 				})
 			);
 			if (activeNodeId && !matchedNode) {
-				nodeOptions.splice(1, 0, E('option', { value: activeNodeId, selected: true },
+				nodeOptions.splice(1, 0, E('option', { value: activeNodeId, selected: 'selected' },
 					mynet.nodeOptionLabel(activeNodeName, activeNodeId, activeNodeIp)));
 			}
 			const nodeSelect = E('select', { 'class': 'cbi-input-select' }, nodeOptions);
@@ -194,10 +197,21 @@ return view.extend({
 
 			const vpnVal = activeDriver === 'wireguard' ? 'wireguard' : 'gnb';
 			const vpnSelect = E('select', { 'class': 'cbi-input-select' }, [
-				E('option', { value: 'gnb', selected: vpnVal === 'gnb' }, 'GNB'),
-				E('option', { value: 'wireguard', selected: vpnVal === 'wireguard' }, 'WireGuard')
+				E('option', { value: 'gnb', selected: vpnVal === 'gnb' ? 'selected' : null }, 'GNB'),
+				E('option', { value: 'wireguard', selected: vpnVal === 'wireguard' ? 'selected' : null }, 'WireGuard')
 			]);
 			vpnSelect.value = vpnVal;
+
+			const guardConfigured = (title, runFn) => {
+				if (!wiz.node_configured)
+					return runFn();
+				return mynet.confirmAction(
+					title,
+					_('This router is already bound to a node. Re-running this setup action will overwrite the active binding and may interrupt the VPN tunnel. Continue?'),
+					title,
+					'danger'
+				).then(ok => ok ? runFn() : null);
+			};
 
 			const bindBtn = E('button', {
 				'class': 'btn cbi-button cbi-button-action',
@@ -207,8 +221,7 @@ return view.extend({
 						return;
 					}
 					const btn = ev.currentTarget;
-					btn.disabled = true;
-					return mynet.active({
+					return guardConfigured(_('Activate Node'), () => mynet.withBusy(btn, () => mynet.active({
 						tenant: tenantSelect.value,
 						node: nodeSelect.value,
 						setup_only: !wiz.node_configured,
@@ -217,40 +230,36 @@ return view.extend({
 						mynet.notify(!wiz.node_configured
 							? _('Node selected. Click "One-Click Connect" to download config and connect.')
 							: _('Active tenant/node updated.'), 'info');
-						return this.refresh();
+						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
-					}).finally(() => { btn.disabled = false; });
+					})));
 				})
 			}, _('Activate Node'));
 
 			const connectBtn = E('button', {
 				'class': 'btn cbi-button cbi-button-positive',
-				style: 'margin-left:8px;',
 				click: ui.createHandlerFn(this, function(ev) {
 					const btn = ev.currentTarget;
-					btn.disabled = true;
-					return mynet.connect().then(() => {
+					return guardConfigured(_('One-Click Connect'), () => mynet.withBusy(btn, () => mynet.connect().then(() => {
 						mynet.notify(_('Connect workflow completed.'), 'info');
-						return this.refresh();
+						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
-					}).finally(() => { btn.disabled = false; });
+					})));
 				})
 			}, _('One-Click Connect'));
 
 			const applyBtn = E('button', {
 				'class': 'btn cbi-button cbi-button-neutral',
-				style: 'margin-left:8px;',
 				click: ui.createHandlerFn(this, function(ev) {
 					const btn = ev.currentTarget;
-					btn.disabled = true;
-					return mynet.apply(true).then(() => {
+					return guardConfigured(_('Apply & Start'), () => mynet.withBusy(btn, () => mynet.apply(true).then(() => {
 						mynet.notify(_('Configuration applied and VPN started.'), 'info');
-						return this.refresh();
+						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
-					}).finally(() => { btn.disabled = false; });
+					})));
 				})
 			}, _('Apply & Start'));
 
@@ -267,10 +276,7 @@ return view.extend({
 					E('label', { 'class': 'cbi-value-title' }, _('VPN Driver')),
 					E('div', { 'class': 'cbi-value-field' }, [vpnSelect])
 				]),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, ''),
-					E('div', { 'class': 'cbi-value-field' }, [bindBtn, connectBtn, applyBtn])
-				])
+				mynet.actionBar([connectBtn, bindBtn, applyBtn], true)
 			];
 		}
 

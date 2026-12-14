@@ -16,11 +16,11 @@ lint:
 	@sh -n scripts/runtime/firewall.mynet scripts/tools/diagnose_network.sh root/usr/sbin/mynet-fix-curl
 	@if command -v ucode >/dev/null 2>&1; then \
 		for f in root/usr/share/rpcd/ucode/*.uc scripts/runtime/*.uc scripts/tools/*.uc; do \
-			ucode -T "$$f" >/dev/null || exit 1; \
+			ucode -c -o /dev/null "$$f" || exit 1; \
 		done; \
-		echo "  ✓ ucode -T 语法检查通过"; \
+		echo "  ✓ ucode -c 语法检查通过"; \
 	else \
-		echo "  · 跳过 ucode -T（宿主机未安装 ucode；由 Node ucode 兼容测试覆盖）"; \
+		echo "  · 跳过 ucode -c（宿主机未安装 ucode；由 Node ucode 兼容测试覆盖）"; \
 	fi
 
 test:

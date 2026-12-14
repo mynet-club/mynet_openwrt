@@ -57,9 +57,10 @@ cmd, key = args
 if cmd == 'changes':
     print('\\n'.join(s['pending'].get(key, [])), end='')
 elif cmd == 'show':
-    assert key == 'firewall'
-    print('\\n'.join(k + '=' + (v if '.' not in k[len('firewall.'):] else repr(v))
-          for k, v in s['config'].items() if k.startswith('firewall.')))
+    assert key in ('firewall', 'network'), key
+    prefix = key + '.'
+    print('\\n'.join(k + '=' + (v if '.' not in k[len(prefix):] else repr(v))
+          for k, v in s['config'].items() if k.startswith(prefix)))
 elif cmd == 'get':
     if key not in s['config']:
         sys.exit(1)

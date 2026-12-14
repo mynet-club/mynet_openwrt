@@ -11,8 +11,10 @@ function stateTone(state) {
 		return 'ok';
 	if (s === 'DEGRADED' || s === 'NEEDS_CONFIGURATION' || s === 'NEEDS_LOGIN' || s === 'INITIALIZING')
 		return 'warn';
-	if (s === 'STOPPED' || s === 'OFFLINE' || s === 'UNAVAILABLE' || s === 'ERROR')
+	if (s === 'ERROR' || s === 'FAILED' || s === 'UNAVAILABLE')
 		return 'err';
+	if (s === 'STOPPED' || s === 'OFFLINE' || s === 'UNINSTALLED')
+		return 'muted';
 	return 'info';
 }
 
@@ -39,6 +41,14 @@ function stateLabel(state) {
 	return map[s] || state || _('Unknown');
 }
 
+function kpiCard(label, valueNode, subNode) {
+	return E('div', { 'class': 'mn-kpi-card' }, [
+		E('div', { 'class': 'mn-kpi-label' }, label),
+		E('div', { 'class': 'mn-kpi-value' }, Array.isArray(valueNode) ? valueNode : [valueNode]),
+		E('div', { 'class': 'mn-kpi-sub' }, subNode || '—')
+	]);
+}
+
 function renderStatusContent(res) {
 	if (!res.exp.ok && !res.status.ok)
 		return mynet.daemonAlert(res.exp.error || res.status.error);
@@ -50,10 +60,10 @@ function renderStatusContent(res) {
 	const id = res.identity.ok ? (res.identity.data || {}) : {};
 	const rt = res.runtime.ok ? (res.runtime.data || {}) : {};
 	const metrics = res.metrics.ok ? (res.metrics.data || {}) : {};
-	const peerMap = res.peerNames && res.peerNames.ok ? (res.peerNames.data || {}) : {};
+	const peerMap = mynet.extractPeerNames(res.peerNames);
 	const vpnList = Array.isArray(metrics.vpn) ? metrics.vpn : [];
 	const vpn0 = vpnList.find(v => v && v.up) || vpnList[0] || {};
-	const vpnAddr = Array.isArray(vpn0.addrs) && vpn0.addrs.length ? String(vpn0.addrs[0]).split('/')[0] : '';
+	const vpnAddr = Array.isArray(vpn0.addrs) && vpn0.addrs.length ? mynet.formatIp(vpn0.addrs[0]) : '';
 
 	const gw = status.gateway || {};
 	const vpnState = String(nodeSt.state || (vpn0.up ? 'RUNNING' : '')).toUpperCase();
@@ -61,8 +71,8 @@ function renderStatusContent(res) {
 	const overallState = exp.state || nodeSt.state || (gw.connected ? 'ONLINE' : 'STOPPED');
 	const activeNodeId = id.node_id || wizard.node_id || nodeSt.node_id || '';
 	const activeNodeName = id.node_name || wizard.node_name || (activeNodeId && peerMap[activeNodeId]) || '';
-	const virtualIp = nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '';
-	const activeNodeDisplay = mynet.nodeDisplay(activeNodeName, activeNodeId, virtualIp);
+	const virtualIp = mynet.formatIp(nodeSt.overlay_ip || vpnAddr || rt.virtual_ip || '');
+	const activeNodeDisplay = mynet.nodeDisplay(activeNodeName, activeNodeId, '');
 	const ifaceName = nodeSt.tun_iface || vpn0.interface || rt.interface || '';
 	const driverName = id.driver || vpn0.driver || id.vpn_type || rt.vpn_type || '';
 	const ifaceDriver = [ifaceName, driverName].filter(Boolean).join(' / ') || '—';
@@ -85,29 +95,48 @@ function renderStatusContent(res) {
 
 	if (!wizard.logged_in || !wizard.node_configured) {
 		const wizardUrl = L.url('admin', 'services', 'mynet', 'wizard');
-		children.push(E('div', { 'class': 'alert-message warning' }, [
+		children.push(E('div', { 'class': 'alert-message warning mn-inline' }, [
 			E('strong', {}, !wizard.logged_in ? _('Not signed in: ') : _('Node not configured: ')),
 			E('span', {}, !wizard.logged_in
 				? _('Sign in with your MyNet account to bind this router. ')
 				: _('Select a tenant and node to complete initial setup. ')),
-			E('a', { 'class': 'btn cbi-button cbi-button-action', href: wizardUrl, style: 'margin-left:8px;' }, _('Open Setup Wizard'))
+			E('a', { 'class': 'btn cbi-button cbi-button-action', href: wizardUrl }, _('Open Setup Wizard'))
 		]));
 	}
 
+	const daemonListen = status.listen || '127.0.0.1:8096';
+	children.push(E('div', { 'class': 'mn-kpi-grid' }, [
+		kpiCard(
+			_('mynetd Daemon'),
+			mynet.badge(res.status.ok ? _('Running') : _('Unavailable'), res.status.ok ? 'ok' : 'err'),
+			mynet.mono(daemonListen)
+		),
+		kpiCard(
+			_('VPN Service'),
+			mynet.badge(vpnRunning ? _('Running') : stateLabel(vpnState || 'STOPPED'), stateTone(vpnState || 'STOPPED')),
+			mynet.mono(ifaceDriver)
+		),
+		kpiCard(
+			_('Gateway'),
+			mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn'),
+			gw.gateway ? mynet.mono(gw.gateway) : '—'
+		),
+		kpiCard(
+			_('Peers & Traffic'),
+			E('span', { 'class': 'mn-mono' }, peersText),
+			mynet.mono(trafficText)
+		)
+	]));
+
 	children.push(mynet.section(_('Overview'), mynet.kvTable([
 		[_('Overall State'), mynet.badge(stateLabel(overallState), stateTone(overallState))],
-		[_('VPN Service'), mynet.badge(vpnRunning ? _('Running') : stateLabel(vpnState || 'STOPPED'), stateTone(vpnState || 'STOPPED'))],
-		[_('Gateway'), E('span', {}, [
-			mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn'),
-			gw.gateway ? E('span', { style: 'margin-left:8px;color:#666;' }, String(gw.gateway)) : ''
-		])],
 		[_('Account'), wizard.user_email || id.user_email || _('Not signed in')],
 		[_('Tenant / Zone'), id.tenant_name || wizard.tenant_name || id.tenant_id || '—'],
 		[_('Active Node'), activeNodeDisplay],
-		[_('Virtual IP'), virtualIp || '—'],
-		[_('Interface / Driver'), ifaceDriver],
-		[_('Peers Online'), peersText],
-		[_('Traffic (RX / TX)'), trafficText]
+		[_('Virtual IP'), mynet.mono(virtualIp)],
+		[_('Interface / Driver'), mynet.mono(ifaceDriver)],
+		[_('Peers Online'), mynet.mono(peersText)],
+		[_('Traffic (RX / TX)'), mynet.mono(trafficText)]
 	])));
 
 	return E('div', {}, children);
@@ -135,18 +164,6 @@ return view.extend({
 		return this.fetchAll();
 	},
 
-	runAction: function(btn, label, fn) {
-		btn.disabled = true;
-		return Promise.resolve().then(fn).then(() => {
-			mynet.notify(label + ': ' + _('succeeded'), 'info');
-			return this.refresh({ force: true });
-		}).catch(err => {
-			mynet.notify(label + ': ' + mynet.formatError(err), 'error');
-		}).finally(() => {
-			btn.disabled = false;
-		});
-	},
-
 	refresh: function(opts) {
 		if (!this._body)
 			return Promise.resolve();
@@ -158,38 +175,16 @@ return view.extend({
 	render: function(data) {
 		this._body = E('div', {}, renderStatusContent(data));
 
-		const startBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-positive',
-			click: ui.createHandlerFn(this, function(ev) {
-				return this.runAction(ev.currentTarget, _('Start VPN'), () => mynet.service('start'));
-			})
-		}, _('Start VPN'));
-
-		const stopBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-reset',
-			click: ui.createHandlerFn(this, function(ev) {
-				return this.runAction(ev.currentTarget, _('Stop VPN'), () => mynet.service('stop'));
-			})
-		}, _('Stop VPN'));
-
-		const restartBtn = E('button', {
+		const opsUrl = L.url('admin', 'services', 'mynet', 'operations');
+		const opsLink = E('a', {
 			'class': 'btn cbi-button cbi-button-action',
-			click: ui.createHandlerFn(this, function(ev) {
-				return this.runAction(ev.currentTarget, _('Restart VPN'), () => mynet.service('restart'));
-			})
-		}, _('Restart VPN'));
-
-		const routeBtn = E('button', {
-			'class': 'btn cbi-button cbi-button-neutral',
-			click: ui.createHandlerFn(this, function(ev) {
-				return this.runAction(ev.currentTarget, _('Apply Routes'), () => mynet.routeApply());
-			})
-		}, _('Apply Routes'));
+			href: opsUrl
+		}, _('Open Operations'));
 
 		const refreshBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-neutral',
-			click: ui.createHandlerFn(this, function() {
-				return this.refresh({ force: true });
+			click: ui.createHandlerFn(this, function(ev) {
+				return mynet.withBusy(ev.currentTarget, () => this.refresh({ force: true }));
 			})
 		}, _('Refresh'));
 
@@ -197,10 +192,8 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('MyNet Dashboard')),
-			E('div', { 'class': 'cbi-map-descr' }, _('VPN status, active node identity, and quick service controls via mynetd local API.')),
-			E('div', { 'class': 'cbi-section', style: 'display:flex;flex-wrap:wrap;gap:8px;' }, [
-				startBtn, stopBtn, restartBtn, routeBtn, refreshBtn
-			]),
+			E('div', { 'class': 'cbi-map-descr' }, _('Live overview of mynetd daemon, VPN tunnel state, active node identity, and traffic.')),
+			E('div', { 'class': 'mn-page-toolbar' }, [refreshBtn, opsLink]),
 			this._body
 		]);
 	}

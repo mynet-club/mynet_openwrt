@@ -240,7 +240,11 @@ function configure_firewall_forwarding(ctx) {
 }
 
 function nat_set(ntype, val) {
-	let v = (val == '1') ? '1' : '0';
+	if (val != '0' && val != '1') {
+		log_msg("ERROR: NAT 开关值必须为 0 或 1（收到: '" + (val != null ? val : '') + "'）");
+		return 1;
+	}
+	let v = val;
 	let ctx = cursor();
 	ctx.load('firewall');
 	let zones = find_zones_by_name(ctx, VPN_ZONE_NAME);
@@ -315,6 +319,7 @@ function repair_firewall() {
 	}
 	let zone_sec = zones[0];
 
+	if (!ctx.load('network')) return 23;
 	let net_type = ctx.get('network', NETWORK_NAME);
 	if (net_type == null && is_real_uci_error(ctx)) return 23;
 	if (net_type != 'interface') {
@@ -434,6 +439,14 @@ function uninstall_firewall() {
 	}
 
 	ctx.commit('firewall');
+
+	ctx.load('network');
+	if (ctx.get('network', NETWORK_NAME) == 'interface' && ctx.get('network', NETWORK_NAME, 'proto') == 'none') {
+		ctx.delete('network', NETWORK_NAME);
+		ctx.commit('network');
+		log_msg("✓ Removed network interface '" + NETWORK_NAME + "'");
+	}
+
 	log_msg('Restarting firewall service...');
 	system(['/etc/init.d/firewall', 'restart']);
 	log_msg('✓ MyNet firewall uninstallation completed successfully');
@@ -515,7 +528,7 @@ function main() {
 
 	let st = mynet_home ? stat(mynet_home) : null;
 	if (!st || st.type != 'directory') {
-		warn('[firewall.mynet] FATAL: MYNET_HOME must name an existing directory\n');
+		warn('[firewall.mynet] FATAL: MYNET_HOME must name an existing directory (set MYNET_HOME=/etc/mynet or pass --mynet-home /etc/mynet)\n');
 		return 1;
 	}
 	include_script = mynet_home + '/scripts/firewall.mynet.include';

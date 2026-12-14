@@ -2184,3 +2184,243 @@ msgstr ""
 #: htdocs/luci-static/resources/mynet/rpc.js
 msgid "Copy"
 msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "UTC relay sharing updated."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Disable Relay Edge Sharing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share My UTC as Relay Edge"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Optional external IPv4 port"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay edge settings saved."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Save Relay Edge Settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay Edge Sharing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Relay Endpoint"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Last Error"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share My UTC Acceleration (Relay Edge)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Share idle bandwidth as a personal UTC Data Relay Edge (isolated from Proxy Exit)."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Personal UTC Relay runtime is not available on this mynetd version."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Bandwidth Limit (Mbps)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Max Concurrent Pairs"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "External IPv4 Port"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "mynetd Daemon"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Switch Node"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "VPN Tunnel Service"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Controls the VPN data-plane tunnel (GNB / WireGuard) via mynetd."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "VPN State"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Active Driver"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Reload VPN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "mynetd Control Daemon"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Local control-plane daemon managed by OpenWrt procd (/etc/init.d/mynetd), independent from the VPN tunnel above."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Daemon Status"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Local API"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Refresh Routes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Protocol / Metric"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "No matching kernel routes found."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Only MyNet / VPN Routes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Manual Runtime Route Change"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Service Control"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/operations.js
+msgid "Control VPN tunnel lifecycle, inspect mynetd daemon status, view and manage kernel routes, and read daemon logs."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Smart Split: Domestic Direct, International via Exit (Recommended)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Domestic Direct, All Other Traffic via Exit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Return Acceleration: Overseas Direct, Domestic via Exit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Overseas Direct, All Other Traffic via Exit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Full Tunnel: All Traffic via Exit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is in mainland China: domestic IPs connect directly, international traffic routes through the selected exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is in mainland China: domestic IPs connect directly, all non-domestic traffic routes through the selected exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is overseas: overseas IPs connect directly, mainland China traffic routes through a domestic exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This router is overseas: overseas IPs connect directly, all other traffic routes through the selected exit."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Mutually exclusive with split lists: all outbound traffic routes through the selected exit node."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Exit Node Only (Server)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Gateway + Exit Node (Both)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Transparent Gateway (Client)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Local Config Only"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Traffic Routing Mode"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "This error is left over from an older mynet-agent binary. Upgrade mynet-agent and click \"Save & Apply Proxy Policy\" below to clear it."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Accept and forward proxy traffic from other peers only; no split-routing is applied on this router."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Route LAN/router traffic via remote exits while also accepting proxy traffic from other peers."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Act as a LAN transparent gateway routing outbound traffic through selected remote exit nodes."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "No proxy-capable exit nodes found in cloud inventory."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Filtered to cloud nodes with gateway/proxy exit capability."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Show other non-exit nodes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "1. Proxy Mode & Routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Proxy Role"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Cloud Sync Option"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Keep config local on this router (do not push to cloud)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/plugins.js
+msgid "Does not affect LAN transparent gateway forwarding; only prevents writing policy back to cloud."
+msgstr ""

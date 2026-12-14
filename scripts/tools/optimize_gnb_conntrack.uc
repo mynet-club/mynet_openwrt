@@ -28,6 +28,8 @@ function is_root() {
 function detect_device_role() {
 	let fw4 = run_cmd('nft list table inet fw4');
 	if (match(fw4.out, /masquerade|snat/i)) return 'router';
+	let mynet_tbl = run_cmd('nft list table ip mynet');
+	if (match(mynet_tbl.out, /masquerade|snat/i)) return 'router';
 	let ipt = run_cmd('iptables -t nat -L -n');
 	if (match(ipt.out, /MASQUERADE|SNAT/)) return 'router';
 	return 'server';
@@ -40,7 +42,7 @@ function detect_gnb_ports() {
 	let lines = split(r.out, '\n');
 	for (let i = 0; i < length(lines); i++) {
 		let line = lines[i];
-		if (index(line, 'gnb') < 0) continue;
+		if (!match(line, /\/gnb(\s|$)/)) continue;
 		let m = match(line, /:([0-9]+)\s/);
 		if (m && m[1] && !seen[m[1]]) {
 			seen[m[1]] = true;
@@ -65,7 +67,7 @@ function add_notrack_rules(port) {
 		warn('ERROR: 未找到 inet fw4 raw_prerouting 链\n');
 		return 1;
 	}
-	let pat = regexp('udp.*' + port + '.*notrack');
+	let pat = regexp('udp\\s+(dport|sport)\\s+' + port + '(\\s|$).*notrack');
 	if (!match(pre.out, pat)) {
 		system(['nft', 'add', 'rule', 'inet', 'fw4', 'raw_prerouting', 'udp', 'dport', port, 'notrack']);
 		system(['nft', 'add', 'rule', 'inet', 'fw4', 'raw_prerouting', 'udp', 'sport', port, 'notrack']);

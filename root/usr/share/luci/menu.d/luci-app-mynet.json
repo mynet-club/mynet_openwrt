@@ -20,8 +20,6 @@
 	},
 
 	"admin/services/mynet/wizard": {
-		"title": "Setup Wizard",
-		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "mynet/wizard"
@@ -30,7 +28,7 @@
 
 	"admin/services/mynet/node": {
 		"title": "Node",
-		"order": 30,
+		"order": 20,
 		"action": {
 			"type": "view",
 			"path": "mynet/node"
@@ -39,16 +37,70 @@
 
 	"admin/services/mynet/operations": {
 		"title": "Operations",
-		"order": 40,
+		"order": 30,
 		"action": {
 			"type": "view",
 			"path": "mynet/operations"
 		}
 	},
 
+	"admin/services/mynet/proxy": {
+		"title": "Proxy Split-Routing",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "mynet/proxy"
+		},
+		"depends": {
+			"uci": {
+				"luci": {
+					"mynet_nav": {
+						"proxy": "1"
+					}
+				}
+			}
+		}
+	},
+
+	"admin/services/mynet/utc": {
+		"title": "UTC Acceleration",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "mynet/utc"
+		},
+		"depends": {
+			"uci": {
+				"luci": {
+					"mynet_nav": {
+						"utc": "1"
+					}
+				}
+			}
+		}
+	},
+
+	"admin/services/mynet/monitor": {
+		"title": "Remote Monitor",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "mynet/monitor"
+		},
+		"depends": {
+			"uci": {
+				"luci": {
+					"mynet_nav": {
+						"monitor": "1"
+					}
+				}
+			}
+		}
+	},
+
 	"admin/services/mynet/plugins": {
 		"title": "Plugins",
-		"order": 50,
+		"order": 70,
 		"action": {
 			"type": "view",
 			"path": "mynet/plugins"
