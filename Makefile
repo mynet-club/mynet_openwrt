@@ -121,6 +121,12 @@ define Package/luci-app-mynet/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -rf /etc/mynet/scripts/_src
+# 清理旧版 Lua LuCI (mynet_lua 2.1.x) 残留文件，避免重复菜单与旧登录页劫持入口（保留新包自带的 i18n/*.lmo）
+rm -rf /usr/lib/lua/luci/controller/mynet.lua /usr/lib/lua/luci/controller/._mynet.lua \
+       /usr/lib/lua/luci/model/mynet /usr/lib/lua/luci/model/._mynet \
+       /usr/lib/lua/luci/model/cbi/mynet /usr/lib/lua/luci/model/cbi/mynet.lua \
+       /usr/lib/lua/luci/view/mynet /usr/lib/lua/luci/view/._mynet \
+       /usr/lib/lua/luci/i18n/._mynet*.lmo
 if ! uci -q get luci.mynet_nav >/dev/null 2>&1; then
 	uci -q batch <<-EOF
 		set luci.mynet_nav=mynet_nav
@@ -133,6 +139,7 @@ fi
 rm -rf /tmp/luci-*
 touch -c /www/luci-static/resources/view/mynet/*.js /www/luci-static/resources/mynet/*.js 2>/dev/null || true
 /etc/init.d/rpcd restart 2>/dev/null || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd restart 2>/dev/null || true
 exit 0
 endef
 
