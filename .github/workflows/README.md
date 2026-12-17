@@ -1,7 +1,11 @@
 # 本仓不产出 ipk（出包 SSOT 在 mynet_agent）
 
-**OpenWrt 包的构建与发布只有一个来源**：`mynet_agent/.github/workflows/build_openwrt.yml`
-（官方 SDK 24.10 编 `luci-app-mynet` + `mynet-agent` 两个 ipk，矩阵 x86/64 · armsr/armv8 · ramips/mt7621）。
+**OpenWrt Agent 和 LuCI 的构建与发布只有一个来源**：`mynet_agent/.github/workflows/build_openwrt.yml`
+（官方 SDK 24.10.8 编 `.ipk` + SDK 25.12.6 编 `.apk`，产出 `luci-app-mynet` + `mynet-agent`，矩阵 x86/64 · armsr/armv8）。
+
+桌面版标签不会触发这条独立流水线；支持 `v*` 与 `openwrt-v*` 标签。Agent 正式标签走 Stable，RC 和 Beta 标签走 Beta，开发快照走 Dev。
+CTL 中对应的产品为 `mynet-cli` 和 `luci`（通用架构 all），同一版本下 `.ipk`（`kind=installer`）与 `.apk`（`kind=apk`）共存。
+GNB 独立交付（`mynet_gnb/.github/workflows/build_openwrt.yml`，覆盖 23.05 / 24.10 / 25.12 全架构）。新设备还需要对应架构的原生 GNB 包，已有完整 GNB 四件套的设备可复用。
 
 ## 为什么这里删掉了 `release.yml`
 
