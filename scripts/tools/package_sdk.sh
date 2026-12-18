@@ -10,6 +10,7 @@
 #   sh scripts/tools/package_sdk.sh all   25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd /path/to/gnb_dir
 #
 # 环境变量：
+#   agent/all require V2_PACKAGES_DIR (flat signed archives); updater is extracted from the same bundle.
 #   SDK_ROOT          默认 /opt/openwrt-sdk
 #   MYNET_PKG_RELEASE 可选，覆盖 Makefile PKG_RELEASE（默认 git 提交计数）
 set -eu
@@ -96,6 +97,27 @@ cp -a "$ROOT/Makefile" "$ROOT/versions.mk" "$ROOT/htdocs" "$ROOT/root" "$ROOT/sc
 
 if [ "$PKG_KIND" = "agent" ]; then
   mkdir -p "$STAGE/files"
+  : "${V2_PACKAGES_DIR:?agent requires signed OpenWrt V2_PACKAGES_DIR}"
+  mkdir -p "$STAGE/files/v2-packages"
+  for product in mynet-agent mynet-updater gnb; do
+    archive="$V2_PACKAGES_DIR/$product.tgz"
+    [ -s "$archive" ] && [ -s "$archive.sig" ] || { echo "missing signed $product.tgz" >&2; exit 1; }
+    cp "$archive" "$archive.sig" "$STAGE/files/v2-packages/"
+  done
+  tar -xOf "$V2_PACKAGES_DIR/mynet-updater.tgz" bin/mynet-updater > "$STAGE/files/mynet-updater"
+  [ -s "$STAGE/files/mynet-updater" ] || exit 1
+  chmod 755 "$STAGE/files/mynet-updater"
+  # Package manager writes the archives, then native-apply stages a generation.
+  unpacked=0
+  for archive in "$STAGE"/files/v2-packages/*.tgz; do
+    bytes=$(gzip -dc "$archive" | wc -c)
+    unpacked=$((unpacked + bytes))
+  done
+  # Include the second copy installed as the stable bootstrap.
+  staged=$(du --apparent-size -sk "$STAGE/files" | cut -f1)
+  bootstrap=$(wc -c < "$STAGE/files/mynet-updater")
+  need_kb=$((staged + (unpacked + bootstrap + 1023) / 1024 + 2048))
+  printf '\nMYNET_AGENT_REQUIRED_KB:=%s\n' "$need_kb" >> "$STAGE/versions.mk"
   cp -a "$MYNET_BIN"  "$STAGE/files/mynet"
   cp -a "$MYNETD_BIN" "$STAGE/files/mynetd"
   chmod 755 "$STAGE/files/mynet" "$STAGE/files/mynetd"

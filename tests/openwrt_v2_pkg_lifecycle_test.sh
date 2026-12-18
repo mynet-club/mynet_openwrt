@@ -1,6 +1,6 @@
 #!/bin/sh
 # Verifies OpenWrt Makefile packaging contracts and extracted install scripts:
-# 1. Package/mynet-agent/install bundles mynet-updater into /usr/lib/mynet/bin/mynet-updater
+# 1. Package/mynet-agent/install bundles mynet-updater into /usr/share/mynet/mynet-updater
 #    and optional v2-packages into /usr/share/mynet/v2-packages
 # 2. Package/mynet-agent/preinst blocks standalone-tgz ownership conflict BEFORE service stop
 #    under both opkg and apk environments
@@ -29,7 +29,7 @@ extract_block() {
 # 1. Verify Makefile install rules bundle mynet-updater and conffiles
 INSTALL_BLOCK="$(extract_block 'Package/mynet-agent/install')"
 echo "$INSTALL_BLOCK" | grep -q './files/mynet-updater' || fail "mynet-agent/install must require ./files/mynet-updater"
-echo "$INSTALL_BLOCK" | grep -q '/usr/lib/mynet/bin/mynet-updater' || fail "mynet-agent/install must deploy /usr/lib/mynet/bin/mynet-updater"
+echo "$INSTALL_BLOCK" | grep -q '/usr/share/mynet/mynet-updater' || fail "mynet-agent/install must deploy /usr/share/mynet/mynet-updater"
 echo "$INSTALL_BLOCK" | grep -q '/usr/share/mynet/v2-packages' || fail "mynet-agent/install must support bundled v2-packages"
 
 CONFFILES_BLOCK="$(extract_block 'Package/luci-app-mynet/conffiles')"
@@ -70,7 +70,7 @@ run_case() {
 	fi
 
 	# Mock mynet-updater and mynet CLI to record exact invocations
-	cat > "$case_dir/usr/lib/mynet/bin/mynet-updater" <<EOF
+	cat > "$case_dir/usr/share/mynet/mynet-updater" <<EOF
 #!/bin/sh
 echo "UPDATER_CALLED owner=\$MYNET_OPENWRT_OWNER args=\$*" >> "$case_dir/calls.log"
 echo "gen-v2-init" > "$case_dir/usr/lib/mynet/active"
@@ -80,7 +80,7 @@ echo "V2_MYNET_CLI_CALLED root=\$MYNET_INSTALL_ROOT args=\$*" >> "$case_dir/call
 INNER
 chmod +x "$case_dir/usr/lib/mynet/bin/mynet"
 EOF
-	chmod +x "$case_dir/usr/lib/mynet/bin/mynet-updater"
+	chmod +x "$case_dir/usr/share/mynet/mynet-updater"
 
 	cat > "$case_dir/usr/sbin/mynet" <<EOF
 #!/bin/sh
@@ -89,7 +89,7 @@ EOF
 	chmod +x "$case_dir/usr/sbin/mynet"
 
 	# Rewrite absolute paths to case_dir for sandboxed execution
-	sed -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
+	sed -e 's/$(MYNET_AGENT_REQUIRED_KB)/1/g' -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
 	    -e "s|/usr/share/mynet|$case_dir/usr/share/mynet|g" \
 	    -e "s|/usr/sbin/mynet|$case_dir/usr/sbin/mynet|g" \
 	    -e "s|/etc/mynet|$case_dir/etc/mynet|g" \
@@ -97,7 +97,7 @@ EOF
 	    -e "s|\$(MYNET_AGENT_VERSION)|0.5.0-rc.14|g" \
 	    -e "s|\$(PKG_RELEASE)|1|g" "$PREINST" > "$case_dir/preinst.sh"
 
-	sed -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
+	sed -e 's/$(MYNET_AGENT_REQUIRED_KB)/1/g' -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
 	    -e "s|/usr/share/mynet|$case_dir/usr/share/mynet|g" \
 	    -e "s|/usr/sbin/mynet|$case_dir/usr/sbin/mynet|g" \
 	    -e "s|/etc/mynet|$case_dir/etc/mynet|g" \
@@ -105,7 +105,7 @@ EOF
 	    -e "s|\$(MYNET_AGENT_VERSION)|0.5.0-rc.14|g" \
 	    -e "s|\$(PKG_RELEASE)|1|g" "$POSTINST" > "$case_dir/postinst.sh"
 
-	sed -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
+	sed -e 's/$(MYNET_AGENT_REQUIRED_KB)/1/g' -e "s|/usr/lib/mynet|$case_dir/usr/lib/mynet|g" \
 	    -e "s|/usr/sbin/mynet|$case_dir/usr/sbin/mynet|g" \
 	    -e "s|/etc/mynet|$case_dir/etc/mynet|g" "$PRERM" > "$case_dir/prerm.sh"
 
@@ -122,6 +122,14 @@ EOF
 
 	# Case C: clean first install initializes receipt, calls mynet-updater native-apply with correct owner, and invokes v2 CLI
 	rm -f "$case_dir/usr/lib/mynet/receipt.json"
+	printf '%s\n' '#!/bin/sh' 'echo "overlay 1024 1024 0 100% /"' > "$case_dir/fakebin/df"
+	chmod +x "$case_dir/fakebin/df"
+	if PATH="$case_dir/fakebin:/usr/bin:/bin" IPKG_INSTROOT="" sh "$case_dir/preinst.sh" 2>"$case_dir/space.log"; then
+		fail "[$mode] preinst must block insufficient space"
+	fi
+	grep -q "insufficient space" "$case_dir/space.log" || fail "[$mode] unexpected preinst error"
+	[ ! -f "$case_dir/calls.log" ] || fail "[$mode] low space must not stop service"
+	rm "$case_dir/fakebin/df"
 	PATH="$case_dir/fakebin:/usr/bin:/bin" IPKG_INSTROOT="" sh "$case_dir/preinst.sh" || fail "[$mode] clean preinst failed"
 	PATH="$case_dir/fakebin:/usr/bin:/bin" IPKG_INSTROOT="" sh "$case_dir/postinst.sh" || fail "[$mode] clean postinst failed"
 
@@ -131,9 +139,17 @@ EOF
 	grep -q '"keep":"user-config"' "$case_dir/etc/mynet/conf/config.json" || fail "[$mode] user config.json was altered"
 
 	# Case D: repeat upgrade succeeds idempotently and preserves user config
+	echo '["wss://example.test/one","wss://example.test/two"]' > "$case_dir/etc/mynet/conf/gateways.json"
+	cat > "$case_dir/fakebin/jsonfilter" <<'FILTER'
+#!/bin/sh
+echo wss://example.test/one
+echo wss://example.test/two
+FILTER
+	chmod +x "$case_dir/fakebin/jsonfilter"
 	PATH="$case_dir/fakebin:/usr/bin:/bin" IPKG_INSTROOT="" sh "$case_dir/preinst.sh" || fail "[$mode] repeat upgrade preinst failed"
 	PATH="$case_dir/fakebin:/usr/bin:/bin" IPKG_INSTROOT="" sh "$case_dir/postinst.sh" || fail "[$mode] repeat upgrade postinst failed"
 	grep -q '"keep":"user-config"' "$case_dir/etc/mynet/conf/config.json" || fail "[$mode] repeat upgrade altered user config.json"
+	grep -q -- '--gateways wss://example.test/one,wss://example.test/two' "$case_dir/calls.log" || fail "[$mode] repeat upgrade lost gateways"
 }
 
 run_case opkg
