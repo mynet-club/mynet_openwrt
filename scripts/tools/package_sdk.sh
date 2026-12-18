@@ -193,7 +193,7 @@ fi
 
 # 清理同包旧产物，防捞到历史版本（meta 包名 mynet 需避免误删 mynet-agent / mynet-gnb）
 if [ "$PKG_KIND" = "meta" ]; then
-  find "$SDK_DIR/bin" -type f \( -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" \) -delete 2>/dev/null || true
+  find "$SDK_DIR/bin" -type f \( -name "mynet_[0-9]*.ipk" -o -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" -o -name "mynet_[0-9]*.apk" \) -delete 2>/dev/null || true
 else
   find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) -delete 2>/dev/null || true
 fi
@@ -214,7 +214,7 @@ echo "▸ SDK=$SDK_VER/$TARGET PKG=$PKG_NAME MYNET_PKG_RELEASE=$REL"
 
 mkdir -p "$OUT_DIR"
 if [ "$PKG_KIND" = "meta" ]; then
-  FOUND=$(find "$SDK_DIR/bin" -type f \( -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" \) | sort)
+  FOUND=$(find "$SDK_DIR/bin" -type f \( -name "mynet_[0-9]*.ipk" -o -name "mynet-[0-9]*.ipk" -o -name "mynet-[0-9]*.apk" -o -name "mynet_[0-9]*.apk" \) | sort)
 else
   FOUND=$(find "$SDK_DIR/bin" -type f \( -name "${PKG_NAME}*.ipk" -o -name "${PKG_NAME}*.apk" \) | sort)
 fi
