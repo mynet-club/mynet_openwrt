@@ -193,6 +193,17 @@ define Package/mynet-agent/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 modprobe tun 2>/dev/null || true
+PKG_OWNER="opkg"
+command -v apk >/dev/null 2>&1 && PKG_OWNER="apk"
+RECEIPT="/usr/lib/mynet/receipt.json"
+if [ -f "$$RECEIPT" ] && grep -q '"owner"[[:space:]]*:[[:space:]]*"standalone-tgz"' "$$RECEIPT" 2>/dev/null; then
+	echo "WARNING: /usr/lib/mynet is owned by standalone-tgz; refusing silent overwrite by $$PKG_OWNER" >&2
+	exit 1
+fi
+mkdir -p /usr/lib/mynet
+if [ ! -f "$$RECEIPT" ]; then
+	printf '{"schema_version":1,"install_mode":"openwrt","owner":"%s"}\n' "$$PKG_OWNER" > "$$RECEIPT"
+fi
 GW="$${MYNET_GATEWAYS:-wss://gw.mynet.club/v1/node/connect}"
 if [ -x /usr/sbin/mynet ]; then
 	/usr/sbin/mynet install --gateways "$$GW" --prefix /usr --home /etc/mynet || \
@@ -210,6 +221,11 @@ endef
 define Package/mynet-agent/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+RECEIPT="/usr/lib/mynet/receipt.json"
+if [ -f "$$RECEIPT" ] && grep -q '"owner"[[:space:]]*:[[:space:]]*"standalone-tgz"' "$$RECEIPT" 2>/dev/null; then
+	echo "NOTE: /usr/lib/mynet is owned by standalone-tgz; leaving self-managed payload untouched" >&2
+	exit 0
+fi
 [ -x /usr/sbin/mynet ] && /usr/sbin/mynet uninstall --home /etc/mynet --keep-bin 2>/dev/null || true
 exit 0
 endef

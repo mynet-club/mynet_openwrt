@@ -40,7 +40,12 @@ const METHODS = Object.freeze([
 	'utc-accel-set',
 	'utc-pair-set',
 	'utc-relay-toggle',
-	'utc-relay-config'
+	'utc-relay-config',
+	'upgrade-plan',
+	'upgrade-status',
+	'upgrade-run',
+	'upgrade-rollback',
+	'luci-native-upgrade'
 ]);
 
 const ERROR_TEXT = {
@@ -114,7 +119,12 @@ const raw = {
 	utcAccelSet:        declare('utc-accel-set', ['enabled']),
 	utcPairSet:         declare('utc-pair-set', ['peer_id', 'intent']),
 	utcRelayToggle:     declare('utc-relay-toggle', ['enabled']),
-	utcRelayConfig:     declare('utc-relay-config', ['listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override'])
+	utcRelayConfig:     declare('utc-relay-config', ['listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override']),
+	upgradePlan:        declare('upgrade-plan', ['channel', 'package']),
+	upgradeStatus:      declare('upgrade-status'),
+	upgradeRun:         declare('upgrade-run', ['plan_id', 'idempotency_key', 'channel', 'package', 'confirmed']),
+	upgradeRollback:    declare('upgrade-rollback', ['generation', 'idempotency_key', 'confirmed']),
+	luciNativeUpgrade:  declare('luci-native-upgrade', ['confirmed'])
 };
 
 // ── L1 浏览器多级缓存（内存 + sessionStorage + 并发去重，写后自动失效）──
@@ -583,6 +593,8 @@ return baseclass.extend({
 	utcPairs:         () => invoke(raw.utcPairs),
 	utcRelayStatus:   () => invoke(raw.utcRelayStatus),
 	kernelRoutes:     () => invoke(raw.kernelRoutes),
+	upgradePlan:      (opts) => invoke(raw.upgradePlan, (opts && opts.channel) || '', (opts && opts.package) || ''),
+	upgradeStatus:    () => invoke(raw.upgradeStatus),
 
 	wizardLogin:      (email, password) => mutate(raw.wizardLogin, String(email || ''), String(password || '')),
 	wizardLogout:     () => mutate(raw.wizardLogout),
@@ -623,5 +635,18 @@ return baseclass.extend({
 		opts && opts.max_pairs != null && opts.max_pairs !== '' ? String(opts.max_pairs) : '',
 		opts && opts.ipv4_external_port != null && opts.ipv4_external_port !== '' ? String(opts.ipv4_external_port) : '',
 		opts && opts.ipv4_host_override != null ? String(opts.ipv4_host_override) : ''
-	)
+	),
+	upgradeRun:       (opts) => mutate(raw.upgradeRun,
+		(opts && opts.plan_id) || '',
+		(opts && opts.idempotency_key) || '',
+		(opts && opts.channel) || '',
+		(opts && opts.package) || '',
+		opts && opts.confirmed ? 'true' : 'false'
+	),
+	upgradeRollback:  (opts) => mutate(raw.upgradeRollback,
+		(opts && opts.generation) || '',
+		(opts && opts.idempotency_key) || '',
+		opts && opts.confirmed ? 'true' : 'false'
+	),
+	luciNativeUpgrade: (confirmed) => mutate(raw.luciNativeUpgrade, confirmed ? 'true' : 'false')
 });

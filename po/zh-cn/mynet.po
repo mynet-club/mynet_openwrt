@@ -3109,3 +3109,163 @@ msgstr "保存导航设置"
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Plugin navigation settings saved."
 msgstr "插件导航设置已保存。"
+
+#: root/usr/share/luci/menu.d/luci-app-mynet.json
+msgid "Upgrade"
+msgstr "软件更新"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "MyNet Software Upgrade"
+msgstr "MyNet 软件更新"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Review unified upgrade plans from mynetd, apply confirmed package updates, roll back to a previous generation, or update LuCI UI via opkg/apk without restarting VPN tunnels."
+msgstr "查看 mynetd 统一升级计划、确认并执行分包升级、回滚至上一可信代，或通过 opkg/apk 更新 LuCI 界面（不重启 VPN 隧道）。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Active Generation / Version"
+msgstr "当前代际 / 版本"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade State"
+msgstr "升级状态"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Channel"
+msgstr "发布通道"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Rollback Target"
+msgstr "可回滚代际"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Confirm Rollback"
+msgstr "确认回滚"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Roll back MyNet packages to previous generation "
+msgstr "将 MyNet 软件包回滚至上一代际 "
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid ". Managed services will briefly restart. Continue?"
+msgstr "。受管服务将短暂重启，确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Rollback Now"
+msgstr "立即回滚"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Rollback queued. Refresh shortly to verify active generation."
+msgstr "回滚任务已入队，请稍后刷新查看当前激活代际。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Rollback to Previous Generation"
+msgstr "回滚至上一可信代"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade Status"
+msgstr "升级状态"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Plan ID"
+msgstr "计划 ID"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Download Size"
+msgstr "下载体积"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Service Interruption Impact"
+msgstr "服务中断影响"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Plan Conflicts"
+msgstr "兼容性冲突"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade blocked by compatibility conflicts: "
+msgstr "升级因兼容性冲突被阻断："
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Warnings: "
+msgstr "警告："
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Package"
+msgstr "软件包"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Installed Version"
+msgstr "当前版本"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Target Version"
+msgstr "目标版本"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "All managed packages are up to date."
+msgstr "所有受管软件包均为最新版本。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Apply upgrade plan "
+msgstr "确认执行升级计划 "
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid " (download: "
+msgstr "（下载体积："
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid ", service impact: "
+msgstr "，服务中断影响："
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "). Continue?"
+msgstr "）。是否继续？"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Confirm Package Upgrade"
+msgstr "确认软件包升级"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Apply Upgrade"
+msgstr "执行升级"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade queued and executing via mynet-updater."
+msgstr "升级任务已入队，正在通过 mynet-updater 执行。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Apply Confirmed Upgrade"
+msgstr "确认并执行升级"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Unified Upgrade Plan"
+msgstr "统一升级计划"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "LuCI Interface Package"
+msgstr "LuCI 界面包更新"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "LuCI interface resources (luci-app-mynet) are updated strictly via OpenWrt native package manager (opkg/apk) and will not restart VPN tunnel services."
+msgstr "LuCI 界面资源（luci-app-mynet）仅通过 OpenWrt 原生包管理器（opkg/apk）更新，不会重启 VPN 隧道服务。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade LuCI Interface"
+msgstr "更新 LuCI 界面"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Run opkg/apk upgrade for luci-app-mynet only. Existing VPN tunnels will remain running without interruption. Continue?"
+msgstr "仅通过 opkg/apk 更新 luci-app-mynet 界面包，当前运行的 VPN 隧道不会中断。确认继续？"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade LuCI"
+msgstr "更新 LuCI"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "luci-app-mynet native upgrade finished. Reload page to load updated UI assets."
+msgstr "luci-app-mynet 原生更新已完成，请刷新页面加载最新界面资源。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Upgrade LuCI via opkg/apk"
+msgstr "通过 opkg/apk 更新 LuCI"

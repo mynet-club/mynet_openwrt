@@ -19,6 +19,7 @@ function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
         trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
         sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
         substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
+        join: (sep, arr) => arr.join(sep),
         match: (s, re) => s.match(re), length: v => v.length, push: (a, ...v) => a.push(...v),
     };
     return {
@@ -55,7 +56,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table has thirty-six entries', () => assert.equal(Object.keys(bridge().methods).length, 36));
+test('method table has forty-one entries', () => assert.equal(Object.keys(bridge().methods).length, 41));
 test('cloud-nodes gets /api/v1/config/cloud', () => {
     const b = bridge('{"success":true,"data":{"nodes":[{"node_id":"1","node_name":"n1"}],"total":1}}');
     const res = b.methods['cloud-nodes'].call({});
@@ -201,4 +202,54 @@ test('daemon-service enforces start/stop/restart whitelist via /etc/init.d/mynet
     const ok = b.methods['daemon-service'].call({ args: { action: 'restart' } });
     assert.equal(ok.success, true);
     assert.match(b.commands[0], /^\/etc\/init\.d\/mynetd restart/);
+});
+test('upgrade-plan and upgrade-status proxy read-only endpoints with channel validation', () => {
+    const b = bridge('{"success":true,"data":{"plan_id":"p1"}}');
+    assert.equal(b.methods['upgrade-plan'].call({ args: { channel: 'nightly' } }).success, false);
+    assert.equal(b.commands.length, 0);
+    const r1 = b.methods['upgrade-plan'].call({ args: { channel: 'beta', package: 'mynet-agent' } });
+    assert.equal(r1.success, true);
+    assert.match(b.commands[0], /\/api\/v1\/upgrade\/plan\?channel=beta&package=mynet-agent/);
+    const r2 = b.methods['upgrade-status'].call({});
+    assert.equal(r2.success, true);
+    assert.match(b.commands[1], /\/api\/v1\/upgrade\/status/);
+});
+test('upgrade-run and upgrade-rollback require explicit confirmation and local operator token', () => {
+    const commands = [];
+    const token = 'a'.repeat(64);
+    const context = {
+        popen(cmd) {
+            commands.push(cmd);
+            if (cmd.includes('upgrade-operator.token')) return { read: () => token, close: () => 0 };
+            return { read: () => '{"success":true,"data":{"phase":"QUEUED"}}\n200', close: () => 0 };
+        },
+        time: () => 1000,
+        trim: s => s.trim(), replace: (s, a, b) => s.split(a).join(b),
+        sprintf: (_, v) => JSON.stringify(v), json: JSON.parse,
+        substr: (s, from, length) => s.substr(from, length), rindex: (s, part) => s.lastIndexOf(part),
+        join: (sep, arr) => arr.join(sep),
+        match: (s, re) => s.match(re), length: v => v.length, push: (a, ...v) => a.push(...v),
+    };
+    const methods = vm.runInNewContext(`(function(){${source}})()`, context).mynet;
+    assert.equal(methods['upgrade-run'].call({ args: { plan_id: 'p1', confirmed: 'false' } }).success, false);
+    assert.equal(commands.length, 0);
+    const runRes = methods['upgrade-run'].call({ args: { plan_id: 'p1', idempotency_key: 'k1', confirmed: 'true' } });
+    assert.equal(runRes.success, true);
+    assert.match(commands[0], /upgrade-operator\.token/);
+    assert.match(commands[1], /Authorization: Bearer /);
+    assert.match(commands[1], /"confirmed":true/);
+    const rbRes = methods['upgrade-rollback'].call({ args: { generation: 'g1', idempotency_key: 'k2', confirmed: 'true' } });
+    assert.equal(rbRes.success, true);
+    assert.match(commands[3], /\/api\/v1\/upgrade\/rollback/);
+});
+test('luci-native-upgrade updates only luci-app-mynet via opkg/apk without restarting tunnels', () => {
+    const b = bridge();
+    assert.equal(b.methods['luci-native-upgrade'].call({ args: { confirmed: 'false' } }).success, false);
+    assert.equal(b.commands.length, 0);
+    const res = b.methods['luci-native-upgrade'].call({ args: { confirmed: 'true' } });
+    assert.equal(res.success, true);
+    assert.equal(res.data.package, 'luci-app-mynet');
+    assert.equal(res.data.tunnel_restarted, false);
+    assert.match(b.commands[0], /luci-app-mynet/);
+    assert.doesNotMatch(b.commands[0], /\/etc\/init\.d\/mynet/);
 });

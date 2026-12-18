@@ -54,8 +54,8 @@ test('menu.d uses pure JS views with zero Lua controller or guest routes', () =>
             assert.ok(fs.existsSync(target), `missing view file for ${route}: ${target}`);
         }
     }
-    assert.equal(viewCount, 8);
-    assert.equal(visibleNavCount, 7);
+    assert.equal(viewCount, 9);
+    assert.equal(visibleNavCount, 8);
     assert.equal(menu['admin/services/mynet/wizard'].title, undefined, 'Setup Wizard must be hidden from main navigation');
     assert.equal(menu['admin/services/mynet/proxy'].depends.uci.luci.mynet_nav.proxy, '1');
     assert.equal(menu['admin/services/mynet/utc'].depends.uci.luci.mynet_nav.utc, '1');
@@ -82,15 +82,15 @@ test('all JS view files parse cleanly and follow LuCI safety invariants', () => 
     }
 });
 
-test('rpc.js declares all 36 ubus methods and unwraps/formats responses', async () => {
+test('rpc.js declares all 41 ubus methods and unwraps/formats responses', async () => {
     const { mod, declared } = loadRpc({
         status: () => Promise.resolve({ success: true, data: { running: true } }),
         'wizard-login': () => Promise.resolve({ success: false, error: 'session-rejected' }),
         'proxy-set': (policyStr) => Promise.resolve({ success: true, data: { policyStr } }),
         apply: (startStr) => Promise.resolve({ success: true, data: { startStr } })
     });
-    assert.equal(mod.METHODS.length, 36);
-    assert.equal(declared.length, 36);
+    assert.equal(mod.METHODS.length, 41);
+    assert.equal(declared.length, 41);
     assert.deepEqual(
         declared.map(d => d.method).sort(),
         [...mod.METHODS].sort()

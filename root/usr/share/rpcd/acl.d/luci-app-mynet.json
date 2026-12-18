@@ -26,7 +26,9 @@
 					"utc-status",
 					"utc-pairs",
 					"utc-relay-status",
-					"kernel-routes"
+					"kernel-routes",
+					"upgrade-plan",
+					"upgrade-status"
 				]
 			}
 		},
@@ -53,7 +55,10 @@
 					"utc-accel-set",
 					"utc-pair-set",
 					"utc-relay-toggle",
-					"utc-relay-config"
+					"utc-relay-config",
+					"upgrade-run",
+					"upgrade-rollback",
+					"luci-native-upgrade"
 				]
 			}
 		}

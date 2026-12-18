@@ -47,8 +47,10 @@ const TABLE = {
 	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs', ttl: 10 },
 	'utc-relay-status':   { m: 'get',  p: '/api/v1/utc/relay/status', ttl: 5 },
 	'kernel-routes':      { m: 'get',  localCmd: 'ip -4 route show', ttl: 3 },
+	'upgrade-plan':       { m: 'get',  p: '/api/v1/upgrade/plan', upgradePlanQuery: true, ttl: 5 },
+	'upgrade-status':     { m: 'get',  p: '/api/v1/upgrade/status', ttl: 3 },
 	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
-	// 写（17）
+	// 写（20）
 	'wizard-login':       { m: 'post', p: '/api/v1/wizard/login',  body: [ 'email', 'password' ], required: [ 'email', 'password' ] },
 	'wizard-logout':      { m: 'post', p: '/api/v1/wizard/logout' },
 	connect:              { m: 'post', p: '/api/v1/config/connect' },
@@ -82,7 +84,12 @@ const TABLE = {
 		start:   '/etc/init.d/mynetd start',
 		stop:    '/etc/init.d/mynetd stop',
 		restart: '/etc/init.d/mynetd restart'
-	} }
+	} },
+	// upgrade-run / upgrade-rollback：通过本机 0600 运维令牌向 mynetd 提交已确认的 v2 升级/回滚指令（不向 WebUI 暴露令牌）
+	'upgrade-run':        { m: 'post', p: '/api/v1/upgrade/run', body: [ 'plan_id', 'idempotency_key', 'channel', 'package', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
+	'upgrade-rollback':   { m: 'post', p: '/api/v1/upgrade/rollback', body: [ 'generation', 'idempotency_key', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
+	// luci-native-upgrade：仅通过原生包管理器（apk/opkg）升级 luci-app-mynet，绝不重启无关隧道服务
+	'luci-native-upgrade': { m: 'post', luciNativeUpgrade: true }
 };
 
 function call(name, req) {
@@ -96,6 +103,19 @@ function call(name, req) {
 		const hit = CACHE[name];
 		if (hit && (now - hit.ts) < e.ttl)
 			return hit.val;
+	}
+	if (e.luciNativeUpgrade) {
+		const conf = args.confirmed;
+		if (!(conf === true || conf == 'true' || conf == '1'))
+			return { success: false, error: 'bad-param', detail: 'confirmed' };
+		const cmdStr = 'if command -v apk >/dev/null 2>&1; then apk update && apk upgrade luci-app-mynet; elif command -v opkg >/dev/null 2>&1; then opkg update && opkg upgrade luci-app-mynet; else echo "no native package manager"; exit 1; fi 2>&1';
+		let lr2;
+		try { lr2 = run(cmdStr); }
+		catch (lerr2) { return { success: false, error: 'upstream', detail: 'luci-native-upgrade failed' }; }
+		CACHE = {};
+		if (lr2.code !== 0)
+			return { success: false, error: 'upstream', detail: substr(lr2.out != '' ? lr2.out : 'luci native upgrade failed', 0, 200) };
+		return { success: true, data: { package: 'luci-app-mynet', tunnel_restarted: false, output: lr2.out } };
 	}
 	if (e.localActionCmd) {
 		const act = args.action != null ? args.action : '';
@@ -153,6 +173,23 @@ function call(name, req) {
 	}
 	let url = API + e.p;
 
+	if (e.upgradePlanQuery) {
+		const qparts = [];
+		if (args.channel != null && trim('' + args.channel) != '') {
+			const ch = trim('' + args.channel);
+			if (ch != 'stable' && ch != 'beta' && ch != 'dev')
+				return { success: false, error: 'bad-param', detail: 'channel' };
+			push(qparts, 'channel=' + ch);
+		}
+		if (args.package != null && trim('' + args.package) != '') {
+			const pk = trim('' + args.package);
+			if (!match(pk, /^[A-Za-z0-9._-]+$/))
+				return { success: false, error: 'bad-param', detail: 'package' };
+			push(qparts, 'package=' + pk);
+		}
+		if (length(qparts) > 0)
+			url += '?' + join('&', qparts);
+	}
 	if (e.lines && args.lines != null) {
 		if (!match(args.lines, /^[0-9]{1,4}$/))
 			return { success: false, error: 'bad-param', detail: 'lines' };
@@ -259,6 +296,15 @@ function call(name, req) {
 			}
 		}
 
+		if (e.requireConfirmed && data.confirmed !== true)
+			return { success: false, error: 'bad-param', detail: 'confirmed' };
+		if (e.requireOperatorToken) {
+			const tr = run("cat /etc/mynet/var/upgrade-operator.token 2>/dev/null");
+			const tok = tr.code === 0 ? trim(tr.out) : '';
+			if (length(tok) < 32)
+				return { success: false, error: 'session-rejected', detail: 'operator-token-unavailable' };
+			cmd += "-H " + shellquote('Authorization: Bearer ' + tok) + " ";
+		}
 		const verb = (e.m == 'put') ? 'PUT' : 'POST';
 		cmd += "-X " + verb + " -H 'Content-Type: application/json' --data " + shellquote(sprintf('%J', data)) + " ";
 	}
@@ -316,6 +362,8 @@ const methods = {
 	'utc-pairs':          { call: (req) => call('utc-pairs', req) },
 	'utc-relay-status':   { call: (req) => call('utc-relay-status', req) },
 	'kernel-routes':      { call: (req) => call('kernel-routes', req) },
+	'upgrade-plan':       { args: { channel: 'channel', package: 'package' }, call: (req) => call('upgrade-plan', req) },
+	'upgrade-status':     { call: (req) => call('upgrade-status', req) },
 	logs:                 { args: { lines: 'lines' }, call: (req) => call('logs', req) },
 	'wizard-login':       { args: { email: 'email', password: 'password' }, call: (req) => call('wizard-login', req) },
 	'wizard-logout':      { call: (req) => call('wizard-logout', req) },
@@ -334,7 +382,10 @@ const methods = {
 	'utc-relay-toggle':   { args: { enabled: 'enabled' }, call: (req) => call('utc-relay-toggle', req) },
 	'utc-relay-config':   { args: { listen_port: 'listen_port', bandwidth_mbps: 'bandwidth_mbps', max_pairs: 'max_pairs', ipv4_external_port: 'ipv4_external_port', ipv4_host_override: 'ipv4_host_override' }, call: (req) => call('utc-relay-config', req) },
 	service:              { args: { action: 'action' }, call: (req) => call('service', req) },
-	'daemon-service':     { args: { action: 'action' }, call: (req) => call('daemon-service', req) }
+	'daemon-service':     { args: { action: 'action' }, call: (req) => call('daemon-service', req) },
+	'upgrade-run':        { args: { plan_id: 'plan_id', idempotency_key: 'idempotency_key', channel: 'channel', package: 'package', confirmed: 'confirmed' }, call: (req) => call('upgrade-run', req) },
+	'upgrade-rollback':   { args: { generation: 'generation', idempotency_key: 'idempotency_key', confirmed: 'confirmed' }, call: (req) => call('upgrade-rollback', req) },
+	'luci-native-upgrade': { args: { confirmed: 'confirmed' }, call: (req) => call('luci-native-upgrade', req) }
 };
 
 return { mynet: methods };
