@@ -233,14 +233,16 @@ test('upgrade-run and upgrade-rollback require explicit confirmation and local o
     const methods = vm.runInNewContext(`(function(){${source}})()`, context).mynet;
     assert.equal(methods['upgrade-run'].call({ args: { plan_id: 'p1', confirmed: 'false' } }).success, false);
     assert.equal(commands.length, 0);
-    const runRes = methods['upgrade-run'].call({ args: { plan_id: 'p1', idempotency_key: 'k1', confirmed: 'true' } });
+    const runRes = methods['upgrade-run'].call({ args: { plan_id: 'p1', generation: 'gen-20261218-01', idempotency_key: 'k1', confirmed: 'true' } });
     assert.equal(runRes.success, true);
     assert.match(commands[0], /upgrade-operator\.token/);
     assert.match(commands[1], /Authorization: Bearer /);
     assert.match(commands[1], /"confirmed":true/);
-    const rbRes = methods['upgrade-rollback'].call({ args: { generation: 'g1', idempotency_key: 'k2', confirmed: 'true' } });
+    assert.match(commands[1], /"generation":"gen-20261218-01"/);
+    const rbRes = methods['upgrade-rollback'].call({ args: { generation: 'gen-20261218-01', idempotency_key: 'k2', confirmed: 'true' } });
     assert.equal(rbRes.success, true);
     assert.match(commands[3], /\/api\/v1\/upgrade\/rollback/);
+    assert.match(commands[3], /"generation":"gen-20261218-01"/);
 });
 test('luci-native-upgrade updates only luci-app-mynet via opkg/apk without restarting tunnels', () => {
     const b = bridge();

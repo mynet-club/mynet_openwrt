@@ -86,7 +86,7 @@ const TABLE = {
 		restart: '/etc/init.d/mynetd restart'
 	} },
 	// upgrade-run / upgrade-rollback：通过本机 0600 运维令牌向 mynetd 提交已确认的 v2 升级/回滚指令（不向 WebUI 暴露令牌）
-	'upgrade-run':        { m: 'post', p: '/api/v1/upgrade/run', body: [ 'plan_id', 'idempotency_key', 'channel', 'package', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
+	'upgrade-run':        { m: 'post', p: '/api/v1/upgrade/run', body: [ 'plan_id', 'generation', 'idempotency_key', 'channel', 'package', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
 	'upgrade-rollback':   { m: 'post', p: '/api/v1/upgrade/rollback', body: [ 'generation', 'idempotency_key', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
 	// luci-native-upgrade：仅通过原生包管理器（apk/opkg）升级 luci-app-mynet，绝不重启无关隧道服务
 	'luci-native-upgrade': { m: 'post', luciNativeUpgrade: true }
@@ -383,7 +383,7 @@ const methods = {
 	'utc-relay-config':   { args: { listen_port: 'listen_port', bandwidth_mbps: 'bandwidth_mbps', max_pairs: 'max_pairs', ipv4_external_port: 'ipv4_external_port', ipv4_host_override: 'ipv4_host_override' }, call: (req) => call('utc-relay-config', req) },
 	service:              { args: { action: 'action' }, call: (req) => call('service', req) },
 	'daemon-service':     { args: { action: 'action' }, call: (req) => call('daemon-service', req) },
-	'upgrade-run':        { args: { plan_id: 'plan_id', idempotency_key: 'idempotency_key', channel: 'channel', package: 'package', confirmed: 'confirmed' }, call: (req) => call('upgrade-run', req) },
+	'upgrade-run':        { args: { plan_id: 'plan_id', generation: 'generation', idempotency_key: 'idempotency_key', channel: 'channel', package: 'package', confirmed: 'confirmed' }, call: (req) => call('upgrade-run', req) },
 	'upgrade-rollback':   { args: { generation: 'generation', idempotency_key: 'idempotency_key', confirmed: 'confirmed' }, call: (req) => call('upgrade-rollback', req) },
 	'luci-native-upgrade': { args: { confirmed: 'confirmed' }, call: (req) => call('luci-native-upgrade', req) }
 };

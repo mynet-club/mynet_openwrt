@@ -94,22 +94,24 @@ return view.extend({
 		const st = (statusRes.ok && statusRes.data) ? statusRes.data : {};
 		const plan = (planRes.ok && planRes.data) ? planRes.data : {};
 
-		// 1. Current Status Section
-		const activeGen = st.active_generation || st.generation || st.current_version || '—';
-		const prevGen = st.previous_generation || st.rollback_generation || '';
+		// 1. Current Status Section (aligned with Go TransactionV2 + PlanV2)
+		const currentGen = String(plan.generation || st.generation || '');
+		const prevGen = String(st.previous || '');
+		const activeDisplay = currentGen || st.current_version || '—';
 		const phase = st.phase || st.last_result || (st.pending_rollback ? 'PENDING_ROLLBACK' : 'IDLE');
+		const lastError = st.reason || st.last_error || '';
 		const statusRows = [
-			[_('Active Generation / Version'), mynet.mono(activeGen)],
+			[_('Active Generation / Version'), mynet.mono(activeDisplay)],
 			[_('Upgrade State'), phaseBadge(phase)],
-			[_('Channel'), mynet.mono(st.channel || plan.channel || 'stable')],
+			[_('Channel'), mynet.mono(plan.channel || st.channel || 'stable')],
 			[_('Rollback Target'), prevGen ? mynet.mono(prevGen) : _('None')]
 		];
-		if (st.last_error) {
-			statusRows.push([_('Last Error'), E('span', { 'class': 'mn-text-err' }, String(st.last_error))]);
+		if (lastError) {
+			statusRows.push([_('Last Error'), E('span', { 'class': 'mn-text-err' }, String(lastError))]);
 		}
 
 		const statusActions = [];
-		if (prevGen) {
+		if (prevGen && currentGen) {
 			statusActions.push(E('button', {
 				type: 'button',
 				'class': 'btn cbi-button cbi-button-reset',
@@ -123,8 +125,10 @@ return view.extend({
 						if (!ok)
 							return;
 						return mynet.withBusy(ev.currentTarget, function() {
+							// ExecutorV2.Rollback expects the CURRENT active generation
+							// to guard against concurrent generation changes.
 							return mynet.upgradeRollback({
-								generation: prevGen,
+								generation: currentGen,
 								idempotency_key: makeIdempotencyKey('luci-rb'),
 								confirmed: true
 							}).then(function() {
@@ -144,28 +148,40 @@ return view.extend({
 			statusActions.length ? mynet.actionBar(statusActions) : null
 		]));
 
-		// 2. Unified Upgrade Plan Section (directly consuming mynetd plan; zero frontend solver)
-		const items = Array.isArray(plan.items) ? plan.items : (Array.isArray(plan.packages) ? plan.packages : []);
-		const conflicts = Array.isArray(plan.conflicts) ? plan.conflicts : [];
+		// 2. Unified Upgrade Plan Section (directly consuming Go PlanV2; zero frontend solver)
+		const changes = Array.isArray(plan.changes) ? plan.changes : [];
+		const problems = Array.isArray(plan.problems) ? plan.problems : [];
 		const warnings = Array.isArray(plan.warnings) ? plan.warnings : [];
-		const downloadBytes = Number(plan.download_bytes || plan.total_download_bytes || 0);
-		const serviceImpact = Array.isArray(plan.restart_services) && plan.restart_services.length
-			? plan.restart_services.join(', ')
-			: (plan.service_impact || _('None'));
+		const strategy = String(plan.strategy || 'none');
+		const downloadBytes = Number(plan.download_size || 0);
+		const restartSet = {};
+		const restartList = [];
+		changes.forEach(function(ch) {
+			if (Array.isArray(ch.restart)) {
+				ch.restart.forEach(function(svc) {
+					if (svc && !restartSet[svc]) {
+						restartSet[svc] = true;
+						restartList.push(svc);
+					}
+				});
+			}
+		});
+		const serviceImpact = restartList.length ? restartList.join(', ') : _('None');
+		const planExpired = !!(plan.expires_at && Date.parse(plan.expires_at) <= Date.now());
 
 		const planChildren = [
 			mynet.kvTable([
 				[_('Plan ID'), mynet.mono(plan.plan_id || '—')],
 				[_('Download Size'), downloadBytes > 0 ? mynet.formatBytes(downloadBytes) : '0 B'],
 				[_('Service Interruption Impact'), String(serviceImpact)],
-				[_('Plan Conflicts'), conflicts.length ? mynet.badge(String(conflicts.length), 'err') : mynet.badge(_('None'), 'ok')]
+				[_('Plan Conflicts'), problems.length ? mynet.badge(String(problems.length), 'err') : mynet.badge(_('None'), 'ok')]
 			])
 		];
 
-		if (conflicts.length) {
+		if (problems.length) {
 			planChildren.push(E('div', { 'class': 'alert-message error' }, [
 				E('strong', {}, _('Upgrade blocked by compatibility conflicts: ')),
-				E('span', {}, conflicts.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; '))
+				E('span', {}, problems.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; '))
 			]));
 		}
 		if (warnings.length) {
@@ -182,23 +198,21 @@ return view.extend({
 			E('div', { 'class': 'th left' }, _('Action')),
 			E('div', { 'class': 'th left' }, _('Download Size'))
 		]);
-		const bodyRows = items.length ? items.map(function(it) {
+		const bodyRows = changes.length ? changes.map(function(ch) {
+			const act = strategy === 'repair' ? 'repair' : (ch.from ? 'upgrade' : 'install');
 			return E('div', { 'class': 'tr' }, [
-				E('div', { 'class': 'td left' }, mynet.mono(it.package || it.name || '—')),
-				E('div', { 'class': 'td left' }, mynet.mono(it.current_version || it.installed_version || '—')),
-				E('div', { 'class': 'td left' }, mynet.mono(it.target_version || it.available_version || '—')),
-				E('div', { 'class': 'td left' }, actionBadge(it.action || it.status)),
-				E('div', { 'class': 'td left' }, it.size_bytes != null ? mynet.formatBytes(it.size_bytes) : '—')
+				E('div', { 'class': 'td left' }, mynet.mono(ch.package || '—')),
+				E('div', { 'class': 'td left' }, mynet.mono(ch.from || '—')),
+				E('div', { 'class': 'td left' }, mynet.mono(ch.to || '—')),
+				E('div', { 'class': 'td left' }, actionBadge(act)),
+				E('div', { 'class': 'td left' }, ch.size != null ? mynet.formatBytes(ch.size) : '—')
 			]);
 		}) : [mynet.emptyRow(5, _('All managed packages are up to date.'))];
 
 		planChildren.push(mynet.tableWrap([headerRow].concat(bodyRows)));
 
-		const hasActionable = items.some(function(it) {
-			const a = String(it.action || it.status || '').toLowerCase();
-			return a === 'upgrade' || a === 'install';
-		});
-		const canApply = hasActionable && conflicts.length === 0 && !!(plan.plan_id);
+		const executableStrategy = (strategy === 'components' || strategy === 'repair');
+		const canApply = executableStrategy && changes.length > 0 && problems.length === 0 && !planExpired && !!(plan.plan_id) && !!currentGen;
 
 		planChildren.push(mynet.actionBar([
 			E('button', {
@@ -220,6 +234,7 @@ return view.extend({
 						return mynet.withBusy(ev.currentTarget, function() {
 							return mynet.upgradeRun({
 								plan_id: String(plan.plan_id),
+								generation: currentGen,
 								idempotency_key: makeIdempotencyKey('luci-upd'),
 								channel: String(plan.channel || st.channel || ''),
 								confirmed: true

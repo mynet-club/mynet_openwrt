@@ -341,3 +341,94 @@ test('UI design system is theme-adaptive with zero hardcoded inline colors in vi
     });
     assert.equal(formatted, '09:38:08 [INFO] [localapi] http method=GET path=/api/v1/utc/status');
 });
+
+test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes current generation for run and rollback', async () => {
+    const upgradeSrc = fs.readFileSync(path.join(viewDir, 'upgrade.js'), 'utf8');
+    const calls = { run: [], rollback: [] };
+    const realPlanV2 = {
+        plan_id: 'plan-20261218-001',
+        generation: 'gen-20261218-02',
+        channel: 'beta',
+        strategy: 'components',
+        availability: 'available',
+        download_size: 4194304,
+        expires_at: '2099-01-01T00:00:00Z',
+        problems: [],
+        warnings: ['brief reconnect'],
+        changes: [
+            { package: 'mynet-agent', from: '0.5.0-rc.14', to: '0.5.0-rc.15', size: 2097152, restart: ['mynetd'] },
+            { package: 'gnb', from: '1.6.9-rc.14', to: '1.6.9-rc.15', size: 2097152, restart: ['gnb'] }
+        ]
+    };
+    const realStatusV2 = {
+        transaction_id: 'tx-100',
+        plan_id: 'plan-20261218-000',
+        phase: 'COMMITTED',
+        previous: 'gen-20261218-01',
+        generation: 'gen-20261218-02',
+        reason: ''
+    };
+
+    const buttons = [];
+    function collectE(tag, attrs, children) {
+        const node = { tag, attrs: attrs || {}, children: Array.isArray(children) ? children : (children !== undefined ? [children] : []), appendChild(c) { this.children.push(c); return c; } };
+        if (tag === 'button' && attrs && typeof attrs.click === 'function')
+            buttons.push(node);
+        return node;
+    }
+
+    const upgradeSandbox = {
+        _: s => s,
+        E: collectE,
+        Date,
+        Promise, Array, Object, String, Number, Math,
+        view: { extend: obj => obj },
+        dom: { content: () => {} },
+        ui: { createHandlerFn: (ctx, fn) => fn },
+        mynet: {
+            raw: { upgradePlan: () => {}, upgradeStatus: () => {} },
+            cachedSafe: (k) => Promise.resolve(
+                k === 'upgrade-plan'
+                    ? { ok: true, data: realPlanV2 }
+                    : { ok: true, data: realStatusV2 }
+            ),
+            confirmAction: () => Promise.resolve(true),
+            withBusy: (btn, fn) => fn(),
+            notify: () => {},
+            formatError: e => String(e),
+            formatBytes: n => `${n} B`,
+            badge: (l, t) => ({ badge: l, tone: t }),
+            mono: s => s,
+            kvTable: rows => ({ kvTable: rows }),
+            tableWrap: rows => ({ tableWrap: rows }),
+            emptyRow: (c, m) => ({ emptyRow: m }),
+            actionBar: btns => ({ actionBar: btns }),
+            section: (t, c) => ({ section: t, children: c }),
+            daemonAlert: e => ({ daemonAlert: e }),
+            upgradeRun: (opts) => { calls.run.push(opts); return Promise.resolve({ phase: 'QUEUED' }); },
+            upgradeRollback: (opts) => { calls.rollback.push(opts); return Promise.resolve({ phase: 'ROLLED_BACK' }); },
+            luciNativeUpgrade: () => Promise.resolve({ package: 'luci-app-mynet', tunnel_restarted: false })
+        }
+    };
+    const mod = vm.runInNewContext(`(function(){${upgradeSrc}})()`, upgradeSandbox, { filename: 'upgrade.js' });
+    const loaded = await mod.load();
+    mod.render(loaded);
+
+    const applyBtn = buttons.find(b => b.children[0] === 'Apply Confirmed Upgrade');
+    const rollbackBtn = buttons.find(b => b.children[0] === 'Rollback to Previous Generation');
+    assert.ok(applyBtn, 'Apply Confirmed Upgrade button must be rendered');
+    assert.ok(rollbackBtn, 'Rollback to Previous Generation button must be rendered');
+    assert.equal(applyBtn.attrs.disabled, null, 'Apply Confirmed Upgrade button must be enabled for valid PlanV2');
+    assert.equal(rollbackBtn.attrs.disabled, undefined, 'Rollback button must be enabled when previous generation exists');
+
+    await applyBtn.attrs.click({ currentTarget: {} });
+    assert.equal(calls.run.length, 1);
+    assert.equal(calls.run[0].plan_id, 'plan-20261218-001');
+    assert.equal(calls.run[0].generation, 'gen-20261218-02');
+    assert.equal(calls.run[0].confirmed, true);
+
+    await rollbackBtn.attrs.click({ currentTarget: {} });
+    assert.equal(calls.rollback.length, 1);
+    assert.equal(calls.rollback[0].generation, 'gen-20261218-02', 'rollback must pass current active generation');
+    assert.equal(calls.rollback[0].confirmed, true);
+});

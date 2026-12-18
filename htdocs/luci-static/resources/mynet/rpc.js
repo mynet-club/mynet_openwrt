@@ -122,7 +122,7 @@ const raw = {
 	utcRelayConfig:     declare('utc-relay-config', ['listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override']),
 	upgradePlan:        declare('upgrade-plan', ['channel', 'package']),
 	upgradeStatus:      declare('upgrade-status'),
-	upgradeRun:         declare('upgrade-run', ['plan_id', 'idempotency_key', 'channel', 'package', 'confirmed']),
+	upgradeRun:         declare('upgrade-run', ['plan_id', 'generation', 'idempotency_key', 'channel', 'package', 'confirmed']),
 	upgradeRollback:    declare('upgrade-rollback', ['generation', 'idempotency_key', 'confirmed']),
 	luciNativeUpgrade:  declare('luci-native-upgrade', ['confirmed'])
 };
@@ -638,6 +638,7 @@ return baseclass.extend({
 	),
 	upgradeRun:       (opts) => mutate(raw.upgradeRun,
 		(opts && opts.plan_id) || '',
+		(opts && opts.generation) || '',
 		(opts && opts.idempotency_key) || '',
 		(opts && opts.channel) || '',
 		(opts && opts.package) || '',
