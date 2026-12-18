@@ -135,8 +135,9 @@ case "$PKG_KIND" in
     ;;
 esac
 
-# 单调 PKG_RELEASE：默认使用 UTC YYMMDDHH（8 位正整数，严格大于历史 r420 且不依赖 git 提交深度）
-REL="${MYNET_PKG_RELEASE:-$(date -u +%y%m%d%H)}"
+# 单调 PKG_RELEASE：默认使用 UTC YYMMDDHH + 10分钟槽位（9 位正整数，严格大于历史 r420 与 r26121811，
+# 小于 2^31-1 且支持同小时多次发行显式覆盖或分槽，不依赖 git 提交深度）
+REL="${MYNET_PKG_RELEASE:-$(date -u +%y%m%d%H)$(($(date -u +%-M) / 10))}"
 case "$REL" in
   ''|*[!0-9]*)
     echo "✗ MYNET_PKG_RELEASE 必须为正整数，当前: $REL" >&2
