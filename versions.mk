@@ -16,3 +16,8 @@ MYNET_META_VERSION:=2.2.0
 # 兼容声明（用于包描述与人工/运维核对；不通过等值锁卡死单包升级）
 MYNET_MIN_AGENT_VERSION:=0.5.0
 MYNET_MIN_GNB_VERSION:=1.6.8
+
+# 原生包 PKG_RELEASE 下限：历史旧链路曾按 mynet_agent 提交数生成 r420，
+# 新链路默认采用 UTC 单调序号（YYMMDDHH，如 26121809）且强制 >= 1000，
+# 避免浅克隆或跨仓切换导致 opkg/apk 判定版本倒退。
+MYNET_PKG_RELEASE_MIN:=1000

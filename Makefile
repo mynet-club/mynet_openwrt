@@ -1,12 +1,18 @@
 include $(TOPDIR)/rules.mk
 include $(CURDIR)/versions.mk
 
+# 禁止 OpenWrt SDK rstrip.sh 对预构建 Go/musl 二进制执行 sstrip -z：
+# sstrip -z 会截断 ELF section header table / .shstrtab，导致 Go debug/buildinfo
+# 读取失败（unrecognized file format），破坏自检与升级识别。Go 二进制已在编译期通过
+# -ldflags "-s -w" 去除符号表。
+RSTRIP:=:
+
 PKG_NAME:=luci-app-mynet
 PKG_VERSION:=$(MYNET_LUCI_VERSION)
-# opkg/apk 判「是不是升级」用的是 version-release。PKG_RELEASE 固定成 1 时，同一
-# 产品版本下的任何重建在包管理器眼里都是「已是最新」。CI 传入本次构建的单调序号
-# （git 提交计数：同提交可复现、跨提交递增）覆盖它；没传（本地手编）时退回 1。
-PKG_RELEASE:=$(if $(MYNET_PKG_RELEASE),$(MYNET_PKG_RELEASE),1)
+# opkg/apk 判「是不是升级」用的是 version-release。
+# 历史旧构建曾产出 r420；新构建默认由打包脚本传入 UTC 单调序号（YYMMDDHH），
+# 未传入时保底为 MYNET_PKG_RELEASE_MIN（1000），避免跨仓/浅克隆导致版本倒退。
+PKG_RELEASE:=$(if $(MYNET_PKG_RELEASE),$(MYNET_PKG_RELEASE),$(MYNET_PKG_RELEASE_MIN))
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)
 

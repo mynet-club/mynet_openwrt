@@ -12,7 +12,7 @@
 # 环境变量：
 #   agent/all require V2_PACKAGES_DIR (flat signed archives); updater is extracted from the same bundle.
 #   SDK_ROOT          默认 /opt/openwrt-sdk
-#   MYNET_PKG_RELEASE 可选，覆盖 Makefile PKG_RELEASE（默认 git 提交计数）
+#   MYNET_PKG_RELEASE 可选，覆盖 Makefile PKG_RELEASE（默认 UTC YYMMDDHH 单调正整数，强制 >= 1000）
 set -eu
 
 PKG_KIND="${1:-}"
@@ -24,9 +24,55 @@ ARG6="${6:-}"
 ARG7="${7:-}"
 
 if [ -z "$PKG_KIND" ] || [ -z "$SDK_VER" ] || [ -z "$TARGET" ] || [ -z "$OUT_DIR" ]; then
-  echo "用法: $0 <luci|agent|gnb|meta|all> <23.05.6|24.10.8|25.12.6> <x86-64|armsr-armv8> <out_dir> [args...]" >&2
+  echo "用法: $0 <luci|agent|gnb|meta|all> <23.05.6|24.10.8|25.12.6> <target-subtarget> <out_dir> [args...]" >&2
+  echo "示例 target: x86-64, armsr-armv8, qualcommax-ipq60xx, bcm27xx-bcm2711, ramips-mt7621, ath79-generic" >&2
   exit 1
 fi
+
+verify_go_elf() {
+  bin_path="$1"
+  label="$2"
+  [ -f "$bin_path" ] || { echo "✗ 缺少 ELF 校验目标 ($label): $bin_path" >&2; exit 1; }
+  if command -v readelf >/dev/null 2>&1; then
+    if ! readelf -S "$bin_path" >/dev/null 2>&1; then
+      echo "✗ ELF section header 损坏（疑似被 sstrip 截断）($label): $bin_path" >&2
+      exit 1
+    fi
+  fi
+  if command -v go >/dev/null 2>&1; then
+    if ! go version -m "$bin_path" >/dev/null 2>&1; then
+      echo "✗ Go buildinfo 不可读（debug/buildinfo 校验失败）($label): $bin_path" >&2
+      exit 1
+    fi
+  fi
+}
+
+verify_packaged_agent_elf() {
+  pkg_file="$1"
+  tmp_chk=$(mktemp -d "${TMPDIR:-/tmp}/mynet-elf-chk.XXXXXX")
+  case "$pkg_file" in
+    *.ipk)
+      if tar -xzf "$pkg_file" -C "$tmp_chk" ./data.tar.gz 2>/dev/null || tar -xzf "$pkg_file" -C "$tmp_chk" data.tar.gz 2>/dev/null; then
+        tar -xzf "$tmp_chk/data.tar.gz" -C "$tmp_chk" ./usr/share/mynet/mynet-updater 2>/dev/null \
+          || tar -xzf "$tmp_chk/data.tar.gz" -C "$tmp_chk" usr/share/mynet/mynet-updater 2>/dev/null || true
+      elif command -v ar >/dev/null 2>&1; then
+        (cd "$tmp_chk" && ar x "$pkg_file" data.tar.gz >/dev/null 2>&1) || true
+        if [ -f "$tmp_chk/data.tar.gz" ]; then
+          tar -xzf "$tmp_chk/data.tar.gz" -C "$tmp_chk" ./usr/share/mynet/mynet-updater 2>/dev/null \
+            || tar -xzf "$tmp_chk/data.tar.gz" -C "$tmp_chk" usr/share/mynet/mynet-updater 2>/dev/null || true
+        fi
+      fi
+      ;;
+    *.apk)
+      tar -xzf "$pkg_file" -C "$tmp_chk" usr/share/mynet/mynet-updater 2>/dev/null \
+        || tar -xzf "$pkg_file" -C "$tmp_chk" ./usr/share/mynet/mynet-updater 2>/dev/null || true
+      ;;
+  esac
+  if [ -f "$tmp_chk/usr/share/mynet/mynet-updater" ]; then
+    verify_go_elf "$tmp_chk/usr/share/mynet/mynet-updater" "packaged:$(basename "$pkg_file"):mynet-updater"
+  fi
+  rm -rf "$tmp_chk"
+}
 
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 SDK_ROOT="${SDK_ROOT:-/opt/openwrt-sdk}"
@@ -89,7 +135,19 @@ case "$PKG_KIND" in
     ;;
 esac
 
-REL="${MYNET_PKG_RELEASE:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
+# 单调 PKG_RELEASE：默认使用 UTC YYMMDDHH（8 位正整数，严格大于历史 r420 且不依赖 git 提交深度）
+REL="${MYNET_PKG_RELEASE:-$(date -u +%y%m%d%H)}"
+case "$REL" in
+  ''|*[!0-9]*)
+    echo "✗ MYNET_PKG_RELEASE 必须为正整数，当前: $REL" >&2
+    exit 1
+    ;;
+esac
+if [ "${ALLOW_LOW_PKG_RELEASE:-0}" != "1" ] && [ "$REL" -lt 1000 ]; then
+  echo "✗ MYNET_PKG_RELEASE=$REL 小于单调下限 1000（历史旧包曾为 r420），拒绝构建以防 opkg/apk 判定降级" >&2
+  exit 1
+fi
+
 STAGE="$SDK_DIR/package/mynet-openwrt"
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
@@ -107,6 +165,10 @@ if [ "$PKG_KIND" = "agent" ]; then
   tar -xOf "$V2_PACKAGES_DIR/mynet-updater.tgz" bin/mynet-updater > "$STAGE/files/mynet-updater"
   [ -s "$STAGE/files/mynet-updater" ] || exit 1
   chmod 755 "$STAGE/files/mynet-updater"
+  # 打包前校验 Go 二进制 ELF 与 buildinfo 完整
+  verify_go_elf "$MYNET_BIN" "input:mynet"
+  verify_go_elf "$MYNETD_BIN" "input:mynetd"
+  verify_go_elf "$STAGE/files/mynet-updater" "input:mynet-updater"
   # Package manager writes the archives, then native-apply stages a generation.
   unpacked=0
   for archive in "$STAGE"/files/v2-packages/*.tgz; do
@@ -162,6 +224,9 @@ if [ -z "$FOUND" ]; then
 fi
 
 for f in $FOUND; do
+  if [ "$PKG_KIND" = "agent" ]; then
+    verify_packaged_agent_elf "$f"
+  fi
   cp -a "$f" "$OUT_DIR/"
   echo "✓ 产出: $OUT_DIR/$(basename "$f")"
 done
