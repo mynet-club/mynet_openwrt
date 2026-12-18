@@ -173,6 +173,7 @@ endef
 
 define Package/mynet-agent/install
 	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_DIR) $(1)/usr/lib/mynet/bin
 	@if [ ! -f ./files/mynetd ]; then \
 		echo "ERROR: 缺 ./files/mynetd —— mynet-agent 包必须带二进制，拒绝产出空壳包。" >&2; \
 		echo "       补法：把目标架构的 mynetd 放到 ./files/mynetd" >&2; \
@@ -185,8 +186,18 @@ define Package/mynet-agent/install
 		echo "       补法：把目标架构的 mynet 放到 ./files/mynet（与 mynetd 同一 dist）" >&2; \
 		exit 1; \
 	fi
+	@if [ ! -f ./files/mynet-updater ]; then \
+		echo "ERROR: 缺 ./files/mynet-updater —— v2 升级执行器必须随包部署到 /usr/lib/mynet/bin/mynet-updater，拒绝产出空壳包。" >&2; \
+		echo "       补法：把目标架构的 mynet-updater 放到 ./files/mynet-updater" >&2; \
+		exit 1; \
+	fi
 	$(INSTALL_BIN) ./files/mynetd $(1)/usr/sbin/mynetd
 	$(INSTALL_BIN) ./files/mynet $(1)/usr/sbin/mynet
+	$(INSTALL_BIN) ./files/mynet-updater $(1)/usr/lib/mynet/bin/mynet-updater
+	@if [ -d ./files/v2-packages ] && ls ./files/v2-packages/*.tgz >/dev/null 2>&1; then \
+		$(INSTALL_DIR) $(1)/usr/share/mynet/v2-packages; \
+		$(INSTALL_DATA) ./files/v2-packages/* $(1)/usr/share/mynet/v2-packages/; \
+	fi
 endef
 
 define Package/mynet-agent/preinst
@@ -196,7 +207,7 @@ PKG_OWNER="opkg"
 command -v apk >/dev/null 2>&1 && PKG_OWNER="apk"
 RECEIPT="/usr/lib/mynet/receipt.json"
 if [ -f "$$RECEIPT" ] && grep -q '"owner"[[:space:]]*:[[:space:]]*"standalone-tgz"' "$$RECEIPT" 2>/dev/null; then
-	echo "ERROR: /usr/lib/mynet is owned by standalone-tgz; refusing $$PKG_OWNER install before overwriting /usr/sbin" >&2
+	echo "ERROR: /usr/lib/mynet is owned by standalone-tgz; refusing $$PKG_OWNER install before stopping services or overwriting /usr/sbin" >&2
 	exit 1
 fi
 exit 0
@@ -208,21 +219,45 @@ define Package/mynet-agent/postinst
 modprobe tun 2>/dev/null || true
 PKG_OWNER="opkg"
 command -v apk >/dev/null 2>&1 && PKG_OWNER="apk"
-RECEIPT="/usr/lib/mynet/receipt.json"
+INSTALL_ROOT="/usr/lib/mynet"
+RECEIPT="$$INSTALL_ROOT/receipt.json"
 if [ -f "$$RECEIPT" ] && grep -q '"owner"[[:space:]]*:[[:space:]]*"standalone-tgz"' "$$RECEIPT" 2>/dev/null; then
-	echo "WARNING: /usr/lib/mynet is owned by standalone-tgz; refusing silent overwrite by $$PKG_OWNER" >&2
+	echo "WARNING: $$INSTALL_ROOT is owned by standalone-tgz; refusing silent overwrite by $$PKG_OWNER" >&2
 	exit 1
 fi
-mkdir -p /usr/lib/mynet
+mkdir -p "$$INSTALL_ROOT/bin"
 if [ ! -f "$$RECEIPT" ]; then
 	printf '{"schema":2,"install_mode":"openwrt","owner":"%s"}\n' "$$PKG_OWNER" > "$$RECEIPT"
+elif grep -q '"owner"[[:space:]]*:[[:space:]]*"opkg"' "$$RECEIPT" 2>/dev/null && [ "$$PKG_OWNER" = "apk" ]; then
+	sed -i 's/"owner"[[:space:]]*:[[:space:]]*"opkg"/"owner":"apk"/' "$$RECEIPT" 2>/dev/null || true
+fi
+V2_BUNDLE_DIR="/usr/share/mynet/v2-packages"
+UPDATER="$$INSTALL_ROOT/bin/mynet-updater"
+if [ -d "$$V2_BUNDLE_DIR" ] && ls "$$V2_BUNDLE_DIR"/*.tgz >/dev/null 2>&1; then
+	if [ ! -x "$$UPDATER" ]; then
+		echo "ERROR: missing $$UPDATER for v2 generation initialization" >&2
+		exit 1
+	fi
+	MYNET_OPENWRT=1 MYNET_OPENWRT_OWNER="$$PKG_OWNER" "$$UPDATER" --root "$$INSTALL_ROOT" native-apply \
+		--from-dir "$$V2_BUNDLE_DIR" \
+		--edition mynet-openwrt \
+		--install-mode openwrt \
+		--owner "$$PKG_OWNER" \
+		--native-version "$(MYNET_AGENT_VERSION)" \
+		--key "openwrt-$$PKG_OWNER-$(MYNET_AGENT_VERSION)-r$(PKG_RELEASE)" || exit 1
+elif [ -x "$$UPDATER" ] && [ -f "$$INSTALL_ROOT/transaction.json" ]; then
+	MYNET_OPENWRT=1 "$$UPDATER" --root "$$INSTALL_ROOT" recover --boot >/dev/null 2>&1 || true
 fi
 GW="$${MYNET_GATEWAYS:-wss://gw.mynet.club/v1/node/connect}"
-if [ -x /usr/sbin/mynet ]; then
-	/usr/sbin/mynet install --gateways "$$GW" --prefix /usr --home /etc/mynet || \
+MYNET_CLI="/usr/sbin/mynet"
+if [ -f "$$INSTALL_ROOT/active" ] && [ -x "$$INSTALL_ROOT/bin/mynet" ]; then
+	MYNET_CLI="$$INSTALL_ROOT/bin/mynet"
+fi
+if [ -x "$$MYNET_CLI" ]; then
+	MYNET_INSTALL_ROOT="$$INSTALL_ROOT" "$$MYNET_CLI" install --gateways "$$GW" --prefix /usr --home /etc/mynet || \
 		echo "mynet install 失败，请手工执行：mynet install --home /etc/mynet --gateways $$GW" >&2
 else
-	echo "缺 /usr/sbin/mynet —— 服务未装配" >&2
+	echo "缺 $$MYNET_CLI —— 服务未装配" >&2
 fi
 if [ -f /etc/crontabs/root ]; then
 	sed -i '/mynet-heartbeat/d' /etc/crontabs/root
