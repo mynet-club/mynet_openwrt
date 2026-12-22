@@ -3120,7 +3120,7 @@ msgstr "MyNet 软件更新"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Review unified upgrade plans from mynetd, apply confirmed package updates, roll back to a previous generation, or update LuCI UI via opkg/apk without restarting VPN tunnels."
-msgstr "查看 mynetd 统一升级计划、确认并执行分包升级、回滚至上一可信代，或通过 opkg/apk 更新 LuCI 界面（不重启 VPN 隧道）。"
+msgstr "查看当前组件版本、检查并执行软件更新、回滚至上一版本，或通过 opkg/apk 更新 LuCI 界面（不中断 VPN 隧道）。"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Active Generation / Version"
@@ -3128,7 +3128,7 @@ msgstr "当前代际 / 版本"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Upgrade State"
-msgstr "升级状态"
+msgstr "当前状态"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Channel"
@@ -3136,7 +3136,7 @@ msgstr "发布通道"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Rollback Target"
-msgstr "可回滚代际"
+msgstr "上一版本代次"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Confirm Rollback"
@@ -3160,11 +3160,11 @@ msgstr "回滚任务已入队，请稍后刷新查看当前激活代际。"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Rollback to Previous Generation"
-msgstr "回滚至上一可信代"
+msgstr "回滚至上一版本"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Upgrade Status"
-msgstr "升级状态"
+msgstr "当前版本与状态"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Plan ID"
@@ -3328,15 +3328,15 @@ msgstr "当前版本"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Active Generation"
-msgstr "当前代际"
+msgstr "当前版本代次"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Retry Upgrade Plan"
-msgstr "重试获取升级计划"
+msgstr "重新检查更新"
 
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Local upgrade status above remains available. Retry fetching the upgrade plan once the daemon or network responds."
-msgstr "上方本地升级状态仍可查看。待守护进程或网络恢复响应后，可点击下方按钮手动重试获取升级计划。"
+msgstr "上方当前版本信息仍可查看，网络恢复后可点击下方按钮重新检查更新。"
 
 msgid "Connection"
 msgstr "连接状态"
@@ -3360,7 +3360,7 @@ msgid "Peer Routes & Traffic"
 msgstr "对端路由与流量"
 
 msgid "Committed"
-msgstr "已提交"
+msgstr "已生效"
 
 msgid "Idle"
 msgstr "空闲"
@@ -3408,7 +3408,7 @@ msgid "Check for Updates"
 msgstr "检查更新"
 
 msgid "Checking for updates from release server…"
-msgstr "正在从发布服务器检查更新计划…"
+msgstr "正在检查可用更新…"
 
 msgid "Click Check for Updates to fetch a fresh upgrade plan before applying."
 msgstr "请先点击「检查更新」获取新的升级计划后再执行。"

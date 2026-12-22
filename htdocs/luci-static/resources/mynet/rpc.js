@@ -67,7 +67,7 @@ function ensureStyles() {
 	const baseHref = (typeof L !== 'undefined' && typeof L.resource === 'function')
 		? L.resource('mynet/css/mynet.css')
 		: '/luci-static/resources/mynet/css/mynet.css';
-	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r100';
+	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r101';
 	const link = document.createElement('link');
 	link.id = 'mynet-theme-css';
 	link.rel = 'stylesheet';

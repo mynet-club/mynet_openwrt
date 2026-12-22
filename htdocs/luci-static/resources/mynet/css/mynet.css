@@ -42,7 +42,17 @@
 }
 
 .mn-section-body {
-	padding: 4px var(--mn-pad-x) 20px;
+	padding: 12px var(--mn-pad-x) 20px;
+}
+
+.mn-section-body > p {
+	margin: 0 0 12px;
+	line-height: 1.55;
+	opacity: 0.85;
+}
+
+.mn-section-body > p:last-child {
+	margin-bottom: 0;
 }
 
 .mn-page-toolbar {
