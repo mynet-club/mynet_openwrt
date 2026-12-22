@@ -61,15 +61,7 @@ function routingModeDesc(mode) {
 	return map[mode] || map.domestic_whitelist;
 }
 
-function dnsModeDesc(mode) {
-	const map = {
-		off: _('MyNet does not manage DNS in this mode. Check system DNS settings separately.'),
-		peer: _('MyNet forwards DNS queries to the specified peer tunnel DNS servers over the VPN.'),
-		smart: _('MyNet manages split DNS resolution using the specified smart DNS servers.'),
-		peer_smart: _('MyNet prioritizes peer tunnel DNS servers and falls back to smart DNS servers.')
-	};
-	return map[mode] || map.off;
-}
+
 
 function roleLabel(role) {
 	if (role === 'server')
@@ -101,6 +93,25 @@ function formatServerList(list) {
 	if (!Array.isArray(list))
 		return '';
 	return list.map(s => (typeof s === 'string' ? s : (s && s.addr) || '')).filter(Boolean).join(', ');
+}
+
+function parseStringList(text) {
+	return String(text || '')
+		.split(/[\s,;]+/)
+		.map(s => s.trim())
+		.filter(Boolean);
+}
+
+function gwDnsModeDesc(mode) {
+	return mode === 'passthrough'
+		? _('MyNet does not modify dnsmasq upstream. Your existing dnsmasq / SmartDNS setup stays untouched.')
+		: _('dnsmasq forwards queries to mynet:1953, which enforces domain rules and populates nftables dynamic sets.');
+}
+
+function gwUpstreamModeDesc(mode) {
+	return mode === 'all'
+		? _('All queries are forwarded to the unified upstream list (supports local SmartDNS e.g. 127.0.0.1:6553 or DoH).')
+		: _('Force-proxy domains use clean upstreams; direct and smart domains use domestic upstreams.');
 }
 
 function cloneJson(val) {
@@ -138,17 +149,22 @@ return view.extend({
 	handleReset: null,
 
 	fetchAll: function(opts) {
+		const gwDnsPromise = (mynet.raw && typeof mynet.raw.proxyGatewayDnsStatus === 'function')
+			? mynet.cachedSafe('proxy-gateway-dns', mynet.raw.proxyGatewayDnsStatus, 5000, opts)
+			: Promise.resolve({ ok: false, data: null });
 		return Promise.all([
 			mynet.cachedSafe('proxy-status', mynet.raw.proxyStatus, 5000, opts),
 			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts),
 			mynet.cachedSafe('cloud-nodes', mynet.raw.cloudNodes, 60000, opts),
-			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts)
+			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
+			gwDnsPromise
 		]).then(function(r) {
 			return {
 				proxy: r[0],
 				peerNames: r[1],
 				cloudNodes: r[2],
-				identity: r[3]
+				identity: r[3],
+				gwDns: r[4]
 			};
 		});
 	},
@@ -207,7 +223,6 @@ return view.extend({
 		const localEnabled = !!localBase.enabled;
 		const localRoutingMode = routingModeFromPolicy(localBase);
 		const localDns = (localBase.dns && typeof localBase.dns === 'object') ? localBase.dns : {};
-		const localDnsMode = ['off', 'peer', 'smart', 'peer_smart'].indexOf(localDns.mode) >= 0 ? localDns.mode : 'off';
 		const localHijack = localDns.hijack === 'lan' ? 'lan' : 'off';
 		const localDoh = ['allow', 'block', 'tunnel'].indexOf(localBase.doh_mode) >= 0 ? localBase.doh_mode : 'allow';
 		const localOnly = !!localBase.local_only;
@@ -277,9 +292,18 @@ return view.extend({
 				effEnabled ? mynet.badge(roleLabel(effRole), 'info') : ''
 			])]
 		];
+		const gwDnsWrap = (data.gwDns && data.gwDns.ok && data.gwDns.data && typeof data.gwDns.data === 'object') ? data.gwDns.data : null;
+		const gwCfg = (gwDnsWrap && gwDnsWrap.config && typeof gwDnsWrap.config === 'object')
+			? gwDnsWrap.config
+			: ((localDns.gateway && typeof localDns.gateway === 'object') ? localDns.gateway : {});
+		const gwChainSummary = (gwDnsWrap && gwDnsWrap.chain && gwDnsWrap.chain.summary) ? String(gwDnsWrap.chain.summary) : '';
+
 		if (effEnabled && effRole !== 'server') {
 			summaryRows.push([_('Traffic Routing Mode'), routingModeLabel(effRoutingMode)]);
 			summaryRows.push([_('Active Exits'), activeExitsNode]);
+		}
+		if (gwChainSummary) {
+			summaryRows.push([_('DNS Chain'), mynet.mono(gwChainSummary)]);
 		}
 		const lastErrStr = wbStatus.last_error ? String(wbStatus.last_error) : '';
 		summaryRows.push([_('Cloud Sync'), E('span', { 'class': 'mn-inline' }, [
@@ -375,27 +399,80 @@ return view.extend({
 			}
 		});
 
-		const dnsModeSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'off', selected: localDnsMode === 'off' ? 'selected' : null }, _('Off (Do Not Manage)')),
-			E('option', { value: 'peer', selected: localDnsMode === 'peer' ? 'selected' : null }, _('Peer Tunnel DNS')),
-			E('option', { value: 'smart', selected: localDnsMode === 'smart' ? 'selected' : null }, _('Smart DNS')),
-			E('option', { value: 'peer_smart', selected: localDnsMode === 'peer_smart' ? 'selected' : null }, _('Peer Primary + Smart Fallback'))
+		const initGwMode = gwCfg.mode === 'passthrough' ? 'passthrough' : 'takeover';
+		const initGwUpstreamMode = gwCfg.upstream_mode === 'all' ? 'all' : 'smart';
+		const initGwListen = String(gwCfg.listen_addr || '127.0.0.1:1953');
+		const initGwDirect = formatServerList(gwCfg.direct_upstreams);
+		const initGwClean = formatServerList(gwCfg.clean_upstreams);
+		const initGwUnified = formatServerList(gwCfg.unified_upstreams);
+
+		const gwDnsModeSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'takeover', selected: initGwMode === 'takeover' ? 'selected' : null }, _('Takeover via mynet:1953 (Recommended)')),
+			E('option', { value: 'passthrough', selected: initGwMode === 'passthrough' ? 'selected' : null }, _('Passthrough (Keep Existing dnsmasq / SmartDNS)'))
 		]);
-		const dnsModeDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' }, dnsModeDesc(localDnsMode));
-		const initPeerDnsStr = formatServerList(localDns.peer_servers);
-		const initSmartDnsStr = formatServerList(localDns.smart_servers);
-		const peerDnsInput = E('input', {
-			type: 'text',
-			'class': 'cbi-input-text',
-			placeholder: '10.182.236.180',
-			value: initPeerDnsStr
-		});
-		const smartDnsInput = E('input', {
+		const gwDnsModeDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' }, gwDnsModeDesc(initGwMode));
+
+		const gwUpstreamModeSel = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { value: 'smart', selected: initGwUpstreamMode === 'smart' ? 'selected' : null }, _('Smart Split (Domestic Direct + Clean Proxy)')),
+			E('option', { value: 'all', selected: initGwUpstreamMode === 'all' ? 'selected' : null }, _('Forward All to Unified Upstream'))
+		]);
+		const gwUpstreamDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' }, gwUpstreamModeDesc(initGwUpstreamMode));
+
+		const gwDirectInput = E('input', {
 			type: 'text',
 			'class': 'cbi-input-text',
 			placeholder: '223.5.5.5, 119.29.29.29',
-			value: initSmartDnsStr
+			value: initGwDirect
 		});
+		const gwCleanInput = E('input', {
+			type: 'text',
+			'class': 'cbi-input-text',
+			placeholder: '1.1.1.1, https://1.1.1.1/dns-query',
+			value: initGwClean
+		});
+		const gwUnifiedInput = E('input', {
+			type: 'text',
+			'class': 'cbi-input-text',
+			placeholder: '127.0.0.1:6553, https://dns.quad9.net/dns-query',
+			value: initGwUnified
+		});
+		const gwListenInput = E('input', {
+			type: 'text',
+			'class': 'cbi-input-text',
+			placeholder: '127.0.0.1:1953',
+			value: initGwListen
+		});
+
+		const gwUpstreamModeRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Upstream Dispatch Mode')),
+			E('div', { 'class': 'cbi-value-field' }, [gwUpstreamModeSel, gwUpstreamDescEl])
+		]);
+		const gwDirectRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Direct Upstreams')),
+			E('div', { 'class': 'cbi-value-field' }, [
+				gwDirectInput,
+				E('div', { 'class': 'cbi-value-description mn-field-desc' }, _('Leave blank to use built-in domestic DNS defaults.'))
+			])
+		]);
+		const gwCleanRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Clean Upstreams')),
+			E('div', { 'class': 'cbi-value-field' }, [
+				gwCleanInput,
+				E('div', { 'class': 'cbi-value-description mn-field-desc' }, _('Supports IP, IP:Port, or https:// DoH URL. Leave blank to use built-in clean DNS.'))
+			])
+		]);
+		const gwUnifiedRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Unified Upstreams')),
+			E('div', { 'class': 'cbi-value-field' }, [
+				gwUnifiedInput,
+				E('div', { 'class': 'cbi-value-description mn-field-desc' }, _('Supports local SmartDNS (e.g. 127.0.0.1:6553) or DoH URL. Cannot point to port 53 or self listen address.'))
+			])
+		]);
+		const gwListenRow = E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('Forwarder Listen Address')),
+			E('div', { 'class': 'cbi-value-field' }, [gwListenInput])
+		]);
+
 		const hijackSel = E('select', { 'class': 'cbi-input-select' }, [
 			E('option', { value: 'off', selected: localHijack === 'off' ? 'selected' : null }, _('Off')),
 			E('option', { value: 'lan', selected: localHijack === 'lan' ? 'selected' : null }, _('Hijack LAN Port 53'))
@@ -410,19 +487,17 @@ return view.extend({
 		const dohDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' },
 			_('Controls how encrypted DNS-over-HTTPS / DNS-over-TLS traffic from LAN clients is handled.'));
 
-		const peerDnsRow = E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, _('Peer DNS Servers')),
-			E('div', { 'class': 'cbi-value-field' }, [peerDnsInput])
-		]);
-		const smartDnsRow = E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title' }, _('Smart DNS Servers')),
-			E('div', { 'class': 'cbi-value-field' }, [smartDnsInput])
-		]);
 		const updateDnsRows = () => {
-			const m = dnsModeSel.value;
-			dnsModeDescEl.textContent = dnsModeDesc(m);
-			peerDnsRow.style.display = (m === 'peer' || m === 'peer_smart') ? '' : 'none';
-			smartDnsRow.style.display = (m === 'smart' || m === 'peer_smart') ? '' : 'none';
+			const gm = gwDnsModeSel.value;
+			const um = gwUpstreamModeSel.value;
+			gwDnsModeDescEl.textContent = gwDnsModeDesc(gm);
+			gwUpstreamDescEl.textContent = gwUpstreamModeDesc(um);
+			const isTakeover = gm === 'takeover';
+			gwUpstreamModeRow.style.display = isTakeover ? '' : 'none';
+			gwDirectRow.style.display = (isTakeover && um === 'smart') ? '' : 'none';
+			gwCleanRow.style.display = (isTakeover && um === 'smart') ? '' : 'none';
+			gwUnifiedRow.style.display = (isTakeover && um === 'all') ? '' : 'none';
+			gwListenRow.style.display = isTakeover ? '' : 'none';
 		};
 		updateDnsRows();
 
@@ -444,18 +519,26 @@ return view.extend({
 			mynet.tableWrap(exitRows),
 			mynet.groupTitle(_('Gateway DNS & Bypass')),
 			E('div', { 'class': 'cbi-value' }, [
-				E('label', { 'class': 'cbi-value-title' }, _('DNS Mode')),
-				E('div', { 'class': 'cbi-value-field' }, [dnsModeSel, dnsModeDescEl])
+				E('label', { 'class': 'cbi-value-title' }, _('DNS Takeover Mode')),
+				E('div', { 'class': 'cbi-value-field' }, [gwDnsModeSel, gwDnsModeDescEl])
 			]),
-			peerDnsRow,
-			smartDnsRow,
-			E('div', { 'class': 'cbi-value' }, [
-				E('label', { 'class': 'cbi-value-title' }, _('LAN DNS Hijack')),
-				E('div', { 'class': 'cbi-value-field' }, [hijackSel, hijackDescEl])
-			]),
-			E('div', { 'class': 'cbi-value' }, [
-				E('label', { 'class': 'cbi-value-title' }, _('DoH / DoT Handling')),
-				E('div', { 'class': 'cbi-value-field' }, [dohSel, dohDescEl])
+			gwUpstreamModeRow,
+			gwUnifiedRow,
+			E('details', { 'class': 'mn-details mn-gap-top' }, [
+				E('summary', { 'class': 'mn-summary' }, _('Advanced DNS Settings')),
+				E('div', { 'class': 'mn-details-body' }, [
+					gwDirectRow,
+					gwCleanRow,
+					gwListenRow,
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, _('LAN DNS Hijack')),
+						E('div', { 'class': 'cbi-value-field' }, [hijackSel, hijackDescEl])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, _('DoH / DoT Handling')),
+						E('div', { 'class': 'cbi-value-field' }, [dohSel, dohDescEl])
+					])
+				])
 			])
 		]);
 
@@ -488,6 +571,16 @@ return view.extend({
 			style: 'display:none;'
 		}, _('Unsaved changes'));
 
+		const serializeGwDnsState = () => JSON.stringify({
+			mode: gwDnsModeSel.value,
+			upstreamMode: gwUpstreamModeSel.value,
+			listen: String(gwListenInput.value || '').trim(),
+			direct: String(gwDirectInput.value || '').trim(),
+			clean: String(gwCleanInput.value || '').trim(),
+			unified: String(gwUnifiedInput.value || '').trim()
+		});
+		const baselineGwDnsSnapshot = serializeGwDnsState();
+
 		const serializeFormState = () => JSON.stringify({
 			enabled: !!enabledChk.checked,
 			routingMode: routingModeSel.value,
@@ -497,9 +590,7 @@ return view.extend({
 				o: String(it.orderInput.value || ''),
 				w: String(it.weightInput.value || '')
 			})),
-			dnsMode: dnsModeSel.value,
-			peerDns: String(peerDnsInput.value || '').trim(),
-			smartDns: String(smartDnsInput.value || '').trim(),
+			gwDns: serializeGwDnsState(),
 			hijack: hijackSel.value,
 			doh: dohSel.value,
 			localOnly: !!localOnlyChk.checked
@@ -526,9 +617,12 @@ return view.extend({
 					if (it.rowEl)
 						it.rowEl.className = it.initChecked ? 'tr mn-row-active' : 'tr';
 				});
-				dnsModeSel.value = localDnsMode;
-				peerDnsInput.value = initPeerDnsStr;
-				smartDnsInput.value = initSmartDnsStr;
+				gwDnsModeSel.value = initGwMode;
+				gwUpstreamModeSel.value = initGwUpstreamMode;
+				gwListenInput.value = initGwListen;
+				gwDirectInput.value = initGwDirect;
+				gwCleanInput.value = initGwClean;
+				gwUnifiedInput.value = initGwUnified;
 				hijackSel.value = localHijack;
 				dohSel.value = localDoh;
 				localOnlyChk.checked = localOnly;
@@ -565,9 +659,12 @@ return view.extend({
 			routingDescEl.textContent = routingModeDesc(routingModeSel.value);
 		});
 		bindDirty(localOnlyChk);
-		bindDirty(dnsModeSel, updateDnsRows);
-		bindDirty(peerDnsInput);
-		bindDirty(smartDnsInput);
+		bindDirty(gwDnsModeSel, updateDnsRows);
+		bindDirty(gwUpstreamModeSel, updateDnsRows);
+		bindDirty(gwDirectInput);
+		bindDirty(gwCleanInput);
+		bindDirty(gwUnifiedInput);
+		bindDirty(gwListenInput);
 		bindDirty(hijackSel);
 		bindDirty(dohSel);
 		exitControls.forEach(it => {
@@ -632,25 +729,26 @@ return view.extend({
 				});
 
 				const dnsObj = Object.assign({}, cloneJson(localDns), {
-					mode: dnsModeSel.value,
 					hijack: hijackSel.value
 				});
-				const updateServers = (key, value, initial) => {
-					if (value === initial)
-						return;
-					const servers = parseServerList(value, 'self');
-					if (servers.length)
-						dnsObj[key] = servers;
-					else
-						delete dnsObj[key];
-				};
-				updateServers('peer_servers', peerDnsInput.value, initPeerDnsStr);
-				updateServers('smart_servers', smartDnsInput.value, initSmartDnsStr);
 
 				const prevSplit = cloneJson(localBase.split);
 				if (prevSplit.list_source && prevSplit.list_source !== rm.split.list_source)
 					delete prevSplit.ip_list;
 				const nextSplit = Object.assign(prevSplit, rm.split);
+
+				const gwDnsDirty = serializeGwDnsState() !== baselineGwDnsSnapshot;
+				const gwPayload = {
+					mode: gwDnsModeSel.value,
+					listen_addr: String(gwListenInput.value || '').trim() || '127.0.0.1:1953',
+					upstream_mode: gwUpstreamModeSel.value,
+					direct_upstreams: parseStringList(gwDirectInput.value),
+					clean_upstreams: parseStringList(gwCleanInput.value),
+					unified_upstreams: parseStringList(gwUnifiedInput.value)
+				};
+				if (gwDnsDirty) {
+					dnsObj.gateway = gwPayload;
+				}
 
 				const nextPolicy = Object.assign(cloneJson(localBase), {
 					enabled: enabled,
@@ -668,12 +766,17 @@ return view.extend({
 
 				isSaving = true;
 				updateDirtyState();
-				return mynet.withBusy(ev.currentTarget, () => mynet.proxySet(nextPolicy).then(res => {
-					notifySaveResult(res, nextPolicy.local_only, _('Proxy policy applied.'));
-					return this.refresh({ force: true });
-				}).catch(err => {
-					mynet.notify(mynet.formatError(err), 'error');
-				})).finally(() => {
+				return mynet.withBusy(ev.currentTarget, () => {
+					const preStep = (gwDnsDirty && typeof mynet.proxyGatewayDnsSet === 'function')
+						? mynet.proxyGatewayDnsSet(gwPayload)
+						: Promise.resolve();
+					return preStep.then(() => mynet.proxySet(nextPolicy)).then(res => {
+						notifySaveResult(res, nextPolicy.local_only, _('Proxy policy applied.'));
+						return this.refresh({ force: true });
+					}).catch(err => {
+						mynet.notify(mynet.formatError(err), 'error');
+					});
+				}).finally(() => {
 					isSaving = false;
 					updateDirtyState();
 				});

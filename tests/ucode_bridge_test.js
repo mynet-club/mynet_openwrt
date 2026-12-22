@@ -57,7 +57,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table has forty-one entries', () => assert.equal(Object.keys(bridge().methods).length, 41));
+test('method table has forty-three entries', () => assert.equal(Object.keys(bridge().methods).length, 43));
 test('cloud-nodes gets /api/v1/config/cloud', () => {
     const b = bridge('{"success":true,"data":{"nodes":[{"node_id":"1","node_name":"n1"}],"total":1}}');
     const res = b.methods['cloud-nodes'].call({});
@@ -277,4 +277,21 @@ test('upgrade-plan uses bounded 15s timeout (below rpcd/LuCI limit) and keys cac
     assert.match(b.commands[0], /-m 15 /);
     assert.match(b.commands[0], /channel=beta/);
     assert.match(b.commands[1], /channel=stable/);
+});
+
+test('proxy-gateway-dns-status and proxy-gateway-dns-set forward top-level JSON and reject invalid payloads', () => {
+    const b = bridge('{"success":true,"data":{"config":{"mode":"takeover"},"chain":{"summary":"dnsmasq[53] -> mynet[1953] -> [223.5.5.5]"}}}');
+    const st = b.methods['proxy-gateway-dns-status'].call({});
+    assert.equal(st.success, true);
+    assert.match(b.commands[0], /\/api\/v1\/plugin\/proxy\/gateway-dns/);
+    for (const bad of ['[]', 'null', '"str"', '{bad']) {
+        const res = b.methods['proxy-gateway-dns-set'].call({ args: { config: bad } });
+        assert.equal(res.error, 'bad-param');
+    }
+    assert.equal(b.commands.length, 1);
+    b.methods['proxy-gateway-dns-set'].call({ args: { config: '{"mode":"takeover","upstream_mode":"smart"}' } });
+    assert.match(b.commands[1], /-X POST/);
+    assert.match(b.commands[1], /\/api\/v1\/plugin\/proxy\/gateway-dns/);
+    assert.match(b.commands[1], /"mode":"takeover"/);
+    assert.doesNotMatch(b.commands[1], /"config":\{/);
 });

@@ -41,6 +41,7 @@ const TABLE = {
 	'experience-state':   { m: 'get',  p: '/api/v1/experience/state', ttl: 5 },
 	metrics:              { m: 'get',  p: '/api/v1/metrics', ttl: 5 },
 	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy', ttl: 5 },
+	'proxy-gateway-dns-status': { m: 'get', p: '/api/v1/plugin/proxy/gateway-dns', ttl: 5 },
 	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor', ttl: 10 },
 	'peer-names':         { m: 'get',  p: '/api/v1/peers/names', ttl: 30 },
 	'utc-status':         { m: 'get',  p: '/api/v1/utc/status', ttl: 5 },
@@ -61,6 +62,7 @@ const TABLE = {
 	'switch-node':        { m: 'post', p: '/api/v1/nodes/switch',  body: [ 'node_id' ] },
 	// policy 是嵌套对象：rpcd 把所有 arg 当 String，经 jsonArg 收 JSON 字符串再解回对象。
 	'proxy-set':          { m: 'post', p: '/api/v1/plugin/proxy',  body: [ 'policy' ], jsonArg: 'policy' },
+	'proxy-gateway-dns-set': { m: 'post', p: '/api/v1/plugin/proxy/gateway-dns', rawJsonArg: 'config' },
 	// remote-monitor-set：是否接受云端远程监控与指令执行策略（走 localapi 权威）
 	'remote-monitor-set': { m: 'post', p: '/api/v1/policy/remote-monitor', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
 	// route-apply：固定 argv 的 OS 路由/防火墙应用（Go apply --auto）
@@ -248,6 +250,13 @@ function call(name, req) {
 				return { success: false, error: 'bad-param', detail: 'action' };
 			data = { argv: e.argv[act] };
 		}
+		else if (e.rawJsonArg) {
+			let d2 = null;
+			try { d2 = json(args[e.rawJsonArg]); } catch (je) { d2 = null; }
+			if (d2 == null || type(d2) != 'object')
+				return { success: false, error: 'bad-param', detail: e.rawJsonArg };
+			data = d2;
+		}
 		else {
 			data = {};
 			// 用下标遍历数组：ucode 的 `for (k in array)` 取的是元素值而非下标。
@@ -362,6 +371,7 @@ const methods = {
 	'experience-state':   { call: (req) => call('experience-state', req) },
 	metrics:              { call: (req) => call('metrics', req) },
 	'proxy-status':       { call: (req) => call('proxy-status', req) },
+	'proxy-gateway-dns-status': { call: (req) => call('proxy-gateway-dns-status', req) },
 	'remote-monitor':     { call: (req) => call('remote-monitor', req) },
 	'peer-names':         { call: (req) => call('peer-names', req) },
 	'utc-status':         { call: (req) => call('utc-status', req) },
@@ -382,6 +392,7 @@ const methods = {
 	prepare:              { call: (req) => call('prepare', req) },
 	'switch-node':        { args: { node_id: 'node_id' }, call: (req) => call('switch-node', req) },
 	'proxy-set':          { args: { policy: 'policy' }, call: (req) => call('proxy-set', req) },
+	'proxy-gateway-dns-set': { args: { config: 'config' }, call: (req) => call('proxy-gateway-dns-set', req) },
 	'remote-monitor-set': { args: { enabled: 'enabled' }, call: (req) => call('remote-monitor-set', req) },
 	'utc-accel-set':      { args: { enabled: 'enabled' }, call: (req) => call('utc-accel-set', req) },
 	'utc-pair-set':       { args: { peer_id: 'peer_id', intent: 'intent' }, call: (req) => call('utc-pair-set', req) },
