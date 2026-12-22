@@ -3397,3 +3397,87 @@ msgstr "冲突"
 
 msgid "Blocked"
 msgstr "已阻止"
+
+msgid "Applying"
+msgstr "正在应用"
+
+msgid "Applying package changes and reloading managed services…"
+msgstr "正在应用软件包变更并重载受管服务…"
+
+msgid "Check for Updates"
+msgstr "检查更新"
+
+msgid "Checking for updates from release server…"
+msgstr "正在从发布服务器检查更新计划…"
+
+msgid "Click Check for Updates to fetch a fresh upgrade plan before applying."
+msgstr "请先点击「检查更新」获取新的升级计划后再执行。"
+
+msgid "Component"
+msgstr "组件"
+
+msgid "Downloading signed packages from release server…"
+msgstr "正在从发布服务器下载已签名的软件包…"
+
+msgid "Expired"
+msgstr "已过期"
+
+msgid "Installed Components"
+msgstr "已安装组件"
+
+msgid "Peak Disk Space"
+msgstr "峰值磁盘空间"
+
+msgid "Pending"
+msgstr "待更新"
+
+msgid "Plan Validity"
+msgstr "计划有效期"
+
+msgid "Plan expired: "
+msgstr "升级计划已过期："
+
+msgid "Reconnecting"
+msgstr "重连中"
+
+msgid "Rollback completed. Active generation updated."
+msgstr "回滚已完成，当前生效代次已更新。"
+
+msgid "Rollback in Progress"
+msgstr "正在回滚"
+
+msgid "Rollback is executing via mynet-updater…"
+msgstr "正在通过 mynet-updater 执行回滚…"
+
+msgid "Rollback started. Tracking live status…"
+msgstr "回滚已启动，正在实时跟踪进度…"
+
+msgid "Rolling Back"
+msgstr "回滚中"
+
+msgid "Rolling back packages to the previous generation…"
+msgstr "正在将软件包回滚到上一代次…"
+
+msgid "Upgrade completed successfully."
+msgstr "升级已完成。"
+
+msgid "Upgrade in Progress"
+msgstr "正在升级"
+
+msgid "Upgrade is executing via mynet-updater…"
+msgstr "正在通过 mynet-updater 执行升级…"
+
+msgid "Upgrade started. Tracking live status…"
+msgstr "升级已启动，正在实时跟踪进度…"
+
+msgid "Upgrade status tracking timed out. Click Refresh to check current state."
+msgstr "升级进度跟踪已超时，请点击「刷新」查看当前状态。"
+
+msgid "Verifying package signatures and checksums…"
+msgstr "正在校验软件包签名与哈希值…"
+
+msgid "Waiting for mynetd to restart and verify the active generation…"
+msgstr "正在等待 mynetd 重启并确认当前生效代次…"
+
+msgid "Waiting for updater status confirmation…"
+msgstr "正在等待更新器确认状态…"

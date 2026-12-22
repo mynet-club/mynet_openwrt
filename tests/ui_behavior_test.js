@@ -382,7 +382,7 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
         _: s => s,
         E: collectE,
         Date,
-        Promise, Array, Object, String, Number, Math,
+        Promise, Array, Object, String, Number, Math, isFinite,
         view: { extend: obj => obj },
         dom: { content: () => {} },
         ui: { createHandlerFn: (ctx, fn) => fn },
@@ -400,6 +400,7 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
             formatBytes: n => `${n} B`,
             badge: (l, t) => ({ badge: l, tone: t }),
             mono: s => s,
+            groupTitle: t => ({ groupTitle: t }),
             kvTable: rows => ({ kvTable: rows }),
             tableWrap: rows => ({ tableWrap: rows }),
             emptyRow: (c, m) => ({ emptyRow: m }),
@@ -414,13 +415,16 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
     const mod = vm.runInNewContext(`(function(){${upgradeSrc}})()`, upgradeSandbox, { filename: 'upgrade.js' });
     const loaded = await mod.load();
     mod.render(loaded);
+    // Allow async non-blocking checkPlan() to settle after first paint.
+    await Promise.resolve();
+    await Promise.resolve();
 
     const applyBtn = buttons.find(b => b.children[0] === 'Apply Confirmed Upgrade');
     const rollbackBtn = buttons.find(b => b.children[0] === 'Rollback to Previous Generation');
     assert.ok(applyBtn, 'Apply Confirmed Upgrade button must be rendered');
     assert.ok(rollbackBtn, 'Rollback to Previous Generation button must be rendered');
     assert.equal(applyBtn.attrs.disabled, null, 'Apply Confirmed Upgrade button must be enabled for valid PlanV2');
-    assert.equal(rollbackBtn.attrs.disabled, undefined, 'Rollback button must be enabled when previous generation exists');
+    assert.equal(rollbackBtn.attrs.disabled, null, 'Rollback button must be enabled when previous generation exists');
 
     await applyBtn.attrs.click({ currentTarget: {} });
     assert.equal(calls.run.length, 1);
@@ -428,10 +432,12 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
     assert.equal(calls.run[0].generation, 'gen-20261218-02');
     assert.equal(calls.run[0].confirmed, true);
 
+    mod.stopTracking();
     await rollbackBtn.attrs.click({ currentTarget: {} });
     assert.equal(calls.rollback.length, 1);
     assert.equal(calls.rollback[0].generation, 'gen-20261218-02', 'rollback must pass current active generation');
     assert.equal(calls.rollback[0].confirmed, true);
+    mod.stopTracking();
 });
 
 test('rpc.js daemonAlert distinguishes timeout from daemon-unavailable and section filters nulls', () => {
@@ -441,6 +447,10 @@ test('rpc.js daemonAlert distinguishes timeout from daemon-unavailable and secti
     const timeoutAlert = mod.daemonAlert(timeoutErr);
     assert.equal(timeoutAlert.children[0].children, 'Request timed out: ');
     assert.doesNotMatch(JSON.stringify(timeoutAlert), /mynetd unavailable/);
+
+    const xhrTimeoutErr = new Error('RPC call to mynet/upgrade-plan failed: XHR request timed out');
+    const xhrTimeoutAlert = mod.daemonAlert(xhrTimeoutErr);
+    assert.equal(xhrTimeoutAlert.children[0].children, 'Request timed out: ');
 
     const downErr = new Error('mynetd daemon is not reachable on 127.0.0.1:8096. Check service mynetd.');
     downErr.code = 'daemon-unavailable';
@@ -452,11 +462,13 @@ test('rpc.js daemonAlert distinguishes timeout from daemon-unavailable and secti
     assert.equal(sec.children[1].children.length, 1);
 });
 
-test('upgrade.js separates version and generation, avoids literal null, and preserves status on plan timeout', async () => {
+test('upgrade.js separates version and generation, avoids literal null, preserves status on plan timeout, and tolerates mynetd restart during tracking', async () => {
     const upgradeSrc = fs.readFileSync(path.join(viewDir, 'upgrade.js'), 'utf8');
-    const buttons = [];
-    const sections = [];
+    let buttons = [];
+    let sections = [];
+    let renderedTree = [];
     let refreshed = 0;
+    let statusOverride = null;
 
     function collectE(tag, attrs, children) {
         const node = {
@@ -472,32 +484,44 @@ test('upgrade.js separates version and generation, avoids literal null, and pres
 
     const timeoutErr = new Error('Request to mynetd timed out.');
     timeoutErr.code = 'timeout';
+    const downErr = new Error('mynetd daemon is not reachable on 127.0.0.1:8096.');
+    downErr.code = 'daemon-unavailable';
 
     const upgradeSandbox = {
         _: s => s,
         E: collectE,
         Date,
-        Promise, Array, Object, String, Number, Math,
+        Promise, Array, Object, String, Number, Math, isFinite,
         view: { extend: obj => obj },
-        dom: { content: () => {} },
+        dom: {
+            content: (el, nodes) => {
+                renderedTree = Array.isArray(nodes) ? nodes : [nodes];
+            }
+        },
         ui: { createHandlerFn: (ctx, fn) => fn },
         mynet: {
             raw: { upgradePlan: () => {}, upgradeStatus: () => {} },
             invalidateCache: () => { refreshed++; },
-            cachedSafe: (k) => Promise.resolve(
-                k === 'upgrade-plan'
-                    ? { ok: false, data: null, error: timeoutErr }
-                    : {
-                        ok: true,
-                        data: {
-                            phase: 'COMMITTED',
-                            generation: 'tx-1105b1fa',
-                            installed_product_version: '',
-                            previous: '',
-                            channel: 'beta'
-                        }
+            cachedSafe: (k) => {
+                if (k === 'upgrade-plan')
+                    return Promise.resolve({ ok: false, data: null, error: timeoutErr });
+                if (statusOverride)
+                    return Promise.resolve(statusOverride);
+                return Promise.resolve({
+                    ok: true,
+                    data: {
+                        phase: 'COMMITTED',
+                        generation: 'tx-1105b1fa',
+                        installed_product_version: '',
+                        previous: '',
+                        channel: 'beta',
+                        manifest_components: [
+                            { name: 'agent', actual_version: '0.5.0-rc.16.11', aligned: true },
+                            { name: 'gnb', actual_version: '1.6.9', aligned: true }
+                        ]
                     }
-            ),
+                });
+            },
             confirmAction: () => Promise.resolve(true),
             withBusy: (btn, fn) => fn(),
             notify: () => {},
@@ -505,6 +529,7 @@ test('upgrade.js separates version and generation, avoids literal null, and pres
             formatBytes: n => `${n} B`,
             badge: (l, t) => ({ badge: l, tone: t }),
             mono: s => s,
+            groupTitle: t => ({ groupTitle: t }),
             kvTable: rows => ({ kvTable: rows }),
             tableWrap: rows => ({ tableWrap: rows }),
             emptyRow: (c, m) => ({ emptyRow: m }),
@@ -521,6 +546,15 @@ test('upgrade.js separates version and generation, avoids literal null, and pres
     const mod = vm.runInNewContext(`(function(){${upgradeSrc}})()`, upgradeSandbox, { filename: 'upgrade.js' });
     const loaded = await mod.load();
     mod.render(loaded);
+    // First paint must show loading state for plan while status is already visible.
+    assert.match(JSON.stringify(renderedTree), /Checking for updates from release server/);
+    assert.match(JSON.stringify(renderedTree), /0\.5\.0-rc\.16\.11/, 'manifest_components must render on first paint');
+
+    // Allow async checkPlan() to settle with timeout error.
+    sections = [];
+    buttons = [];
+    await Promise.resolve();
+    await Promise.resolve();
 
     const statusSec = sections.find(s => s.section === 'Upgrade Status');
     assert.ok(statusSec, 'Upgrade Status section must remain visible when upgrade-plan times out');
@@ -539,6 +573,15 @@ test('upgrade.js separates version and generation, avoids literal null, and pres
     assert.ok(retryBtn, 'Retry Upgrade Plan button must exist');
     await retryBtn.attrs.click({ currentTarget: {} });
     assert.equal(refreshed, 1);
+
+    // During active update tracking, transient mynetd disconnect must render Reconnecting banner, not wipe the page.
+    mod.startTracking('upgrade', 'tx-1105b1fa', {});
+    statusOverride = { ok: false, data: null, error: downErr };
+    await mod.pollTrackOnce({});
+    const treeJson = JSON.stringify(renderedTree);
+    assert.match(treeJson, /Reconnecting/);
+    assert.doesNotMatch(treeJson, /mynetd unavailable:/);
+    mod.stopTracking();
 });
 
 test('proxy.js edits local policy without role/acl drift, preserves unedited fields, tracks dirty/reset, and distinguishes failure vs partial success', async () => {

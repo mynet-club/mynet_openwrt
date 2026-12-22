@@ -67,7 +67,7 @@ function ensureStyles() {
 	const baseHref = (typeof L !== 'undefined' && typeof L.resource === 'function')
 		? L.resource('mynet/css/mynet.css')
 		: '/luci-static/resources/mynet/css/mynet.css';
-	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r98';
+	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r99';
 	const link = document.createElement('link');
 	link.id = 'mynet-theme-css';
 	link.rel = 'stylesheet';
@@ -541,7 +541,9 @@ function tabs(items, activeKey, onChange) {
 
 function daemonAlert(err) {
 	const code = err && (err.code || (err.raw && err.raw.error) || err.error);
-	const title = code === 'timeout'
+	const msg = err && err.message ? String(err.message) : '';
+	const isTimeout = code === 'timeout' || /timed?\s*out/i.test(msg);
+	const title = isTimeout
 		? _('Request timed out: ')
 		: code === 'daemon-unavailable' ? _('mynetd unavailable: ') : _('Request failed') + ' · ';
 	return E('div', { 'class': 'alert-message warning' }, [

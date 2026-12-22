@@ -47,7 +47,7 @@ const TABLE = {
 	'utc-pairs':          { m: 'get',  p: '/api/v1/utc/pairs', ttl: 10 },
 	'utc-relay-status':   { m: 'get',  p: '/api/v1/utc/relay/status', ttl: 5 },
 	'kernel-routes':      { m: 'get',  localCmd: 'ip -4 route show', ttl: 3 },
-	'upgrade-plan':       { m: 'get',  p: '/api/v1/upgrade/plan', upgradePlanQuery: true, ttl: 5 },
+	'upgrade-plan':       { m: 'get',  p: '/api/v1/upgrade/plan', upgradePlanQuery: true, ttl: 5, timeout: 45 },
 	'upgrade-status':     { m: 'get',  p: '/api/v1/upgrade/status', ttl: 3 },
 	logs:                 { m: 'get',  p: '/api/v1/logs', lines: true },
 	// 写（20）
@@ -86,8 +86,8 @@ const TABLE = {
 		restart: '/etc/init.d/mynetd restart'
 	} },
 	// upgrade-run / upgrade-rollback：通过本机 0600 运维令牌向 mynetd 提交已确认的 v2 升级/回滚指令（不向 WebUI 暴露令牌）
-	'upgrade-run':        { m: 'post', p: '/api/v1/upgrade/run', body: [ 'plan_id', 'generation', 'idempotency_key', 'channel', 'package', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
-	'upgrade-rollback':   { m: 'post', p: '/api/v1/upgrade/rollback', body: [ 'generation', 'idempotency_key', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true },
+	'upgrade-run':        { m: 'post', p: '/api/v1/upgrade/run', body: [ 'plan_id', 'generation', 'idempotency_key', 'channel', 'package', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true, timeout: 60 },
+	'upgrade-rollback':   { m: 'post', p: '/api/v1/upgrade/rollback', body: [ 'generation', 'idempotency_key', 'confirmed' ], boolBody: [ 'confirmed' ], required: [ 'confirmed' ], omitEmpty: true, requireConfirmed: true, requireOperatorToken: true, timeout: 60 },
 	// luci-native-upgrade：仅通过原生包管理器（apk/opkg）升级 luci-app-mynet，绝不重启无关隧道服务
 	'luci-native-upgrade': { m: 'post', luciNativeUpgrade: true }
 };
@@ -98,9 +98,12 @@ function call(name, req) {
 		return { success: false, error: 'unknown-method', detail: name };
 
 	const args = (req && req.args != null) ? req.args : {};
+	const cacheKey = e.upgradePlanQuery
+		? (name + ':' + (args.channel != null ? trim('' + args.channel) : '') + ':' + (args.package != null ? trim('' + args.package) : ''))
+		: name;
 	const now = time();
 	if (e.m == 'get' && e.ttl > 0) {
-		const hit = CACHE[name];
+		const hit = CACHE[cacheKey];
 		if (hit && (now - hit.ts) < e.ttl)
 			return hit.val;
 	}
@@ -196,7 +199,7 @@ function call(name, req) {
 		url += '?lines=' + args.lines;
 	}
 
-	const timeoutSec = (e.m == 'post' || e.m == 'put') ? 25 : 10;
+	const timeoutSec = e.timeout != null ? e.timeout : ((e.m == 'post' || e.m == 'put') ? 25 : 10);
 	let cmd = "curl -sS -m " + timeoutSec + " -w '\\n%{http_code}' ";
 
 	if (e.m == 'post' || e.m == 'put') {
@@ -343,7 +346,7 @@ function call(name, req) {
 	if (e.m == 'post' || e.m == 'put')
 		CACHE = {};
 	else if (e.ttl > 0 && envelope.success === true)
-		CACHE[name] = { ts: now, val: envelope };
+		CACHE[cacheKey] = { ts: now, val: envelope };
 	return envelope;
 }
 
