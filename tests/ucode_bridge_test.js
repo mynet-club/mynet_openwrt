@@ -268,13 +268,13 @@ test('local proxy updates reject non-client policies before transport', () => {
     assert.equal(b.commands.length, 0);
 });
 
-test('upgrade-plan uses extended 45s timeout and keys cache by channel and package', () => {
+test('upgrade-plan uses bounded 15s timeout (below rpcd/LuCI limit) and keys cache by channel and package', () => {
     const b = bridge();
     b.methods['upgrade-plan'].call({ args: { channel: 'beta', package: '' } });
     b.methods['upgrade-plan'].call({ args: { channel: 'beta', package: '' } });
     b.methods['upgrade-plan'].call({ args: { channel: 'stable', package: '' } });
     assert.equal(b.commands.length, 2, 'different channels must not share upgrade-plan cache');
-    assert.match(b.commands[0], /-m 45 /);
+    assert.match(b.commands[0], /-m 15 /);
     assert.match(b.commands[0], /channel=beta/);
     assert.match(b.commands[1], /channel=stable/);
 });

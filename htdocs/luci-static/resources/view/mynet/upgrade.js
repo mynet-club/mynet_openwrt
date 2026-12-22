@@ -481,7 +481,7 @@ return view.extend({
 
 		// 2. Unified Upgrade Plan Section (async non-blocking; zero frontend solver)
 		if (pState.status === 'loading') {
-			nodes.push(mynet.section(_('Unified Upgrade Plan'), [
+			nodes.push(mynet.section(_('Available Updates'), [
 				E('div', { 'class': 'mn-upgrade-inline-loading' }, [
 					E('div', {}, _('Checking for updates from release server…')),
 					E('div', { 'class': 'mn-progress-track' }, [
@@ -499,7 +499,7 @@ return view.extend({
 					}, _('Checking…'));
 				})
 			}, _('Retry Upgrade Plan'));
-			nodes.push(mynet.section(_('Unified Upgrade Plan'), [
+			nodes.push(mynet.section(_('Available Updates'), [
 				mynet.daemonAlert(planRes.error),
 				E('div', { 'class': 'cbi-section-descr' }, _('Local upgrade status above remains available. Retry fetching the upgrade plan once the daemon or network responds.')),
 				mynet.actionBar([retryPlanBtn])
@@ -525,101 +525,128 @@ return view.extend({
 			});
 			const serviceImpact = restartList.length ? restartList.join(', ') : _('None');
 			const planExpired = !!(plan.expires_at && Date.parse(plan.expires_at) <= Date.now());
+			const isUpToDate = changes.length === 0 && problems.length === 0 && !planExpired;
 
-			const planRows = [
-				[_('Plan ID'), mynet.mono(plan.plan_id || '—')],
-				[_('Download Size'), downloadBytes > 0 ? mynet.formatBytes(downloadBytes) : '0 B'],
-				[_('Service Interruption Impact'), String(serviceImpact)],
-				[_('Plan Conflicts'), problems.length ? mynet.badge(String(problems.length), 'err') : mynet.badge(_('None'), 'ok')]
-			];
-			if (peakBytes > 0) {
-				planRows.splice(2, 0, [_('Peak Disk Space'), mynet.formatBytes(peakBytes)]);
-			}
-			if (planExpired) {
-				planRows.push([_('Plan Validity'), mynet.badge(_('Expired'), 'warn')]);
-			}
+			if (isUpToDate) {
+				const upChildren = [
+					E('div', { 'class': 'mn-upgrade-uptodate' }, [
+						E('div', { 'class': 'mn-inline' }, [
+							mynet.badge(_('Up to date'), 'ok'),
+							E('span', {}, _('All managed packages are up to date.'))
+						]),
+						E('button', {
+							type: 'button',
+							'class': 'btn cbi-button cbi-button-neutral mn-btn-sm',
+							click: ui.createHandlerFn(self, function(ev) {
+								return mynet.withBusy(ev.currentTarget, function() {
+									return self.checkPlan(bodyEl, { force: true });
+								}, _('Checking…'));
+							})
+						}, _('Check for Updates'))
+					])
+				];
+				if (warnings.length) {
+					upChildren.push(E('div', { 'class': 'alert-message warning mn-gap-top' }, [
+						E('strong', {}, _('Warnings: ')),
+						E('span', {}, warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; '))
+					]));
+				}
+				nodes.push(mynet.section(_('Available Updates'), upChildren));
+			} else {
+				const planRows = [
+					[_('Download Size'), downloadBytes > 0 ? mynet.formatBytes(downloadBytes) : '0 B'],
+					[_('Service Interruption Impact'), String(serviceImpact)],
+					[_('Plan Conflicts'), problems.length ? mynet.badge(String(problems.length), 'err') : mynet.badge(_('None'), 'ok')]
+				];
+				if (peakBytes > 0) {
+					planRows.splice(1, 0, [_('Peak Disk Space'), mynet.formatBytes(peakBytes)]);
+				}
+				if (planExpired) {
+					planRows.push([_('Plan Validity'), mynet.badge(_('Expired'), 'warn')]);
+				}
 
-			const planChildren = [mynet.kvTable(planRows)];
+				const planChildren = [mynet.kvTable(planRows)];
 
-			if (planExpired) {
-				planChildren.push(E('div', { 'class': 'alert-message warning' }, [
-					E('strong', {}, _('Plan expired: ')),
-					E('span', {}, _('Click Check for Updates to fetch a fresh upgrade plan before applying.'))
-				]));
-			}
-			if (problems.length) {
-				planChildren.push(E('div', { 'class': 'alert-message error' }, [
-					E('strong', {}, _('Upgrade blocked by compatibility conflicts: ')),
-					E('span', {}, problems.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; '))
-				]));
-			}
-			if (warnings.length) {
-				planChildren.push(E('div', { 'class': 'alert-message warning' }, [
-					E('strong', {}, _('Warnings: ')),
-					E('span', {}, warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; '))
-				]));
-			}
+				if (planExpired) {
+					planChildren.push(E('div', { 'class': 'alert-message warning' }, [
+						E('strong', {}, _('Plan expired: ')),
+						E('span', {}, _('Click Check for Updates to fetch a fresh upgrade plan before applying.'))
+					]));
+				}
+				if (problems.length) {
+					planChildren.push(E('div', { 'class': 'alert-message error' }, [
+						E('strong', {}, _('Upgrade blocked by compatibility conflicts: ')),
+						E('span', {}, problems.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; '))
+					]));
+				}
+				if (warnings.length) {
+					planChildren.push(E('div', { 'class': 'alert-message warning' }, [
+						E('strong', {}, _('Warnings: ')),
+						E('span', {}, warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; '))
+					]));
+				}
 
-			const headerRow = E('div', { 'class': 'tr table-titles' }, [
-				E('div', { 'class': 'th left' }, _('Package')),
-				E('div', { 'class': 'th left' }, _('Installed Version')),
-				E('div', { 'class': 'th left' }, _('Target Version')),
-				E('div', { 'class': 'th left' }, _('Action')),
-				E('div', { 'class': 'th left' }, _('Download Size'))
-			]);
-			const bodyRows = changes.length ? changes.map(function(ch) {
-				const act = strategy === 'repair' ? 'repair' : (ch.from ? 'upgrade' : 'install');
-				return E('div', { 'class': 'tr' }, [
-					E('div', { 'class': 'td left' }, mynet.mono(ch.package || '—')),
-					E('div', { 'class': 'td left' }, mynet.mono(ch.from || '—')),
-					E('div', { 'class': 'td left' }, mynet.mono(ch.to || '—')),
-					E('div', { 'class': 'td left' }, actionBadge(act)),
-					E('div', { 'class': 'td left' }, ch.size != null ? mynet.formatBytes(ch.size) : '—')
+				const headerRow = E('div', { 'class': 'tr table-titles' }, [
+					E('div', { 'class': 'th left' }, _('Package')),
+					E('div', { 'class': 'th left' }, _('Installed Version')),
+					E('div', { 'class': 'th left' }, _('Target Version')),
+					E('div', { 'class': 'th left' }, _('Action')),
+					E('div', { 'class': 'th left' }, _('Download Size'))
 				]);
-			}) : [mynet.emptyRow(5, _('All managed packages are up to date.'))];
+				const bodyRows = changes.length ? changes.map(function(ch) {
+					const act = strategy === 'repair' ? 'repair' : (ch.from ? 'upgrade' : 'install');
+					return E('div', { 'class': 'tr' }, [
+						E('div', { 'class': 'td left' }, mynet.mono(ch.package || '—')),
+						E('div', { 'class': 'td left' }, mynet.mono(ch.from || '—')),
+						E('div', { 'class': 'td left' }, mynet.mono(ch.to || '—')),
+						E('div', { 'class': 'td left' }, actionBadge(act)),
+						E('div', { 'class': 'td left' }, ch.size != null ? mynet.formatBytes(ch.size) : '—')
+					]);
+				}) : [mynet.emptyRow(5, _('All managed packages are up to date.'))];
 
-			planChildren.push(mynet.tableWrap([headerRow].concat(bodyRows)));
+				planChildren.push(mynet.tableWrap([headerRow].concat(bodyRows)));
 
-			const executableStrategy = (strategy === 'components' || strategy === 'repair');
-			const canApply = !self._track && executableStrategy && changes.length > 0 && problems.length === 0 && !planExpired && !!(plan.plan_id) && !!currentGen;
+				const executableStrategy = (strategy === 'components' || strategy === 'repair');
+				const canApply = !self._track && executableStrategy && changes.length > 0 && problems.length === 0 && !planExpired && !!(plan.plan_id) && !!currentGen;
 
-			planChildren.push(mynet.actionBar([
-				E('button', {
-					type: 'button',
-					'class': 'btn cbi-button cbi-button-action',
-					disabled: canApply ? null : 'disabled',
-					click: ui.createHandlerFn(self, function(ev) {
-						const summary = _('Apply upgrade plan ') + String(plan.plan_id) +
-							_(' (download: ') + mynet.formatBytes(downloadBytes) +
-							_(', service impact: ') + String(serviceImpact) + _('). Continue?');
-						return mynet.confirmAction(
-							_('Confirm Package Upgrade'),
-							summary,
-							_('Apply Upgrade'),
-							'primary'
-						).then(function(ok) {
-							if (!ok)
-								return;
-							return mynet.withBusy(ev.currentTarget, function() {
-								return mynet.upgradeRun({
-									plan_id: String(plan.plan_id),
-									generation: currentGen,
-									idempotency_key: makeIdempotencyKey('luci-upd'),
-									channel: String(plan.channel || st.channel || ''),
-									confirmed: true
-								}).then(function() {
-									mynet.notify(_('Upgrade started. Tracking live status…'), 'info');
-									self.startTracking('upgrade', currentGen, bodyEl);
-								}, function(err) {
-									mynet.notify(mynet.formatError(err), 'error');
-								});
-							}, _('Working...'));
-						});
-					})
-				}, _('Apply Confirmed Upgrade'))
-			]));
+				planChildren.push(mynet.actionBar([
+					E('button', {
+						type: 'button',
+						'class': 'btn cbi-button cbi-button-action',
+						disabled: canApply ? null : 'disabled',
+						click: ui.createHandlerFn(self, function(ev) {
+							const summary = _('Apply upgrade plan ') + String(plan.plan_id) +
+								_(' (download: ') + mynet.formatBytes(downloadBytes) +
+								_(', service impact: ') + String(serviceImpact) + _('). Continue?');
+							return mynet.confirmAction(
+								_('Confirm Package Upgrade'),
+								summary,
+								_('Apply Upgrade'),
+								'primary'
+							).then(function(ok) {
+								if (!ok)
+									return;
+								return mynet.withBusy(ev.currentTarget, function() {
+									return mynet.upgradeRun({
+										plan_id: String(plan.plan_id),
+										generation: currentGen,
+										idempotency_key: makeIdempotencyKey('luci-upd'),
+										channel: String(plan.channel || st.channel || ''),
+										confirmed: true
+									}).then(function() {
+										mynet.notify(_('Upgrade started. Tracking live status…'), 'info');
+										self.startTracking('upgrade', currentGen, bodyEl);
+									}, function(err) {
+										mynet.notify(mynet.formatError(err), 'error');
+									});
+								}, _('Working...'));
+							});
+						})
+					}, _('Apply Confirmed Upgrade'))
+				]));
 
-			nodes.push(mynet.section(_('Unified Upgrade Plan'), planChildren));
+				nodes.push(mynet.section(_('Available Updates'), planChildren));
+			}
 		}
 
 		// 3. LuCI Native Package Manager Upgrade Section (never restarts tunnel services)

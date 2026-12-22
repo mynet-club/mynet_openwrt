@@ -67,7 +67,7 @@ function ensureStyles() {
 	const baseHref = (typeof L !== 'undefined' && typeof L.resource === 'function')
 		? L.resource('mynet/css/mynet.css')
 		: '/luci-static/resources/mynet/css/mynet.css';
-	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r99';
+	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r100';
 	const link = document.createElement('link');
 	link.id = 'mynet-theme-css';
 	link.rel = 'stylesheet';
@@ -212,7 +212,11 @@ function unwrap(res) {
 }
 
 function invoke(fn, ...args) {
-	return Promise.resolve().then(() => fn.apply(null, args)).then(unwrap);
+	return Promise.resolve().then(() => fn.apply(null, args)).then(unwrap, function(err) {
+		if (err && !err.code && /timed?\s*out|ubus code 7/i.test(String(err.message || err)))
+			err.code = 'timeout';
+		throw err;
+	});
 }
 
 function mutate(fn, ...args) {

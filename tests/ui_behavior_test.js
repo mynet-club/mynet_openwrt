@@ -565,8 +565,8 @@ test('upgrade.js separates version and generation, avoids literal null, preserve
     assert.equal(kv[1][0], 'Active Generation');
     assert.equal(kv[1][1], 'tx-1105b1fa');
 
-    const planSec = sections.find(s => s.section === 'Unified Upgrade Plan');
-    assert.ok(planSec, 'Unified Upgrade Plan section must render error + retry');
+    const planSec = sections.find(s => s.section === 'Available Updates');
+    assert.ok(planSec, 'Available Updates section must render error + retry');
     assert.equal(planSec.children[0].daemonAlert, 'Request timed out: ');
     assert.doesNotMatch(JSON.stringify(planSec), /All managed packages are up to date/);
     const retryBtn = buttons.find(b => b.children[0] === 'Retry Upgrade Plan');

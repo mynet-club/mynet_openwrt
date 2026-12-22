@@ -23,6 +23,14 @@
 }
 
 /* ─── Scoped card & tab panel containers (Argon/Bootstrap/OpenWrt2020 safe) ─ */
+.mn-page .cbi-section {
+	margin-bottom: 16px !important;
+}
+
+.mn-page .cbi-section:last-child {
+	margin-bottom: 0 !important;
+}
+
 .mn-tabs-section > .cbi-tabmenu {
 	border-bottom: 1px solid var(--mn-border-subtle);
 	margin-bottom: 0;
@@ -148,6 +156,11 @@
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+	margin-top: 14px;
+}
+
+.mn-actions:first-child {
+	margin-top: 0;
 }
 
 .mn-form-actions {
@@ -284,6 +297,13 @@ h4.mn-group-title-first,
 	-webkit-overflow-scrolling: touch;
 	border: 1px solid var(--mn-border-subtle);
 	border-radius: var(--mn-radius);
+	margin-bottom: 14px;
+}
+
+.mn-section-body > .mn-table-wrap:last-child,
+.mn-tab-panel > .mn-table-wrap:last-child,
+.mn-card-body > .mn-table-wrap:last-child {
+	margin-bottom: 0;
 }
 
 .cbi-section .table,
@@ -512,6 +532,18 @@ h4.mn-group-title-first,
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	padding: 12px 14px;
+	border: 1px solid var(--mn-border-subtle);
+	border-radius: var(--mn-radius);
+	background: var(--mn-surface-subtle);
+}
+
+.mn-upgrade-uptodate {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
 	padding: 12px 14px;
 	border: 1px solid var(--mn-border-subtle);
 	border-radius: var(--mn-radius);

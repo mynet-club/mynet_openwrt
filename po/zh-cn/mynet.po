@@ -3481,3 +3481,6 @@ msgstr "正在等待 mynetd 重启并确认当前生效代次…"
 
 msgid "Waiting for updater status confirmation…"
 msgstr "正在等待更新器确认状态…"
+
+msgid "Available Updates"
+msgstr "可用更新"
