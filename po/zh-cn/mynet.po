@@ -3355,3 +3355,45 @@ msgstr "此处仅可保存本机客户端设置。"
 
 msgid "Configure traffic routing, remote exits and DNS for this router."
 msgstr "配置本机流量分流、远端出口和 DNS。"
+
+msgid "Peer Routes & Traffic"
+msgstr "对端路由与流量"
+
+msgid "Committed"
+msgstr "已提交"
+
+msgid "Idle"
+msgstr "空闲"
+
+msgid "Queued"
+msgstr "已排队"
+
+msgid "Downloading"
+msgstr "下载中"
+
+msgid "Verifying"
+msgstr "校验中"
+
+msgid "Rolled Back"
+msgstr "已回滚"
+
+msgid "Pending Rollback"
+msgstr "待回滚"
+
+msgid "Install"
+msgstr "安装"
+
+msgid "Repair"
+msgstr "修复"
+
+msgid "Keep"
+msgstr "保持"
+
+msgid "Up to date"
+msgstr "已是最新"
+
+msgid "Conflict"
+msgstr "冲突"
+
+msgid "Blocked"
+msgstr "已阻止"

@@ -112,8 +112,13 @@ return view.extend({
 				const nip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 				const isCurrent = nid && nid === String(activeNodeId || '');
 				const link = links.get(nid);
-				const connection = isCurrent ? _('Local') : link === 'direct' ? _('Direct')
-					: link === 'relay' ? _('Relay') : _('Connection unconfirmed');
+				const connection = isCurrent
+					? mynet.badge(_('Local'), 'muted')
+					: link === 'direct'
+						? mynet.badge(_('Direct'), 'ok')
+						: link === 'relay'
+							? mynet.badge(_('Relay'), 'info')
+							: mynet.badge(_('Connection unconfirmed'), 'warn');
 				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
 				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
 				const switchBtn = E('button', {

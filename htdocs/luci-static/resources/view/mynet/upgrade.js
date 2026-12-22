@@ -10,26 +10,51 @@ function makeIdempotencyKey(prefix) {
 
 function phaseBadge(phase) {
 	const p = String(phase || '').toUpperCase();
+	const labels = {
+		COMMITTED: _('Committed'),
+		READY: _('Ready'),
+		IDLE: _('Idle'),
+		OK: _('OK'),
+		QUEUED: _('Queued'),
+		RUNNING: _('Running'),
+		DOWNLOADING: _('Downloading'),
+		VERIFYING: _('Verifying'),
+		ROLLED_BACK: _('Rolled Back'),
+		PENDING_ROLLBACK: _('Pending Rollback'),
+		FAILED: _('Failed'),
+		ERROR: _('Error')
+	};
+	const label = labels[p] || phase || _('Unknown');
 	if (p === 'COMMITTED' || p === 'READY' || p === 'IDLE' || p === 'OK')
-		return mynet.badge(phase, 'ok');
+		return mynet.badge(label, 'ok');
 	if (p === 'QUEUED' || p === 'RUNNING' || p === 'DOWNLOADING' || p === 'VERIFYING')
-		return mynet.badge(phase, 'info');
+		return mynet.badge(label, 'info');
 	if (p === 'ROLLED_BACK' || p === 'PENDING_ROLLBACK')
-		return mynet.badge(phase, 'warn');
+		return mynet.badge(label, 'warn');
 	if (p === 'FAILED' || p === 'ERROR')
-		return mynet.badge(phase, 'err');
-	return mynet.badge(phase || _('Unknown'), 'muted');
+		return mynet.badge(label, 'err');
+	return mynet.badge(label, 'muted');
 }
 
 function actionBadge(action) {
 	const a = String(action || '').toLowerCase();
-	if (a === 'upgrade' || a === 'install')
-		return mynet.badge(action, 'info');
+	const labels = {
+		upgrade: _('Upgrade'),
+		install: _('Install'),
+		repair: _('Repair'),
+		keep: _('Keep'),
+		'up-to-date': _('Up to date'),
+		conflict: _('Conflict'),
+		blocked: _('Blocked')
+	};
+	const label = labels[a] || action || '—';
+	if (a === 'upgrade' || a === 'install' || a === 'repair')
+		return mynet.badge(label, 'info');
 	if (a === 'keep' || a === 'up-to-date')
-		return mynet.badge(action, 'ok');
+		return mynet.badge(label, 'ok');
 	if (a === 'conflict' || a === 'blocked')
-		return mynet.badge(action, 'err');
-	return mynet.badge(action || '—', 'muted');
+		return mynet.badge(label, 'err');
+	return mynet.badge(label, 'muted');
 }
 
 return view.extend({
@@ -46,23 +71,19 @@ return view.extend({
 		const planRes = results[1];
 
 		const container = E('div', { 'class': 'cbi-map mn-page' }, [
+			E('h2', {}, _('MyNet Software Upgrade')),
+			E('div', { 'class': 'cbi-map-descr' }, _('Review unified upgrade plans from mynetd, apply confirmed package updates, roll back to a previous generation, or update LuCI UI via opkg/apk without restarting VPN tunnels.')),
 			E('div', { 'class': 'mn-page-toolbar' }, [
-				E('div', {}, [
-					E('h2', {}, _('MyNet Software Upgrade')),
-					E('div', { 'class': 'cbi-map-descr' }, _('Review unified upgrade plans from mynetd, apply confirmed package updates, roll back to a previous generation, or update LuCI UI via opkg/apk without restarting VPN tunnels.'))
-				]),
-				E('div', { 'class': 'mn-actions' }, [
-					E('button', {
-						type: 'button',
-						'class': 'btn cbi-button cbi-button-neutral',
-						click: ui.createHandlerFn(self, function(ev) {
-							return mynet.withBusy(ev.currentTarget, function() {
-								mynet.invalidateCache(['upgrade-status', 'upgrade-plan']);
-								return self.refreshView(bodyEl);
-							}, _('Refreshing…'));
-						})
-					}, _('Refresh'))
-				])
+				E('button', {
+					type: 'button',
+					'class': 'btn cbi-button cbi-button-neutral',
+					click: ui.createHandlerFn(self, function(ev) {
+						return mynet.withBusy(ev.currentTarget, function() {
+							mynet.invalidateCache(['upgrade-status', 'upgrade-plan']);
+							return self.refreshView(bodyEl);
+						}, _('Refreshing…'));
+					})
+				}, _('Refresh'))
 			])
 		]);
 

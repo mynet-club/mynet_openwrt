@@ -758,7 +758,8 @@ test('node links match by node id and do not infer connectivity from installed r
         L: {url: identity}, view: { extend: identity }, ui: { createHandlerFn: () => () => {} },
         mynet: {
             tabs: identity, tableWrap: identity, formatIp: identity, nodeDisplay: identity,
-            kvTable: identity, mono: identity, actionBar: identity, extractPeerNames: () => ({})
+            kvTable: identity, mono: identity, actionBar: identity, extractPeerNames: () => ({}),
+            badge: (label, tone) => ({ badge: label, tone })
         }
     });
     const data = {
@@ -770,6 +771,21 @@ test('node links match by node id and do not infer connectivity from installed r
         ]}}}
     };
     const rows = view.buildContent(data)[1].content[0].slice(1);
-    assert.deepEqual(Array.from(rows, r => r.children[2].children),
-        ['Local','Direct','Relay','Connection unconfirmed','Connection unconfirmed']);
+    assert.deepEqual(Array.from(rows, r => r.children[2].children), [
+        { badge: 'Local', tone: 'muted' },
+        { badge: 'Direct', tone: 'ok' },
+        { badge: 'Relay', tone: 'info' },
+        { badge: 'Connection unconfirmed', tone: 'warn' },
+        { badge: 'Connection unconfirmed', tone: 'warn' }
+    ]);
+});
+
+test('upgrade header aligns with Argon cbi-map and compact buttons override 2.5rem height', () => {
+    const upgradeSrc = fs.readFileSync(path.join(viewDir, 'upgrade.js'), 'utf8');
+    const cssSrc = fs.readFileSync(path.join(root, 'htdocs/luci-static/resources/mynet/css/mynet.css'), 'utf8');
+    assert.match(upgradeSrc, /E\('div',\s*\{\s*'class':\s*'cbi-map mn-page'\s*\},\s*\[\s*E\('h2'/);
+    assert.match(upgradeSrc, /COMMITTED:\s*_\('Committed'\)/);
+    assert.match(cssSrc, /\.mn-copy-btn\s*\{[^}]*height:\s*auto\s*!important/);
+    assert.match(cssSrc, /\.mn-btn-sm\s*\{[^}]*height:\s*auto\s*!important/);
+    assert.match(cssSrc, /@media\s*\(max-width:\s*640px\)[\s\S]*\.mn-proxy-sticky-bar\s*\{[^}]*position:\s*static;/);
 });

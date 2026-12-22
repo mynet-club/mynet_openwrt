@@ -120,7 +120,7 @@ function renderStatusContent(res) {
 			gw.gateway ? mynet.mono(gw.gateway) : '—'
 		),
 		kpiCard(
-			_('Peers & Traffic'),
+			_('Peer Routes & Traffic'),
 			E('span', { 'class': 'mn-mono' }, peersText),
 			mynet.mono(trafficText)
 		)

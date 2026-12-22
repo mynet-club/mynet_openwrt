@@ -36,7 +36,8 @@ return view.extend({
 
 		const rm = data.remoteMonitor.data || {};
 		const rmEnabled = !!rm.enabled;
-		const status = data.status && data.status.ok ? (data.status.data || {}) : {};
+		const statusOk = !!(data.status && data.status.ok);
+		const status = statusOk ? (data.status.data || {}) : {};
 		const gw = status.gateway || {};
 
 		const rmEnableChk = E('input', {
@@ -61,7 +62,9 @@ return view.extend({
 				mynet.kvTable([
 					[_('Policy'), mynet.badge(rmEnabled ? _('Allowed') : _('Disabled'), rmEnabled ? 'ok' : 'muted')],
 					[_('Gateway'), E('span', { 'class': 'mn-inline' }, [
-						mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn'),
+						statusOk
+							? mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn')
+							: mynet.badge(_('Unavailable'), 'warn'),
 						gw.gateway ? E('span', { 'class': 'mn-muted mn-mono' }, String(gw.gateway)) : ''
 					])]
 				]),

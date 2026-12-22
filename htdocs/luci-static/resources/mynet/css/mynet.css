@@ -366,7 +366,8 @@ h4.mn-group-title-first,
 }
 
 .mn-copy-btn {
-	padding: 1px 7px !important;
+	height: auto !important;
+	padding: 2px 8px !important;
 	font-size: 11px !important;
 	line-height: 1.4 !important;
 	min-height: 0 !important;
@@ -374,8 +375,10 @@ h4.mn-group-title-first,
 }
 
 .mn-btn-sm {
-	padding: 2px 9px !important;
+	height: auto !important;
+	padding: 4px 10px !important;
 	font-size: 12px !important;
+	line-height: 1.4 !important;
 	min-height: 0 !important;
 	margin: 0 !important;
 }
@@ -500,6 +503,7 @@ h4.mn-group-title-first,
 		font-size: 11px;
 	}
 	.mn-proxy-sticky-bar {
+		position: static;
 		box-shadow: none;
 		padding: 10px 12px;
 		justify-content: flex-start;

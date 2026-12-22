@@ -58,6 +58,14 @@ test('Makefile declares +ucode +ucode-mod-uci +ucode-mod-fs and installs .uc fil
 	for (const dep of ['+ucode', '+ucode-mod-uci', '+ucode-mod-fs']) {
 		assert.ok(mk.includes(dep), `Makefile DEPENDS missing ${dep}`);
 	}
+	// 默认模块：一次装 luci-app-mynet 时随包补齐（TUN / HTTPS / 主题 / 工具）
+	for (const dep of [
+		'+kmod-tun', '+bash', '+luci-theme-argon', '+curl', '+ca-bundle',
+		'+libopenssl3', '+openssl-util', '+jsonfilter', '+ip-full', '+nftables-json',
+		'+luci-base', '+rpcd-mod-ucode',
+	]) {
+		assert.ok(mk.includes(dep), `Makefile default module missing ${dep}`);
+	}
 	for (const file of [
 		'firewall.mynet.uc',
 		'check_openwrt_masq.uc',
