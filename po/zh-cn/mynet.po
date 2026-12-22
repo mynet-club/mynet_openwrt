@@ -3484,3 +3484,60 @@ msgstr "正在等待更新器确认状态…"
 
 msgid "Available Updates"
 msgstr "可用更新"
+
+msgid "DNS Chain"
+msgstr "DNS 链路"
+
+msgid "DNS Takeover Mode"
+msgstr "DNS 接管模式"
+
+msgid "Takeover via mynet:1953 (Recommended)"
+msgstr "接管 dnsmasq 上游（mynet:1953，推荐）"
+
+msgid "Passthrough (Keep Existing dnsmasq / SmartDNS)"
+msgstr "透传不接管（保留现有 dnsmasq / SmartDNS）"
+
+msgid "dnsmasq forwards queries to mynet:1953, which enforces domain rules and populates nftables dynamic sets."
+msgstr "dnsmasq 将请求转发给 mynet:1953，由 MyNet 统一执行域名四级判定并动态注入 nftables 集合。"
+
+msgid "MyNet does not modify dnsmasq upstream. Your existing dnsmasq / SmartDNS setup stays untouched."
+msgstr "MyNet 不修改 dnsmasq 上游，完整保留现有的 dnsmasq 或 SmartDNS 架构。"
+
+msgid "Upstream Dispatch Mode"
+msgstr "上游分发模式"
+
+msgid "Smart Split (Domestic Direct + Clean Proxy)"
+msgstr "智能分流（国内直连 + 代理走干净上游）"
+
+msgid "Forward All to Unified Upstream"
+msgstr "全部发往统一上游"
+
+msgid "Force-proxy domains use clean upstreams; direct and smart domains use domestic upstreams."
+msgstr "强制代理域名走干净上游，强制直连与默认智能域名走国内/本地上游。"
+
+msgid "All queries are forwarded to the unified upstream list (supports local SmartDNS e.g. 127.0.0.1:6553 or DoH)."
+msgstr "所有查询统一发往指定上游（支持本机 SmartDNS 如 127.0.0.1:6553 或 DoH）。"
+
+msgid "Direct Upstreams"
+msgstr "直连上游 DNS"
+
+msgid "Clean Upstreams"
+msgstr "干净上游 DNS"
+
+msgid "Unified Upstreams"
+msgstr "统一上游 DNS"
+
+msgid "Forwarder Listen Address"
+msgstr "转发器监听地址"
+
+msgid "Leave blank to use built-in domestic DNS defaults."
+msgstr "留空则使用内置国内默认 DNS。"
+
+msgid "Supports IP, IP:Port, or https:// DoH URL. Leave blank to use built-in clean DNS."
+msgstr "支持 IP、IP:端口 或 https:// DoH 地址；留空使用内置干净 DNS。"
+
+msgid "Supports local SmartDNS (e.g. 127.0.0.1:6553) or DoH URL. Cannot point to port 53 or self listen address."
+msgstr "支持本机 SmartDNS（如 127.0.0.1:6553）或 DoH 地址，禁止指向 53 端口或自身监听地址。"
+
+msgid "Advanced DNS Settings"
+msgstr "高级 DNS 选项"

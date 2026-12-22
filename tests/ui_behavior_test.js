@@ -82,15 +82,15 @@ test('all JS view files parse cleanly and follow LuCI safety invariants', () => 
     }
 });
 
-test('rpc.js declares all 41 ubus methods and unwraps/formats responses', async () => {
+test('rpc.js declares all 43 ubus methods and unwraps/formats responses', async () => {
     const { mod, declared } = loadRpc({
         status: () => Promise.resolve({ success: true, data: { running: true } }),
         'wizard-login': () => Promise.resolve({ success: false, error: 'session-rejected' }),
         'proxy-set': (policyStr) => Promise.resolve({ success: true, data: { policyStr } }),
         apply: (startStr) => Promise.resolve({ success: true, data: { startStr } })
     });
-    assert.equal(mod.METHODS.length, 41);
-    assert.equal(declared.length, 41);
+    assert.equal(mod.METHODS.length, 43);
+    assert.equal(declared.length, 43);
     assert.deepEqual(
         declared.map(d => d.method).sort(),
         [...mod.METHODS].sort()
@@ -587,6 +587,7 @@ test('upgrade.js separates version and generation, avoids literal null, preserve
 test('proxy.js edits local policy without role/acl drift, preserves unedited fields, tracks dirty/reset, and distinguishes failure vs partial success', async () => {
     const proxySrc = fs.readFileSync(path.join(viewDir, 'proxy.js'), 'utf8');
     const savedPayloads = [];
+    const savedGwDnsPayloads = [];
     const notifications = [];
     let refreshCount = 0;
     let nextSetHandler = (p) => Promise.resolve({ status: { dirty: false } });
@@ -665,9 +666,13 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
         dom: { content: () => {} },
         ui: { createHandlerFn: (ctx, fn) => fn.bind(ctx) },
         mynet: {
-            raw: { proxyStatus: () => {}, peerNames: () => {}, cloudNodes: () => {}, identity: () => {} },
+            raw: { proxyStatus: () => {}, proxyGatewayDnsStatus: () => {}, peerNames: () => {}, cloudNodes: () => {}, identity: () => {} },
             cachedSafe: (k) => {
                 if (k === 'proxy-status') return Promise.resolve({ ok: true, data: proxyPayload });
+                if (k === 'proxy-gateway-dns') return Promise.resolve({ ok: true, data: {
+                    config: { mode: 'passthrough', listen_addr: '127.0.0.1:1953', upstream_mode: 'smart', direct_upstreams: ['223.5.5.5'], clean_upstreams: ['1.1.1.1'] },
+                    chain: { summary: 'dnsmasq[53] -> [223.5.5.5] (未接管)' }
+                } });
                 if (k === 'cloud-nodes') return Promise.resolve({ ok: true, data: [{ node_id: '2151212880910601', node_name: 'jp-lightsail', virtual_ip: '10.150.14.229', can_proxy: true }] });
                 if (k === 'identity') return Promise.resolve({ ok: true, data: { node_id: '7026160319377661' } });
                 return Promise.resolve({ ok: true, data: {} });
@@ -687,6 +692,10 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
             confirmAction: () => Promise.resolve(true),
             notify: (msg, tone) => notifications.push({ msg, tone }),
             formatError: e => e.message || String(e),
+            proxyGatewayDnsSet: (cfg) => {
+                savedGwDnsPayloads.push(cfg);
+                return Promise.resolve({ config: cfg, chain: { summary: 'dnsmasq[53] -> mynet[1953] -> [223.5.5.5]' } });
+            },
             proxySet: (pol) => {
                 savedPayloads.push(pol);
                 return nextSetHandler(pol);
@@ -773,6 +782,17 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
     await pending;
     assert.equal(rawBtn.disabled, false);
     assert.equal(refreshCount, 2);
+
+    // Gateway DNS Chain summary renders and changing Gateway DNS mode invokes proxyGatewayDnsSet
+    assert.match(JSON.stringify(tree), /dnsmasq\[53\] -> \[223\.5\.5\.5\] \(未接管\)/);
+    const gwModeSel = selects.find(s => s.children && s.children.some(o => o && o.attrs && o.attrs.value === 'takeover'));
+    assert.ok(gwModeSel, 'Gateway DNS Takeover Mode select must exist');
+    gwModeSel.value = 'takeover';
+    gwModeSel.dispatch('change');
+    nextSetHandler = () => Promise.resolve({ status: { dirty: false } });
+    await saveBtn.attrs.click({ currentTarget: saveBtn });
+    assert.equal(savedGwDnsPayloads.length, 1);
+    assert.equal(savedGwDnsPayloads[0].mode, 'takeover');
 
     delete proxyPayload.local;
     const fallback = [];
