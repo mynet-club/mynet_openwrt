@@ -21,14 +21,14 @@ include $(INCLUDE_DIR)/package.mk
 # 默认模块（装 luci-app-mynet 时一起补齐）：
 #  - 基础：kmod-tun（TUN 设备）、curl + ca-bundle（HTTPS 访问 CTL）、
 #          ip-full / nftables-json（apply 的 ip rule / nft JSON）、jsonfilter（postinst 读 gateways）
-#  - UI：luci-theme-argon（页面主题）
-#  - 其它：bash、libopenssl3 + openssl-util（UTC 动态链接 openssl3；SHA-256 兜底工具）
+#  - 其它：libopenssl3 + openssl-util（UTC 动态链接 openssl3；SHA-256 兜底工具）
+#  - 不强依赖非官方源主题（如 luci-theme-argon）或 bash，避免干净官方固件装不上。
 define Package/luci-app-mynet
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI support for MyNet VPN
-  DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-uci +ucode-mod-fs +luci-theme-argon +curl +ca-bundle +kmod-tun +bash +libopenssl3 +openssl-util +jsonfilter +ip-full +nftables-json
+  DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-uci +ucode-mod-fs +curl +ca-bundle +kmod-tun +libopenssl3 +openssl-util +jsonfilter +ip-full +nftables-json
   PKGARCH:=all
 endef
 

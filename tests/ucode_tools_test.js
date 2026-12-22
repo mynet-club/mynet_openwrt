@@ -58,14 +58,16 @@ test('Makefile declares +ucode +ucode-mod-uci +ucode-mod-fs and installs .uc fil
 	for (const dep of ['+ucode', '+ucode-mod-uci', '+ucode-mod-fs']) {
 		assert.ok(mk.includes(dep), `Makefile DEPENDS missing ${dep}`);
 	}
-	// 默认模块：一次装 luci-app-mynet 时随包补齐（TUN / HTTPS / 主题 / 工具）
+	// 默认模块：一次装 luci-app-mynet 时随包补齐（TUN / HTTPS / 官方源工具；不强依赖非官方主题或 bash）
 	for (const dep of [
-		'+kmod-tun', '+bash', '+luci-theme-argon', '+curl', '+ca-bundle',
+		'+kmod-tun', '+curl', '+ca-bundle',
 		'+libopenssl3', '+openssl-util', '+jsonfilter', '+ip-full', '+nftables-json',
 		'+luci-base', '+rpcd-mod-ucode',
 	]) {
 		assert.ok(mk.includes(dep), `Makefile default module missing ${dep}`);
 	}
+	assert.ok(!mk.includes('+luci-theme-argon'), 'Makefile must not hard-depend on third-party luci-theme-argon');
+	assert.ok(!mk.includes('+bash'), 'Makefile must not hard-depend on bash');
 	for (const file of [
 		'firewall.mynet.uc',
 		'check_openwrt_masq.uc',
