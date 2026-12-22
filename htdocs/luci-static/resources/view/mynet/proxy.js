@@ -16,11 +16,11 @@ function resolveProxySplit(region, policy) {
 		: { list_source: 'international', match_mode: 'normal' };
 }
 
-function routingModeFromPolicy(eff) {
-	if (eff && eff.full_tunnel)
+function routingModeFromPolicy(pol) {
+	if (pol && pol.full_tunnel)
 		return 'full_tunnel';
-	const region = eff && eff.region === 'international' ? 'international' : 'domestic';
-	const policy = eff && eff.policy === 'blacklist' ? 'blacklist' : 'whitelist';
+	const region = pol && pol.region === 'international' ? 'international' : 'domestic';
+	const policy = pol && pol.policy === 'blacklist' ? 'blacklist' : 'whitelist';
 	return region + '_' + policy;
 }
 
@@ -61,6 +61,16 @@ function routingModeDesc(mode) {
 	return map[mode] || map.domestic_whitelist;
 }
 
+function dnsModeDesc(mode) {
+	const map = {
+		off: _('MyNet does not manage DNS in this mode. Check system DNS settings separately.'),
+		peer: _('MyNet forwards DNS queries to the specified peer tunnel DNS servers over the VPN.'),
+		smart: _('MyNet manages split DNS resolution using the specified smart DNS servers.'),
+		peer_smart: _('MyNet prioritizes peer tunnel DNS servers and falls back to smart DNS servers.')
+	};
+	return map[mode] || map.off;
+}
+
 function roleLabel(role) {
 	if (role === 'server')
 		return _('Exit Node Only (Server)');
@@ -91,6 +101,35 @@ function formatServerList(list) {
 	if (!Array.isArray(list))
 		return '';
 	return list.map(s => (typeof s === 'string' ? s : (s && s.addr) || '')).filter(Boolean).join(', ');
+}
+
+function cloneJson(val) {
+	if (val == null || typeof val !== 'object')
+		return {};
+	try {
+		return JSON.parse(JSON.stringify(val));
+	} catch (e) {
+		return Object.assign({}, val);
+	}
+}
+
+function buildLocalBase(rawLocal, pluginExits) {
+	const hasLocal = !!(rawLocal && typeof rawLocal === 'object');
+	if (hasLocal) {
+		const copy = cloneJson(rawLocal);
+		// Local router editing must never grant server/both exit capability or carry cloud-only ACL.
+		if (copy.role === 'server')
+			copy.enabled = false;
+		copy.role = 'client';
+		delete copy.acl;
+		return copy;
+	}
+	return {
+		enabled: false, role: 'client', region: 'domestic', policy: 'whitelist',
+		split: resolveProxySplit('domestic', 'whitelist'),
+		exits: cloneJson(pluginExits), dns: { mode: 'off', hijack: 'off' },
+		doh_mode: 'allow', full_tunnel: false, local_only: false
+	};
 }
 
 return view.extend({
@@ -152,25 +191,34 @@ return view.extend({
 			|| (proxyWrap.local && proxyWrap.local.policy)
 			|| proxyWrap.policy
 			|| {};
+		const rawLocal = (proxyWrap.local && proxyWrap.local.policy) || null;
 		const wbStatus = proxyWrap.status || {};
 		const pluginExits = Array.isArray(proxyWrap.plugin_exits) ? proxyWrap.plugin_exits : [];
-		const activeExits = (Array.isArray(effective.exits) && effective.exits.length) ? effective.exits : pluginExits;
+		const localBase = buildLocalBase(rawLocal, pluginExits);
+
+		// Summary reflects effective (applied) runtime policy.
+		const effActiveExits = (Array.isArray(effective.exits) && effective.exits.length) ? effective.exits : pluginExits;
+		const effEnabled = !!effective.enabled;
+		const effRole = ['client', 'server', 'both'].indexOf(effective.role) >= 0 ? effective.role : 'client';
+		const effRoutingMode = routingModeFromPolicy(effective);
+
+		// Edit form reflects local policy baseline (never cloud-only acl or server/both role).
+		const localExits = Array.isArray(localBase.exits) ? localBase.exits : [];
+		const localEnabled = !!localBase.enabled;
+		const localRoutingMode = routingModeFromPolicy(localBase);
+		const localDns = (localBase.dns && typeof localBase.dns === 'object') ? localBase.dns : {};
+		const localDnsMode = ['off', 'peer', 'smart', 'peer_smart'].indexOf(localDns.mode) >= 0 ? localDns.mode : 'off';
+		const localHijack = localDns.hijack === 'lan' ? 'lan' : 'off';
+		const localDoh = ['allow', 'block', 'tunnel'].indexOf(localBase.doh_mode) >= 0 ? localBase.doh_mode : 'allow';
+		const localOnly = !!localBase.local_only;
 
 		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
 		const selfNodeId = String(id.node_id || '');
 
-		const proxyEnabled = !!effective.enabled;
-		const curRole = ['client', 'server', 'both'].indexOf(effective.role) >= 0 ? effective.role : 'client';
-		const curRoutingMode = routingModeFromPolicy(effective);
-		const curDns = effective.dns || {};
-		const curDnsMode = ['off', 'peer', 'smart', 'peer_smart'].indexOf(curDns.mode) >= 0 ? curDns.mode : 'off';
-		const curHijack = curDns.hijack === 'lan' ? 'lan' : 'off';
-		const curDoh = ['allow', 'block', 'tunnel'].indexOf(effective.doh_mode) >= 0 ? effective.doh_mode : 'allow';
-
-		const existingExitMap = {};
-		activeExits.forEach(e => {
+		const existingLocalExitMap = {};
+		localExits.forEach(e => {
 			if (e && e.node_id)
-				existingExitMap[String(e.node_id)] = e;
+				existingLocalExitMap[String(e.node_id)] = e;
 		});
 
 		const capableCandidates = [];
@@ -183,14 +231,14 @@ return view.extend({
 			seenIds[nid] = true;
 			const vip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 			const name = String(n.node_name || n.name || n.hostname || nodeNameById[nid] || '').trim();
-			const capable = hasProxyExitCapability(n) || !!existingExitMap[nid];
+			const capable = hasProxyExitCapability(n) || !!existingLocalExitMap[nid];
 			const entry = { node_id: nid, name: name, via: vip, capable: capable };
 			if (capable)
 				capableCandidates.push(entry);
 			else
 				otherCandidates.push(entry);
 		});
-		activeExits.forEach(e => {
+		localExits.forEach(e => {
 			const nid = String((e && e.node_id) || '');
 			if (!nid || nid === selfNodeId || seenIds[nid])
 				return;
@@ -205,7 +253,7 @@ return view.extend({
 
 		const allCandidates = capableCandidates.concat(otherCandidates);
 
-		const enabledExits = activeExits
+		const enabledExits = effActiveExits
 			.filter(e => e && e.enabled !== false && e.node_id)
 			.slice()
 			.sort((a, b) => (a.order || 999) - (b.order || 999));
@@ -225,12 +273,12 @@ return view.extend({
 
 		const summaryRows = [
 			[_('Status'), E('span', { 'class': 'mn-inline' }, [
-				mynet.badge(proxyEnabled ? _('Enabled') : _('Disabled'), proxyEnabled ? 'ok' : 'muted'),
-				proxyEnabled ? mynet.badge(roleLabel(curRole), 'info') : ''
+				mynet.badge(effEnabled ? _('Enabled') : _('Disabled'), effEnabled ? 'ok' : 'muted'),
+				effEnabled ? mynet.badge(roleLabel(effRole), 'info') : ''
 			])]
 		];
-		if (proxyEnabled && curRole !== 'server') {
-			summaryRows.push([_('Traffic Routing Mode'), routingModeLabel(curRoutingMode)]);
+		if (effEnabled && effRole !== 'server') {
+			summaryRows.push([_('Traffic Routing Mode'), routingModeLabel(effRoutingMode)]);
 			summaryRows.push([_('Active Exits'), activeExitsNode]);
 		}
 		const lastErrStr = wbStatus.last_error ? String(wbStatus.last_error) : '';
@@ -239,37 +287,17 @@ return view.extend({
 			lastErrStr ? E('span', { 'class': 'mn-warn-text' }, lastErrStr) : ''
 		])]);
 
-		const roleSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'client', selected: curRole === 'client' ? 'selected' : null }, _('Transparent Gateway (Client)')),
-			E('option', { value: 'server', selected: curRole === 'server' ? 'selected' : null }, _('Exit Node Only (Server)')),
-			E('option', { value: 'both', selected: curRole === 'both' ? 'selected' : null }, _('Gateway + Exit Node (Both)'))
-		]);
-		const roleDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' });
-		const updateRoleDesc = () => {
-			const r = roleSel.value;
-			if (r === 'server')
-				roleDescEl.textContent = _('Accept and forward proxy traffic from other peers only; no split-routing is applied on this router.');
-			else if (r === 'both')
-				roleDescEl.textContent = _('Route LAN/router traffic via remote exits while also accepting proxy traffic from other peers.');
-			else
-				roleDescEl.textContent = _('Act as a LAN transparent gateway routing outbound traffic through selected remote exit nodes.');
-		};
-		updateRoleDesc();
-
 		const routingModeSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'domestic_whitelist', selected: curRoutingMode === 'domestic_whitelist' ? 'selected' : null }, _('Smart Split: Domestic Direct, International via Exit (Recommended)')),
-			E('option', { value: 'domestic_blacklist', selected: curRoutingMode === 'domestic_blacklist' ? 'selected' : null }, _('Domestic Direct, All Other Traffic via Exit')),
-			E('option', { value: 'international_whitelist', selected: curRoutingMode === 'international_whitelist' ? 'selected' : null }, _('Return Acceleration: Overseas Direct, Domestic via Exit')),
-			E('option', { value: 'international_blacklist', selected: curRoutingMode === 'international_blacklist' ? 'selected' : null }, _('Overseas Direct, All Other Traffic via Exit')),
-			E('option', { value: 'full_tunnel', selected: curRoutingMode === 'full_tunnel' ? 'selected' : null }, _('Full Tunnel: All Traffic via Exit'))
+			E('option', { value: 'domestic_whitelist', selected: localRoutingMode === 'domestic_whitelist' ? 'selected' : null }, _('Smart Split: Domestic Direct, International via Exit (Recommended)')),
+			E('option', { value: 'domestic_blacklist', selected: localRoutingMode === 'domestic_blacklist' ? 'selected' : null }, _('Domestic Direct, All Other Traffic via Exit')),
+			E('option', { value: 'international_whitelist', selected: localRoutingMode === 'international_whitelist' ? 'selected' : null }, _('Return Acceleration: Overseas Direct, Domestic via Exit')),
+			E('option', { value: 'international_blacklist', selected: localRoutingMode === 'international_blacklist' ? 'selected' : null }, _('Overseas Direct, All Other Traffic via Exit')),
+			E('option', { value: 'full_tunnel', selected: localRoutingMode === 'full_tunnel' ? 'selected' : null }, _('Full Tunnel: All Traffic via Exit'))
 		]);
 		const routingDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' },
-			routingModeDesc(curRoutingMode));
-		routingModeSel.addEventListener('change', () => {
-			routingDescEl.textContent = routingModeDesc(routingModeSel.value);
-		});
+			routingModeDesc(localRoutingMode));
 
-		const localOnlyChk = E('input', { type: 'checkbox', checked: effective.local_only ? 'checked' : null });
+		const localOnlyChk = E('input', { type: 'checkbox', checked: localOnly ? 'checked' : null });
 
 		const exitControls = [];
 		const otherRowEls = [];
@@ -284,8 +312,10 @@ return view.extend({
 			])
 		];
 		allCandidates.forEach((cand, idx) => {
-			const prev = existingExitMap[cand.node_id];
+			const prev = existingLocalExitMap[cand.node_id];
 			const isChecked = !!(prev && prev.enabled !== false);
+			const initOrder = String(prev && prev.order != null ? prev.order : (idx + 1));
+			const initWeight = String(prev && prev.weight > 0 ? prev.weight : 10);
 			const exitIp = mynet.formatIp(cand.via || (prev && prev.via) || '');
 			const chk = E('input', { type: 'checkbox', checked: isChecked ? 'checked' : null });
 			const orderInput = E('input', {
@@ -293,22 +323,14 @@ return view.extend({
 				min: '0',
 				max: '99',
 				'class': 'cbi-input-text mn-num-input',
-				value: String(prev && prev.order != null ? prev.order : (idx + 1))
+				value: initOrder
 			});
 			const weightInput = E('input', {
 				type: 'number',
 				min: '1',
 				max: '100',
 				'class': 'cbi-input-text mn-num-input',
-				value: String(prev && prev.weight > 0 ? prev.weight : 10)
-			});
-			exitControls.push({
-				node_id: cand.node_id,
-				via: exitIp,
-				capable: cand.capable,
-				chk: chk,
-				orderInput: orderInput,
-				weightInput: weightInput
+				value: initWeight
 			});
 			const rowEl = E('div', {
 				'class': isChecked ? 'tr mn-row-active' : 'tr',
@@ -320,6 +342,18 @@ return view.extend({
 				E('div', { 'class': 'td left' }, [orderInput]),
 				E('div', { 'class': 'td left' }, [weightInput])
 			]);
+			exitControls.push({
+				node_id: cand.node_id,
+				via: exitIp,
+				capable: cand.capable,
+				initChecked: isChecked,
+				initOrder: initOrder,
+				initWeight: initWeight,
+				chk: chk,
+				orderInput: orderInput,
+				weightInput: weightInput,
+				rowEl: rowEl
+			});
 			if (!cand.capable)
 				otherRowEls.push(rowEl);
 			exitRows.push(rowEl);
@@ -342,32 +376,39 @@ return view.extend({
 		});
 
 		const dnsModeSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'off', selected: curDnsMode === 'off' ? 'selected' : null }, _('Off (Do Not Manage)')),
-			E('option', { value: 'peer', selected: curDnsMode === 'peer' ? 'selected' : null }, _('Peer Tunnel DNS')),
-			E('option', { value: 'smart', selected: curDnsMode === 'smart' ? 'selected' : null }, _('Smart DNS')),
-			E('option', { value: 'peer_smart', selected: curDnsMode === 'peer_smart' ? 'selected' : null }, _('Peer Primary + Smart Fallback'))
+			E('option', { value: 'off', selected: localDnsMode === 'off' ? 'selected' : null }, _('Off (Do Not Manage)')),
+			E('option', { value: 'peer', selected: localDnsMode === 'peer' ? 'selected' : null }, _('Peer Tunnel DNS')),
+			E('option', { value: 'smart', selected: localDnsMode === 'smart' ? 'selected' : null }, _('Smart DNS')),
+			E('option', { value: 'peer_smart', selected: localDnsMode === 'peer_smart' ? 'selected' : null }, _('Peer Primary + Smart Fallback'))
 		]);
+		const dnsModeDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' }, dnsModeDesc(localDnsMode));
+		const initPeerDnsStr = formatServerList(localDns.peer_servers);
+		const initSmartDnsStr = formatServerList(localDns.smart_servers);
 		const peerDnsInput = E('input', {
 			type: 'text',
 			'class': 'cbi-input-text',
 			placeholder: '10.182.236.180',
-			value: formatServerList(curDns.peer_servers)
+			value: initPeerDnsStr
 		});
 		const smartDnsInput = E('input', {
 			type: 'text',
 			'class': 'cbi-input-text',
 			placeholder: '223.5.5.5, 119.29.29.29',
-			value: formatServerList(curDns.smart_servers)
+			value: initSmartDnsStr
 		});
 		const hijackSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'off', selected: curHijack === 'off' ? 'selected' : null }, _('Off')),
-			E('option', { value: 'lan', selected: curHijack === 'lan' ? 'selected' : null }, _('Hijack LAN Port 53'))
+			E('option', { value: 'off', selected: localHijack === 'off' ? 'selected' : null }, _('Off')),
+			E('option', { value: 'lan', selected: localHijack === 'lan' ? 'selected' : null }, _('Hijack LAN Port 53'))
 		]);
+		const hijackDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' },
+			_('Controls whether MyNet redirects LAN UDP/TCP port 53 traffic to this router. Independent from DNS Mode above.'));
 		const dohSel = E('select', { 'class': 'cbi-input-select' }, [
-			E('option', { value: 'allow', selected: curDoh === 'allow' ? 'selected' : null }, _('Allow')),
-			E('option', { value: 'block', selected: curDoh === 'block' ? 'selected' : null }, _('Block (Force Port 53)')),
-			E('option', { value: 'tunnel', selected: curDoh === 'tunnel' ? 'selected' : null }, _('Route via Tunnel'))
+			E('option', { value: 'allow', selected: localDoh === 'allow' ? 'selected' : null }, _('Allow')),
+			E('option', { value: 'block', selected: localDoh === 'block' ? 'selected' : null }, _('Block (Force Port 53)')),
+			E('option', { value: 'tunnel', selected: localDoh === 'tunnel' ? 'selected' : null }, _('Route via Tunnel'))
 		]);
+		const dohDescEl = E('div', { 'class': 'cbi-value-description mn-field-desc' },
+			_('Controls how encrypted DNS-over-HTTPS / DNS-over-TLS traffic from LAN clients is handled.'));
 
 		const peerDnsRow = E('div', { 'class': 'cbi-value' }, [
 			E('label', { 'class': 'cbi-value-title' }, _('Peer DNS Servers')),
@@ -379,10 +420,10 @@ return view.extend({
 		]);
 		const updateDnsRows = () => {
 			const m = dnsModeSel.value;
+			dnsModeDescEl.textContent = dnsModeDesc(m);
 			peerDnsRow.style.display = (m === 'peer' || m === 'peer_smart') ? '' : 'none';
 			smartDnsRow.style.display = (m === 'smart' || m === 'peer_smart') ? '' : 'none';
 		};
-		dnsModeSel.addEventListener('change', updateDnsRows);
 		updateDnsRows();
 
 		const clientConfigBlock = E('div', {}, [
@@ -404,31 +445,24 @@ return view.extend({
 			mynet.groupTitle(_('Gateway DNS & Bypass')),
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, _('DNS Mode')),
-				E('div', { 'class': 'cbi-value-field' }, [dnsModeSel])
+				E('div', { 'class': 'cbi-value-field' }, [dnsModeSel, dnsModeDescEl])
 			]),
 			peerDnsRow,
 			smartDnsRow,
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, _('LAN DNS Hijack')),
-				E('div', { 'class': 'cbi-value-field' }, [hijackSel])
+				E('div', { 'class': 'cbi-value-field' }, [hijackSel, hijackDescEl])
 			]),
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, _('DoH / DoT Handling')),
-				E('div', { 'class': 'cbi-value-field' }, [dohSel])
+				E('div', { 'class': 'cbi-value-field' }, [dohSel, dohDescEl])
 			])
 		]);
 
-		const updateRoleVisibility = () => {
-			updateRoleDesc();
-			clientConfigBlock.style.display = roleSel.value === 'server' ? 'none' : '';
-		};
-		roleSel.addEventListener('change', updateRoleVisibility);
-		updateRoleVisibility();
-
-		const proxyDetailsBlock = E('div', { style: proxyEnabled ? '' : 'display:none;' }, [
+		const proxyDetailsBlock = E('div', { style: localEnabled ? '' : 'display:none;' }, [
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, _('Proxy Role')),
-				E('div', { 'class': 'cbi-value-field' }, [roleSel, roleDescEl])
+				E('div', { 'class': 'cbi-value-field' }, _('Transparent Gateway (Client)'))
 			]),
 			clientConfigBlock,
 			E('div', { 'class': 'cbi-value mn-gap-top' }, [
@@ -446,76 +480,227 @@ return view.extend({
 
 		const enabledChk = E('input', {
 			type: 'checkbox',
-			checked: proxyEnabled ? 'checked' : null,
-			change: ev => {
-				proxyDetailsBlock.style.display = ev.currentTarget.checked ? '' : 'none';
-			}
+			checked: localEnabled ? 'checked' : null
 		});
 
+		const dirtyBadge = E('span', {
+			'class': 'mn-badge mn-badge-warn mn-proxy-dirty-badge',
+			style: 'display:none;'
+		}, _('Unsaved changes'));
+
+		const serializeFormState = () => JSON.stringify({
+			enabled: !!enabledChk.checked,
+			routingMode: routingModeSel.value,
+			exits: exitControls.map(it => ({
+				id: it.node_id,
+				c: !!it.chk.checked,
+				o: String(it.orderInput.value || ''),
+				w: String(it.weightInput.value || '')
+			})),
+			dnsMode: dnsModeSel.value,
+			peerDns: String(peerDnsInput.value || '').trim(),
+			smartDns: String(smartDnsInput.value || '').trim(),
+			hijack: hijackSel.value,
+			doh: dohSel.value,
+			localOnly: !!localOnlyChk.checked
+		});
+
+		const baselineSnapshot = serializeFormState();
+		let isSaving = false;
+
+		const resetFormBtn = E('button', {
+			type: 'button',
+			'class': 'btn cbi-button cbi-button-neutral',
+			disabled: 'disabled',
+			click: () => {
+				if (isSaving)
+					return;
+				enabledChk.checked = localEnabled;
+				proxyDetailsBlock.style.display = localEnabled ? '' : 'none';
+				routingModeSel.value = localRoutingMode;
+				routingDescEl.textContent = routingModeDesc(localRoutingMode);
+				exitControls.forEach(it => {
+					it.chk.checked = it.initChecked;
+					it.orderInput.value = it.initOrder;
+					it.weightInput.value = it.initWeight;
+					if (it.rowEl)
+						it.rowEl.className = it.initChecked ? 'tr mn-row-active' : 'tr';
+				});
+				dnsModeSel.value = localDnsMode;
+				peerDnsInput.value = initPeerDnsStr;
+				smartDnsInput.value = initSmartDnsStr;
+				hijackSel.value = localHijack;
+				dohSel.value = localDoh;
+				localOnlyChk.checked = localOnly;
+				updateDnsRows();
+				updateDirtyState();
+			}
+		}, _('Reset Changes'));
+
+		const updateDirtyState = () => {
+			const dirty = serializeFormState() !== baselineSnapshot;
+			dirtyBadge.style.display = dirty ? '' : 'none';
+			resetFormBtn.disabled = !dirty || isSaving;
+			saveFormBtn.disabled = isSaving;
+			saveJsonBtn.disabled = isSaving;
+		};
+
+		const bindDirty = (el, onChangeExtra) => {
+			if (!el || typeof el.addEventListener !== 'function')
+				return;
+			const handler = ev => {
+				if (onChangeExtra)
+					onChangeExtra(ev);
+				updateDirtyState();
+			};
+			el.addEventListener('change', handler);
+			if (el.tagName === 'INPUT' && (el.type === 'text' || el.type === 'number'))
+				el.addEventListener('input', handler);
+		};
+
+		bindDirty(enabledChk, ev => {
+			proxyDetailsBlock.style.display = ev.currentTarget.checked ? '' : 'none';
+		});
+		bindDirty(routingModeSel, () => {
+			routingDescEl.textContent = routingModeDesc(routingModeSel.value);
+		});
+		bindDirty(localOnlyChk);
+		bindDirty(dnsModeSel, updateDnsRows);
+		bindDirty(peerDnsInput);
+		bindDirty(smartDnsInput);
+		bindDirty(hijackSel);
+		bindDirty(dohSel);
+		exitControls.forEach(it => {
+			bindDirty(it.chk, () => {
+				if (it.rowEl)
+					it.rowEl.className = it.chk.checked ? 'tr mn-row-active' : 'tr';
+			});
+			bindDirty(it.orderInput);
+			bindDirty(it.weightInput);
+		});
+
+		const notifySaveResult = (res, localOnlyFlag, fullSuccessMsg) => {
+			const st = (res && res.status) || {};
+			if (st.dirty && !localOnlyFlag) {
+				const errDetail = st.last_error ? String(st.last_error) : _('pending retry');
+				mynet.notify(_('Saved locally, but cloud sync failed: ') + errDetail, 'warning');
+			} else {
+				mynet.notify(fullSuccessMsg, 'info');
+			}
+		};
+
 		const saveFormBtn = E('button', {
+			type: 'button',
 			'class': 'btn cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, function(ev) {
+				if (isSaving)
+					return null;
 				const enabled = !!enabledChk.checked;
-				const role = roleSel.value;
 				const rm = routingModeToFields(routingModeSel.value);
 
 				const exits = [];
-				exitControls.forEach(item => {
+				// Keep original order and metadata when editing unrelated fields.
+				const controls = new Map(exitControls.map(item => [item.node_id, item]));
+				const ordered = [];
+				localExits.forEach(prev => {
+					const id = String(prev.node_id || '');
+					if (controls.has(id)) {
+						ordered.push(controls.get(id));
+						controls.delete(id);
+					}
+				});
+				ordered.concat(Array.from(controls.values())).forEach(item => {
+					const prevEntry = existingLocalExitMap[item.node_id];
+					if (prevEntry && item.chk.checked === item.initChecked &&
+						String(item.weightInput.value) === item.initWeight && String(item.orderInput.value) === item.initOrder) {
+						exits.push(cloneJson(prevEntry));
+						return;
+					}
 					if (!item.chk.checked)
 						return;
 					const w = Math.max(1, Math.min(100, parseInt(item.weightInput.value, 10) || 10));
 					const o = Math.max(0, Math.min(99, parseInt(item.orderInput.value, 10) || 0));
-					const entry = { node_id: item.node_id, weight: w, order: o, enabled: true };
+					const entry = Object.assign({}, prevEntry ? cloneJson(prevEntry) : {}, {
+						node_id: item.node_id,
+						weight: w,
+						order: o,
+						enabled: true
+					});
 					if (item.via)
 						entry.via = item.via;
 					exits.push(entry);
 				});
 
-				const dnsObj = { mode: dnsModeSel.value, hijack: hijackSel.value };
-				const peerServers = parseServerList(peerDnsInput.value, 'self');
-				const smartServers = parseServerList(smartDnsInput.value, 'self');
-				if (peerServers.length)
-					dnsObj.peer_servers = peerServers;
-				if (smartServers.length)
-					dnsObj.smart_servers = smartServers;
+				const dnsObj = Object.assign({}, cloneJson(localDns), {
+					mode: dnsModeSel.value,
+					hijack: hijackSel.value
+				});
+				const updateServers = (key, value, initial) => {
+					if (value === initial)
+						return;
+					const servers = parseServerList(value, 'self');
+					if (servers.length)
+						dnsObj[key] = servers;
+					else
+						delete dnsObj[key];
+				};
+				updateServers('peer_servers', peerDnsInput.value, initPeerDnsStr);
+				updateServers('smart_servers', smartDnsInput.value, initSmartDnsStr);
 
-				const nextPolicy = Object.assign({}, effective, {
+				const prevSplit = cloneJson(localBase.split);
+				if (prevSplit.list_source && prevSplit.list_source !== rm.split.list_source)
+					delete prevSplit.ip_list;
+				const nextSplit = Object.assign(prevSplit, rm.split);
+
+				const nextPolicy = Object.assign(cloneJson(localBase), {
 					enabled: enabled,
-					role: role,
+					role: localBase.role,
 					region: rm.region,
 					policy: rm.policy,
-					split: Object.assign(
-						(effective.split && effective.split.list_source === rm.split.list_source && effective.split.ip_list)
-							? { ip_list: effective.split.ip_list }
-							: {},
-						rm.split
-					),
+					split: nextSplit,
 					exits: exits,
 					dns: dnsObj,
 					doh_mode: dohSel.value,
 					full_tunnel: rm.full_tunnel,
 					local_only: !!localOnlyChk.checked
 				});
+				delete nextPolicy.acl;
 
-				return mynet.withBusy(ev.currentTarget, () => mynet.proxySet(nextPolicy).then(() => {
-					mynet.notify(_('Proxy policy applied.'), 'info');
+				isSaving = true;
+				updateDirtyState();
+				return mynet.withBusy(ev.currentTarget, () => mynet.proxySet(nextPolicy).then(res => {
+					notifySaveResult(res, nextPolicy.local_only, _('Proxy policy applied.'));
 					return this.refresh({ force: true });
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
-				}));
+				})).finally(() => {
+					isSaving = false;
+					updateDirtyState();
+				});
 			})
 		}, _('Save & Apply Proxy Policy'));
+
+		const stickyActionBar = E('div', { 'class': 'mn-proxy-sticky-bar' }, [
+			E('div', { 'class': 'mn-proxy-sticky-status' }, [dirtyBadge]),
+			E('div', { 'class': 'mn-actions' }, [resetFormBtn, saveFormBtn])
+		]);
 
 		const proxyArea = E('textarea', {
 			rows: 8,
 			'class': 'cbi-input-textarea mn-code-area'
-		}, JSON.stringify(effective, null, 2));
+		}, JSON.stringify(localBase, null, 2));
 		const saveJsonBtn = E('button', {
+			type: 'button',
 			'class': 'btn cbi-button cbi-button-neutral',
 			click: ui.createHandlerFn(this, function(ev) {
+				if (isSaving)
+					return null;
 				let parsed;
 				try {
 					parsed = JSON.parse(proxyArea.value);
+					if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+						(parsed.role != null && parsed.role !== 'client') || parsed.acl != null)
+						throw new Error(_('Only local client settings can be saved here.'));
 				} catch (e) {
 					mynet.notify(_('Invalid JSON in proxy policy: ') + e.message, 'error');
 					return;
@@ -527,32 +712,42 @@ return view.extend({
 					_('Save Policy JSON'),
 					'action'
 				).then(ok => {
-					if (!ok)
+					if (!ok || isSaving)
 						return null;
-					return mynet.withBusy(btn, () => mynet.proxySet(parsed).then(() => {
-						mynet.notify(_('Proxy policy saved.'), 'info');
+					isSaving = true;
+					updateDirtyState();
+					return mynet.withBusy(btn, () => mynet.proxySet(parsed).then(res => {
+						notifySaveResult(res, !!(parsed && parsed.local_only), _('Proxy policy saved.'));
 						return this.refresh({ force: true });
 					}).catch(err => {
 						mynet.notify(mynet.formatError(err), 'error');
-					}));
+					})).finally(() => {
+						isSaving = false;
+						updateDirtyState();
+					});
 				});
 			})
 		}, _('Save Policy JSON'));
 
+		const proxyFormWrap = E('div', { 'class': 'mn-proxy-form' }, [
+			mynet.groupTitle(_('Proxy Mode & Routing')),
+			E('div', { 'class': 'cbi-value' }, [
+				E('label', { 'class': 'cbi-value-title' }, _('Enable Proxy')),
+				E('div', { 'class': 'cbi-value-field' }, [enabledChk])
+			]),
+			proxyDetailsBlock,
+			stickyActionBar
+		]);
+
 		return E('div', { 'class': 'cbi-section' }, [
 			E('div', { 'class': 'mn-card-body' }, [
 				mynet.kvTable(summaryRows),
-				mynet.groupTitle(_('Proxy Mode & Routing')),
-				E('div', { 'class': 'cbi-value' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Enable Proxy')),
-					E('div', { 'class': 'cbi-value-field' }, [enabledChk])
-				]),
-				proxyDetailsBlock,
-				mynet.actionBar([saveFormBtn], true),
+				proxyFormWrap,
 				E('details', { 'class': 'mn-details' }, [
 					E('summary', { 'class': 'mn-summary' }, _('Advanced: Raw Policy JSON')),
 					E('div', { 'class': 'mn-details-body' }, [
 						proxyWrap.describe ? E('div', { 'class': 'mn-muted mn-mono mn-gap-bottom' }, String(proxyWrap.describe)) : '',
+						E('div', { 'class': 'cbi-section-descr' }, _('Edits local router policy JSON directly. Cloud-managed exit permissions are not included here.')),
 						proxyArea,
 						mynet.actionBar([saveJsonBtn], true)
 					])
@@ -565,7 +760,7 @@ return view.extend({
 		this._container = E('div', {}, this.buildContent(data));
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('MyNet Proxy Split-Routing')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Configure transparent gateway proxy role, traffic split mode, exit nodes, and gateway DNS / DoH handling.')),
+			E('div', { 'class': 'cbi-map-descr' }, _('Configure traffic routing, remote exits and DNS for this router.')),
 			this._container
 		]);
 	}

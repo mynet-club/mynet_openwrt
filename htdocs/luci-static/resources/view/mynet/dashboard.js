@@ -80,8 +80,6 @@ function renderStatusContent(res) {
 	let peersText = '—';
 	if (nodeSt.peers_total != null || nodeSt.peers_routed != null) {
 		peersText = String(nodeSt.peers_routed || 0) + ' / ' + String(nodeSt.peers_total || 0);
-	} else if (vpn0.peers_up != null || vpn0.peers != null) {
-		peersText = String(vpn0.peers_up || 0) + (vpn0.peers != null ? (' / ' + vpn0.peers) : '');
 	}
 
 	const hasNodeTraffic = nodeSt.tun_up || (nodeSt.rx_bytes != null && nodeSt.rx_bytes > 0) || (nodeSt.tx_bytes != null && nodeSt.tx_bytes > 0);
@@ -135,7 +133,7 @@ function renderStatusContent(res) {
 		[_('Active Node'), activeNodeDisplay],
 		[_('Virtual IP'), mynet.mono(virtualIp)],
 		[_('Interface / Driver'), mynet.mono(ifaceDriver)],
-		[_('Peers Online'), mynet.mono(peersText)],
+		[_('Peer Routes Ready'), mynet.mono(peersText)],
 		[_('Traffic (RX / TX)'), mynet.mono(trafficText)]
 	])));
 

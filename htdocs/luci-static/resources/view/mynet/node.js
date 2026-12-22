@@ -90,21 +90,30 @@ return view.extend({
 		];
 
 		// Tab 2: Nodes list + switch (name & IP separated into left-aligned columns)
+		const links = new Map();
+		for (const peer of Array.isArray(nodeSt.peers) ? nodeSt.peers : []) {
+			if (peer.node_id)
+				links.set(String(peer.node_id), peer.link);
+		}
 		const nodeRows = [
 			E('div', { 'class': 'tr table-titles' }, [
 				E('div', { 'class': 'th left' }, _('Node Name')),
 				E('div', { 'class': 'th left mn-col-ip' }, _('Virtual IP')),
+				E('div', { 'class': 'th left' }, _('Connection')),
 				E('div', { 'class': 'th left mn-col-md' }, _('Action'))
 			])
 		];
 		if (!nodes.length) {
-			nodeRows.push(mynet.emptyRow(3, _('No nodes available.')));
+			nodeRows.push(mynet.emptyRow(4, _('No nodes available.')));
 		} else {
 			nodes.forEach(n => {
 				const nid = String(n.node_id || n.id || '');
 				const nname = String(n.node_name || n.name || n.hostname || peerMap[nid] || '').trim();
 				const nip = mynet.formatIp(n.virtual_ip || n.vip || n.overlay_ip || n.tun_address || n.ip_address || '');
 				const isCurrent = nid && nid === String(activeNodeId || '');
+				const link = links.get(nid);
+				const connection = isCurrent ? _('Local') : link === 'direct' ? _('Direct')
+					: link === 'relay' ? _('Relay') : _('Connection unconfirmed');
 				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
 				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
 				const switchBtn = E('button', {
@@ -138,6 +147,7 @@ return view.extend({
 				nodeRows.push(E('div', { 'class': isCurrent ? 'tr mn-row-active' : 'tr' }, [
 					E('div', { 'class': 'td left' }, mynet.nodeDisplay(nname, nid, '')),
 					E('div', { 'class': 'td left' }, mynet.mono(nip)),
+					E('div', { 'class': 'td left' }, connection),
 					E('div', { 'class': 'td left' }, [switchBtn])
 				]));
 			});

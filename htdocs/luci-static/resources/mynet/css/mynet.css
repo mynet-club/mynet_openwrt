@@ -447,6 +447,35 @@ h4.mn-group-title-first,
 	margin-bottom: 8px;
 }
 
+/* ─── Proxy page-local sticky form action bar ────────────── */
+.mn-proxy-form {
+	position: relative;
+}
+
+.mn-proxy-sticky-bar {
+	position: sticky;
+	bottom: 0;
+	z-index: 10;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 16px;
+	padding: 12px 14px;
+	border: 1px solid var(--mn-border);
+	border-radius: var(--mn-radius);
+	background: var(--background-color-high, var(--card-bg, Canvas));
+	box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.mn-proxy-sticky-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 24px;
+}
+
 /* ─── Responsive breakpoints ─────────────────────────────── */
 @media (max-width: 960px) {
 	.mn-kpi-grid {
@@ -469,5 +498,19 @@ h4.mn-group-title-first,
 	.mn-log-view {
 		max-height: 280px;
 		font-size: 11px;
+	}
+	.mn-proxy-sticky-bar {
+		box-shadow: none;
+		padding: 10px 12px;
+		justify-content: flex-start;
+	}
+	.mn-proxy-sticky-status {
+		min-height: 0;
+	}
+	.mn-proxy-sticky-bar .mn-actions {
+		width: 100%;
+	}
+	.mn-proxy-sticky-bar .mn-actions > .btn {
+		flex: 1 1 auto;
 	}
 }

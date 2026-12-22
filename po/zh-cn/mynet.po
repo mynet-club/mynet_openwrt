@@ -3269,3 +3269,89 @@ msgstr "luci-app-mynet 原生更新已完成，请刷新页面加载最新界面
 #: htdocs/luci-static/resources/view/mynet/upgrade.js
 msgid "Upgrade LuCI via opkg/apk"
 msgstr "通过 opkg/apk 更新 LuCI"
+
+#: htdocs/luci-static/resources/mynet/rpc.js
+msgid "Request timed out: "
+msgstr "请求超时："
+
+#: htdocs/luci-static/resources/view/mynet/dashboard.js
+msgid "Peer Routes Ready"
+msgstr "对端路由就绪"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "MyNet does not manage DNS in this mode. Check system DNS settings separately."
+msgstr "此模式下 MyNet 不接管 DNS。系统 DNS 设置请另行查看。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "MyNet forwards DNS queries to the specified peer tunnel DNS servers over the VPN."
+msgstr "MyNet 将 DNS 查询经由 VPN 隧道转发至指定的对端 DNS 服务器。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "MyNet manages split DNS resolution using the specified smart DNS servers."
+msgstr "MyNet 使用指定的智能 DNS 服务器执行分流域名解析。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "MyNet prioritizes peer tunnel DNS servers and falls back to smart DNS servers."
+msgstr "MyNet 优先使用对端隧道 DNS，并在不可用时回退至智能 DNS 服务器。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Controls whether MyNet redirects LAN UDP/TCP port 53 traffic to this router. Independent from DNS Mode above."
+msgstr "控制 MyNet 是否将局域网 UDP/TCP 53 端口 DNS 流量重定向至本路由器，独立于上方 DNS 模式。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Controls how encrypted DNS-over-HTTPS / DNS-over-TLS traffic from LAN clients is handled."
+msgstr "控制局域网客户端发起的加密 DNS（DoH / DoT）流量的处理策略。"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Unsaved changes"
+msgstr "有未保存更改"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Reset Changes"
+msgstr "放弃更改"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "pending retry"
+msgstr "等待重试"
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Saved locally, but cloud sync failed: "
+msgstr "已保存到本地，但同步云端失败："
+
+#: htdocs/luci-static/resources/view/mynet/proxy.js
+msgid "Edits local router policy JSON directly. Cloud-managed exit permissions are not included here."
+msgstr "直接编辑路由器本地策略 JSON，不包含云端管理的出口节点权限。"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Active Version"
+msgstr "当前版本"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Active Generation"
+msgstr "当前代际"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Retry Upgrade Plan"
+msgstr "重试获取升级计划"
+
+#: htdocs/luci-static/resources/view/mynet/upgrade.js
+msgid "Local upgrade status above remains available. Retry fetching the upgrade plan once the daemon or network responds."
+msgstr "上方本地升级状态仍可查看。待守护进程或网络恢复响应后，可点击下方按钮手动重试获取升级计划。"
+
+msgid "Connection"
+msgstr "连接状态"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Relay"
+msgstr "中继"
+
+msgid "Connection unconfirmed"
+msgstr "连接未确认"
+
+msgid "Only local client settings can be saved here."
+msgstr "此处仅可保存本机客户端设置。"
+
+msgid "Configure traffic routing, remote exits and DNS for this router."
+msgstr "配置本机流量分流、远端出口和 DNS。"

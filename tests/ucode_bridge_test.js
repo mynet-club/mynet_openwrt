@@ -11,6 +11,7 @@ function bridge(body = '{"success":true,"data":{}}', status = 200, exit = 0) {
     const commands = [];
     let now = 1000;
     const context = {
+        type: v => Array.isArray(v) ? 'array' : typeof v,
         popen(cmd) {
             commands.push(cmd);
             return { read: () => `${body}\n${status}`, close: () => exit };
@@ -170,6 +171,7 @@ test('kernel-routes parses ip -4 route show output including special route types
     const rawRoutes = 'default via 192.168.0.1 dev eth0 proto static metric 10\n10.182.0.0/16 dev gnb_tun_16 proto kernel scope link\n10.88.0.0/24 via 10.182.0.1 dev gnb_tun_16 metric 50\nblackhole 198.51.100.0/24 proto static';
     const commands = [];
     const context = {
+        type: v => Array.isArray(v) ? 'array' : typeof v,
         popen(cmd) {
             commands.push(cmd);
             return { read: () => rawRoutes, close: () => 0 };
@@ -218,6 +220,7 @@ test('upgrade-run and upgrade-rollback require explicit confirmation and local o
     const commands = [];
     const token = 'a'.repeat(64);
     const context = {
+        type: v => Array.isArray(v) ? 'array' : typeof v,
         popen(cmd) {
             commands.push(cmd);
             if (cmd.includes('upgrade-operator.token')) return { read: () => token, close: () => 0 };
@@ -254,4 +257,13 @@ test('luci-native-upgrade updates only luci-app-mynet via opkg/apk without resta
     assert.equal(res.data.tunnel_restarted, false);
     assert.match(b.commands[0], /luci-app-mynet/);
     assert.doesNotMatch(b.commands[0], /\/etc\/init\.d\/mynet/);
+});
+
+test('local proxy updates reject non-client policies before transport', () => {
+    const b = bridge();
+    for (const policy of [{role:'both'}, {role:'server'}, {role:'client',acl:{}}, [], false]) {
+        const res = b.methods['proxy-set'].call({args:{policy:JSON.stringify(policy)}});
+        assert.equal(res.error, 'bad-param');
+    }
+    assert.equal(b.commands.length, 0);
 });

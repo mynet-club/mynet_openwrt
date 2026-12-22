@@ -372,7 +372,8 @@ function groupTitle(title, isFirst) {
 }
 
 function section(title, children) {
-	const body = Array.isArray(children) ? children : (children ? [children] : []);
+	const rawBody = Array.isArray(children) ? children : (children ? [children] : []);
+	const body = rawBody.filter(function(c) { return c !== null && c !== undefined && c !== ''; });
 	return E('div', { 'class': 'cbi-section' }, [
 		E('h3', {}, title),
 		E('div', { 'class': 'mn-section-body' }, body)
@@ -539,8 +540,12 @@ function tabs(items, activeKey, onChange) {
 }
 
 function daemonAlert(err) {
+	const code = err && (err.code || (err.raw && err.raw.error) || err.error);
+	const title = code === 'timeout'
+		? _('Request timed out: ')
+		: code === 'daemon-unavailable' ? _('mynetd unavailable: ') : _('Request failed') + ' · ';
 	return E('div', { 'class': 'alert-message warning' }, [
-		E('strong', {}, _('mynetd unavailable: ')),
+		E('strong', {}, title),
 		E('span', {}, formatError(err))
 	]);
 }

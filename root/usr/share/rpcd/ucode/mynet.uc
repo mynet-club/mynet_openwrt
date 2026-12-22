@@ -261,6 +261,9 @@ function call(name, req) {
 					try { d2 = json(v); } catch (je) { d2 = null; }
 					if (d2 == null)
 						return { success: false, error: 'bad-param', detail: fld };
+					if (fld == 'policy' && (type(d2) != 'object' ||
+					    (d2.role != null && d2.role != 'client') || d2.acl != null))
+						return { success: false, error: 'bad-param', detail: fld };
 					v = d2;
 				}
 				data[fld] = v;

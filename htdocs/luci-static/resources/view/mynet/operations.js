@@ -159,7 +159,7 @@ return view.extend({
 				[_('Active Driver'), mynet.mono(vpnDriver)],
 				[_('Interface'), mynet.mono(tunIface)],
 				[_('Virtual IP'), mynet.mono(virtualIp)],
-				[_('Peers Online'), mynet.mono(peersText)]
+				[_('Peer Routes Ready'), mynet.mono(peersText)]
 			]),
 			mynet.actionBar([
 				svcButton('start', _('Start VPN'), 'cbi-button-positive', !daemonRunning || vpnRunning),

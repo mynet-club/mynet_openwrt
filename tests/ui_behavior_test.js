@@ -242,7 +242,8 @@ test('proxy.js, utc.js, monitor.js, and plugins.js provide dedicated top-level v
     assert.match(proxy, /resolveProxySplit/);
     assert.match(proxy, /routingModeToFields/);
     assert.match(proxy, /hasProxyExitCapability/);
-    assert.match(proxy, /roleSel\.value/);
+    assert.match(proxy, /role: localBase.role/);
+    assert.doesNotMatch(proxy, /roleSel/);
     assert.doesNotMatch(proxy, /older mynet-agent binary/i);
 
     const utc = fs.readFileSync(path.join(viewDir, 'utc.js'), 'utf8');
@@ -431,4 +432,344 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
     assert.equal(calls.rollback.length, 1);
     assert.equal(calls.rollback[0].generation, 'gen-20261218-02', 'rollback must pass current active generation');
     assert.equal(calls.rollback[0].confirmed, true);
+});
+
+test('rpc.js daemonAlert distinguishes timeout from daemon-unavailable and section filters nulls', () => {
+    const { mod } = loadRpc();
+    const timeoutErr = new Error('Request to mynetd timed out.');
+    timeoutErr.code = 'timeout';
+    const timeoutAlert = mod.daemonAlert(timeoutErr);
+    assert.equal(timeoutAlert.children[0].children, 'Request timed out: ');
+    assert.doesNotMatch(JSON.stringify(timeoutAlert), /mynetd unavailable/);
+
+    const downErr = new Error('mynetd daemon is not reachable on 127.0.0.1:8096. Check service mynetd.');
+    downErr.code = 'daemon-unavailable';
+    const downAlert = mod.daemonAlert(downErr);
+    assert.equal(downAlert.children[0].children, 'mynetd unavailable: ');
+
+    assert.doesNotMatch(JSON.stringify(mod.daemonAlert({error:'bad-param'})), /mynetd unavailable/);
+    const sec = mod.section('Title', [{ ok: true }, null, undefined, '']);
+    assert.equal(sec.children[1].children.length, 1);
+});
+
+test('upgrade.js separates version and generation, avoids literal null, and preserves status on plan timeout', async () => {
+    const upgradeSrc = fs.readFileSync(path.join(viewDir, 'upgrade.js'), 'utf8');
+    const buttons = [];
+    const sections = [];
+    let refreshed = 0;
+
+    function collectE(tag, attrs, children) {
+        const node = {
+            tag,
+            attrs: attrs || {},
+            children: Array.isArray(children) ? children : (children !== undefined ? [children] : []),
+            appendChild(c) { this.children.push(c); return c; }
+        };
+        if (tag === 'button' && attrs && typeof attrs.click === 'function')
+            buttons.push(node);
+        return node;
+    }
+
+    const timeoutErr = new Error('Request to mynetd timed out.');
+    timeoutErr.code = 'timeout';
+
+    const upgradeSandbox = {
+        _: s => s,
+        E: collectE,
+        Date,
+        Promise, Array, Object, String, Number, Math,
+        view: { extend: obj => obj },
+        dom: { content: () => {} },
+        ui: { createHandlerFn: (ctx, fn) => fn },
+        mynet: {
+            raw: { upgradePlan: () => {}, upgradeStatus: () => {} },
+            invalidateCache: () => { refreshed++; },
+            cachedSafe: (k) => Promise.resolve(
+                k === 'upgrade-plan'
+                    ? { ok: false, data: null, error: timeoutErr }
+                    : {
+                        ok: true,
+                        data: {
+                            phase: 'COMMITTED',
+                            generation: 'tx-1105b1fa',
+                            installed_product_version: '',
+                            previous: '',
+                            channel: 'beta'
+                        }
+                    }
+            ),
+            confirmAction: () => Promise.resolve(true),
+            withBusy: (btn, fn) => fn(),
+            notify: () => {},
+            formatError: e => e.message || String(e),
+            formatBytes: n => `${n} B`,
+            badge: (l, t) => ({ badge: l, tone: t }),
+            mono: s => s,
+            kvTable: rows => ({ kvTable: rows }),
+            tableWrap: rows => ({ tableWrap: rows }),
+            emptyRow: (c, m) => ({ emptyRow: m }),
+            actionBar: btns => ({ actionBar: btns }),
+            section: (t, c) => {
+                const sec = { section: t, children: c };
+                sections.push(sec);
+                return sec;
+            },
+            daemonAlert: e => ({ daemonAlert: e.code === 'timeout' ? 'Request timed out: ' : 'mynetd unavailable: ', msg: e.message })
+        }
+    };
+
+    const mod = vm.runInNewContext(`(function(){${upgradeSrc}})()`, upgradeSandbox, { filename: 'upgrade.js' });
+    const loaded = await mod.load();
+    mod.render(loaded);
+
+    const statusSec = sections.find(s => s.section === 'Upgrade Status');
+    assert.ok(statusSec, 'Upgrade Status section must remain visible when upgrade-plan times out');
+    assert.equal(statusSec.children.includes(null), false, 'Upgrade Status must not pass literal null into section children');
+    const kv = statusSec.children[0].kvTable;
+    assert.equal(kv[0][0], 'Active Version');
+    assert.equal(kv[0][1], '—', 'must not infer version from tx- generation hash');
+    assert.equal(kv[1][0], 'Active Generation');
+    assert.equal(kv[1][1], 'tx-1105b1fa');
+
+    const planSec = sections.find(s => s.section === 'Unified Upgrade Plan');
+    assert.ok(planSec, 'Unified Upgrade Plan section must render error + retry');
+    assert.equal(planSec.children[0].daemonAlert, 'Request timed out: ');
+    assert.doesNotMatch(JSON.stringify(planSec), /All managed packages are up to date/);
+    const retryBtn = buttons.find(b => b.children[0] === 'Retry Upgrade Plan');
+    assert.ok(retryBtn, 'Retry Upgrade Plan button must exist');
+    await retryBtn.attrs.click({ currentTarget: {} });
+    assert.equal(refreshed, 1);
+});
+
+test('proxy.js edits local policy without role/acl drift, preserves unedited fields, tracks dirty/reset, and distinguishes failure vs partial success', async () => {
+    const proxySrc = fs.readFileSync(path.join(viewDir, 'proxy.js'), 'utf8');
+    const savedPayloads = [];
+    const notifications = [];
+    let refreshCount = 0;
+    let nextSetHandler = (p) => Promise.resolve({ status: { dirty: false } });
+
+    function makeNode(tag, attrs, children) {
+        const listeners = {};
+        const normChildren = Array.isArray(children) ? children : (children !== undefined ? [children] : []);
+        const node = {
+            tag,
+            tagName: String(tag).toUpperCase(),
+            type: attrs && attrs.type,
+            attrs: attrs || {},
+            className: (attrs && attrs['class']) || '',
+            style: { display: (attrs && attrs.style && attrs.style.includes('display:none')) ? 'none' : '' },
+            disabled: !!(attrs && attrs.disabled),
+            checked: !!(attrs && attrs.checked),
+            value: (attrs && attrs.value != null) ? String(attrs.value) : '',
+            children: normChildren,
+            textContent: normChildren.filter(c => typeof c === 'string').join(''),
+            addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+            dispatch(ev) {
+                if (this.attrs && typeof this.attrs[ev] === 'function')
+                    this.attrs[ev]({ currentTarget: this });
+                (listeners[ev] || []).forEach(fn => fn({ currentTarget: this }));
+            }
+        };
+        if (tag === 'select') {
+            const selOpt = normChildren.find(c => c && c.attrs && c.attrs.selected);
+            node.value = selOpt ? String(selOpt.attrs.value) : (normChildren[0] && normChildren[0].attrs ? String(normChildren[0].attrs.value) : '');
+        }
+        return node;
+    }
+
+    function walk(node, fn) {
+        if (!node || typeof node !== 'object') return;
+        fn(node);
+        if (Array.isArray(node.children)) node.children.forEach(c => walk(c, fn));
+    }
+
+    const proxyPayload = {
+        effective: {
+            policy: {
+                enabled: true,
+                role: 'both',
+                region: 'domestic',
+                policy: 'whitelist',
+                acl: { mode: 'allowlist', peers: ['peer-99'] },
+                exits: [{ node_id: '2151212880910601', via: '10.150.14.229', weight: 10, order: 3, enabled: true }],
+                dns: { mode: 'off', hijack: 'off' },
+                doh_mode: 'allow'
+            }
+        },
+        local: {
+            policy: {
+                enabled: true,
+                role: 'client',
+                region: 'domestic',
+                policy: 'whitelist',
+                split: { list_source: 'international', match_mode: 'normal', ip_list: ['1.1.1.1/32'] },
+                exits: [{ node_id: '2151212880910601', via: '10.150.14.229', weight: 10, order: 3, enabled: true, custom_tag: 'jp' }, {node_id:'77', enabled:false, order:7, weight:6 }],
+                dns: { mode: 'off', hijack: 'off', listen_addr: '127.0.0.1:5353', peer_servers: [{source:'peer', addr:'10.1.2.3'}] },
+                doh_mode: 'allow',
+                fwmark: 200,
+                table: 200,
+                domain_rules: [{ domain: 'example.com', action: 'proxy' }]
+            }
+        },
+        status: { dirty: false }
+    };
+
+    const proxySandbox = {
+        _: s => s,
+        E: makeNode,
+        Promise, Array, Object, String, Number, JSON, Math, parseInt,
+        view: { extend: obj => obj },
+        dom: { content: () => {} },
+        ui: { createHandlerFn: (ctx, fn) => fn.bind(ctx) },
+        mynet: {
+            raw: { proxyStatus: () => {}, peerNames: () => {}, cloudNodes: () => {}, identity: () => {} },
+            cachedSafe: (k) => {
+                if (k === 'proxy-status') return Promise.resolve({ ok: true, data: proxyPayload });
+                if (k === 'cloud-nodes') return Promise.resolve({ ok: true, data: [{ node_id: '2151212880910601', node_name: 'jp-lightsail', virtual_ip: '10.150.14.229', can_proxy: true }] });
+                if (k === 'identity') return Promise.resolve({ ok: true, data: { node_id: '7026160319377661' } });
+                return Promise.resolve({ ok: true, data: {} });
+            },
+            extractPeerNames: () => ({}),
+            formatIp: s => String(s || ''),
+            nodeDisplay: (n, id) => makeNode('span', {}, n || id),
+            badge: (l, t) => makeNode('span', { 'class': 'mn-badge-' + t }, l),
+            mono: s => makeNode('span', {}, s),
+            kvTable: rows => makeNode('div', { 'class': 'mn-kv' }, rows.map(r => makeNode('div', {}, [r[0], r[1]]))),
+            tableWrap: rows => makeNode('div', { 'class': 'mn-table-wrap' }, rows),
+            emptyRow: (c, m) => makeNode('div', {}, m),
+            actionBar: btns => makeNode('div', { 'class': 'mn-form-actions' }, btns),
+            groupTitle: t => makeNode('h4', {}, t),
+            daemonAlert: e => makeNode('div', {}, String(e)),
+            withBusy: (btn, fn) => fn(),
+            confirmAction: () => Promise.resolve(true),
+            notify: (msg, tone) => notifications.push({ msg, tone }),
+            formatError: e => e.message || String(e),
+            proxySet: (pol) => {
+                savedPayloads.push(pol);
+                return nextSetHandler(pol);
+            }
+        }
+    };
+
+    const mod = vm.runInNewContext(`(function(){${proxySrc}})()`, proxySandbox, { filename: 'proxy.js' });
+    mod.refresh = () => { refreshCount++; return Promise.resolve(); };
+    const loaded = await mod.load();
+    const tree = mod.buildContent(loaded);
+
+    const allNodes = [];
+    walk(tree, n => allNodes.push(n));
+
+    const dirtyBadge = allNodes.find(n => n.className && n.className.includes('mn-proxy-dirty-badge'));
+    const resetBtn = allNodes.find(n => n.tag === 'button' && n.textContent === 'Reset Changes');
+    const saveBtn = allNodes.find(n => n.tag === 'button' && n.textContent === 'Save & Apply Proxy Policy');
+    const jsonArea = allNodes.find(n => n.tag === 'textarea');
+    const selects = allNodes.filter(n => n.tag === 'select');
+    const routingModeSel = selects[0];
+
+    assert.ok(dirtyBadge && resetBtn && saveBtn && jsonArea, 'sticky bar controls and JSON editor must exist');
+    assert.equal(dirtyBadge.style.display, 'none', 'dirty badge must be hidden initially');
+    assert.equal(resetBtn.disabled, true, 'reset button must be disabled initially');
+
+    // Editable JSON must reflect local policy (role: client, no acl)
+    const parsedJson = JSON.parse(jsonArea.textContent);
+    assert.equal(parsedJson.role, 'client');
+    assert.equal(parsedJson.acl, undefined);
+
+    // Edit triggers dirty state; Reset restores baseline
+    routingModeSel.value = 'full_tunnel';
+    routingModeSel.dispatch('change');
+    assert.equal(dirtyBadge.style.display, '', 'dirty badge must show after edit');
+    assert.equal(resetBtn.disabled, false, 'reset button must enable after edit');
+
+    resetBtn.dispatch('click');
+    assert.equal(routingModeSel.value, 'domestic_whitelist');
+    assert.equal(dirtyBadge.style.display, 'none');
+    assert.equal(resetBtn.disabled, true);
+
+    // Edit again and simulate save failure -> inputs preserved, no refresh
+    routingModeSel.value = 'domestic_blacklist';
+    routingModeSel.dispatch('change');
+    nextSetHandler = () => Promise.reject(new Error('mynetd write failed'));
+    await saveBtn.attrs.click({ currentTarget: saveBtn });
+    assert.equal(refreshCount, 0, 'failed save must not refresh and wipe user edits');
+    assert.equal(routingModeSel.value, 'domestic_blacklist', 'user input must remain after failed save');
+    assert.equal(notifications.at(-1).tone, 'error');
+
+    // Retry and simulate partial success (saved locally, cloud sync failed)
+    nextSetHandler = () => Promise.resolve({ status: { dirty: true, last_error: 'cloud timeout' } });
+    await saveBtn.attrs.click({ currentTarget: saveBtn });
+    assert.equal(refreshCount, 1, 'partial success refreshes summary/baseline');
+    assert.equal(notifications.at(-1).tone, 'warning');
+    assert.match(notifications.at(-1).msg, /Saved locally, but cloud sync failed/);
+
+    // Verify saved payload did not drift role to both, did not copy cloud acl, and preserved unedited local fields
+    const lastSaved = savedPayloads.at(-1);
+    assert.equal(lastSaved.role, 'client');
+    assert.equal(lastSaved.acl, undefined);
+    assert.equal(lastSaved.fwmark, 200);
+    assert.equal(lastSaved.table, 200);
+    assert.equal(JSON.stringify(lastSaved.domain_rules), JSON.stringify([{ domain: 'example.com', action: 'proxy' }]));
+    assert.equal(lastSaved.dns.listen_addr, '127.0.0.1:5353');
+    assert.equal(lastSaved.exits[0].custom_tag, 'jp');
+    assert.equal(lastSaved.exits[1].enabled, false);
+    assert.equal(lastSaved.exits[1].order, 7);
+    assert.equal(lastSaved.dns.peer_servers[0].source, 'peer');
+    const rawBtn = allNodes.find(n => n.tag === 'button' && n.textContent === 'Save Policy JSON');
+    const before = savedPayloads.length;
+    jsonArea.value = '{"role":"both","enabled":true}';
+    await rawBtn.attrs.click({currentTarget:rawBtn});
+    assert.equal(savedPayloads.length, before);
+    jsonArea.value = JSON.stringify(parsedJson);
+    let release;
+    nextSetHandler = () => new Promise(resolve => { release = resolve; });
+    const pending = saveBtn.attrs.click({currentTarget:saveBtn});
+    await rawBtn.attrs.click({currentTarget:rawBtn});
+    await saveBtn.attrs.click({currentTarget:saveBtn});
+    assert.equal(savedPayloads.length, before+1);
+    release({status:{dirty:false}});
+    await pending;
+    assert.equal(rawBtn.disabled, false);
+    assert.equal(refreshCount, 2);
+
+    delete proxyPayload.local;
+    const fallback = [];
+    walk(mod.buildContent(loaded), n => fallback.push(n));
+    const defaults = JSON.parse(fallback.find(n => n.tag === 'textarea').textContent);
+    assert.equal(defaults.enabled, false);
+    assert.equal(defaults.role, 'client');
+    assert.equal(defaults.acl, undefined);
+
+});
+
+test('dashboard.js and operations.js use Peer Routes Ready wording instead of Peers Online', () => {
+    const dash = fs.readFileSync(path.join(viewDir, 'dashboard.js'), 'utf8');
+    const ops = fs.readFileSync(path.join(viewDir, 'operations.js'), 'utf8');
+    assert.match(dash, /_\('Peer Routes Ready'\)/);
+    assert.doesNotMatch(dash, /_\('Peers Online'\)/);
+    assert.match(ops, /_\('Peer Routes Ready'\)/);
+    assert.doesNotMatch(ops, /_\('Peers Online'\)/);
+});
+
+test('node links match by node id and do not infer connectivity from installed routes', () => {
+    const src = fs.readFileSync(path.join(viewDir, 'node.js'), 'utf8');
+    const identity = x => x;
+    const view = vm.runInNewContext('(function(){' + src + '})()', {
+        _: identity, E: (tag, attrs, children) => ({tag, children}),
+        L: {url: identity}, view: { extend: identity }, ui: { createHandlerFn: () => () => {} },
+        mynet: {
+            tabs: identity, tableWrap: identity, formatIp: identity, nodeDisplay: identity,
+            kvTable: identity, mono: identity, actionBar: identity, extractPeerNames: () => ({})
+        }
+    });
+    const data = {
+        identity: {ok:true, data:{node_id:'1'}}, runtime:{ok:true},
+        nodes: {ok:true, data:[1,2,3,4,5].map(node_id => ({node_id}))},
+        exp: {ok:true, data:{node:{peers:[
+            {node_id:'3',link:'relay'}, {node_id:'4',routed:true,link:'unknown'},
+            {node_id:'2',link:'direct'}
+        ]}}}
+    };
+    const rows = view.buildContent(data)[1].content[0].slice(1);
+    assert.deepEqual(Array.from(rows, r => r.children[2].children),
+        ['Local','Direct','Relay','Connection unconfirmed','Connection unconfirmed']);
 });
