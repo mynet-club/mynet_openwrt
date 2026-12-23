@@ -93,7 +93,7 @@ return view.extend({
 		const links = new Map();
 		for (const peer of Array.isArray(nodeSt.peers) ? nodeSt.peers : []) {
 			if (peer.node_id)
-				links.set(String(peer.node_id), peer.link);
+				links.set(String(peer.node_id), peer.connection_status || peer.link);
 		}
 		const nodeRows = [
 			E('div', { 'class': 'tr table-titles' }, [
@@ -118,7 +118,11 @@ return view.extend({
 						? mynet.badge(_('Direct'), 'ok')
 						: link === 'relay'
 							? mynet.badge(_('Relay'), 'info')
-							: mynet.badge(_('Connection unconfirmed'), 'warn');
+							: link === 'connecting'
+								? mynet.badge(_('Connecting'), 'warn')
+								: link === 'disconnected'
+									? mynet.badge(_('Disconnected'), 'muted')
+									: mynet.badge(_('Connection unconfirmed'), 'warn');
 				const targetTenant = String(n.tenant_id || n.zone_id || id.tenant_id || '');
 				const targetVpn = String(n.vpn_type || n.driver || id.driver || 'gnb');
 				const switchBtn = E('button', {
