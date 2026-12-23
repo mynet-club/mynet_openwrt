@@ -2039,6 +2039,10 @@ msgstr "VPN 服务"
 msgid "Gateway"
 msgstr "网关"
 
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Connecting"
+msgstr "连接中"
+
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Connected"
 msgstr "已连接"

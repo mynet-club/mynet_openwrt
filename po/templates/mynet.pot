@@ -1541,6 +1541,10 @@ msgstr ""
 msgid "Gateway"
 msgstr ""
 
+#: htdocs/luci-static/resources/view/mynet/node.js
+msgid "Connecting"
+msgstr ""
+
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Connected"
 msgstr ""
