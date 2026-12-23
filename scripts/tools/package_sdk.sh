@@ -158,7 +158,7 @@ if [ "$PKG_KIND" = "agent" ]; then
   mkdir -p "$STAGE/files"
   : "${V2_PACKAGES_DIR:?agent requires signed OpenWrt V2_PACKAGES_DIR}"
   mkdir -p "$STAGE/files/v2-packages"
-  for product in mynet-agent mynet-updater gnb; do
+  for product in mynet-agent mynet-updater gnb utc-client; do
     archive="$V2_PACKAGES_DIR/$product.tgz"
     [ -s "$archive" ] && [ -s "$archive.sig" ] || { echo "missing signed $product.tgz" >&2; exit 1; }
     cp "$archive" "$archive.sig" "$STAGE/files/v2-packages/"

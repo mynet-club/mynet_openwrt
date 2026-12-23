@@ -205,7 +205,7 @@ define Package/mynet-agent/install
 	ln -sf ../lib/mynet/bin/mynetd $(1)/usr/sbin/mynetd
 	ln -sf ../lib/mynet/bin/mynet $(1)/usr/sbin/mynet
 	$(INSTALL_BIN) ./files/mynet-updater $(1)/usr/share/mynet/mynet-updater
-	@for p in mynet-agent mynet-updater gnb; do test -s ./files/v2-packages/$$$$p.tgz && test -s ./files/v2-packages/$$$$p.tgz.sig || exit 1; done
+	@for p in mynet-agent mynet-updater gnb utc-client; do test -s ./files/v2-packages/$$$$p.tgz && test -s ./files/v2-packages/$$$$p.tgz.sig || exit 1; done
 	$(INSTALL_DIR) $(1)/usr/share/mynet/v2-packages
 	$(INSTALL_DATA) ./files/v2-packages/* $(1)/usr/share/mynet/v2-packages/
 endef
