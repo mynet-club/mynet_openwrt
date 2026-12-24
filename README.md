@@ -37,3 +37,9 @@ LuCI / mynet_openwrt 壳
 
 - 来源：`../mynet_lua`
 - 非对等仓：`mynet_client`（Node 客户端，仅参考/归档）
+
+### P6.4 固件回归（2026-12-24）
+
+本机 OpenWrt 24.10.1 armsr/armv8、Linux 6.6.86、QEMU/HVF。原盘只读，临时 overlay，网络隔离。编译机以本机源码构建静态 arm64 mynetd（-tags openwrt，开发版 SHA256 cff59492209dd7c4bc3b36e86a9ad421f6e7c29e038f117e78e1155d2fcaf41c）。通过原 /etc/init.d/mynetd 与 procd 验证替换、停止、重启和原版恢复；停止后 8096 释放，启动后状态接口返回 mynetd，离线网关未误报在线。新版 RSS 14080–14208 KiB。隔离用例 5 项及 5 个签名子例通过。
+
+恢复后核对旧版二进制、GNB PID、路由、DNS 和防火墙摘要，关闭临时 VM 后核对原盘及宿主默认路由。未改 LuCI、UCI 或现网路由。尚缺 WAN 重连、真实身份切换、在线下载与应用、代理业务、整机重启和物理路由器证据。
