@@ -283,6 +283,8 @@ test('operations.js renders kernel routing table, daemon controls, state-machine
     assert.match(ops, /Stop mynetd/);
     assert.match(ops, /Restart mynetd/);
     assert.match(node, /Switch Node/);
+    assert.match(node, /mynet\.active\(/);
+    assert.doesNotMatch(node, /mynet\.switchNode\(/);
     assert.match(node, /mynet\.confirmAction\(/);
     assert.doesNotMatch(node, /_\('Switch'\)/);
 });

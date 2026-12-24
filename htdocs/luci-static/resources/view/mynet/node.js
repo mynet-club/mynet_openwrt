@@ -139,10 +139,7 @@ return view.extend({
 							if (!ok)
 								return null;
 							return mynet.withBusy(btn, () => {
-								const req = targetTenant
-									? mynet.active({ tenant: targetTenant, node: nid, setup_only: false, vpn_type: targetVpn })
-									: mynet.switchNode(nid);
-								return req.then(() => {
+								return mynet.active({ tenant: targetTenant, node: nid, setup_only: false, vpn_type: targetVpn }).then(() => {
 									mynet.notify(_('Switched active node to ') + (nname || nid), 'info');
 									return this.refresh({ force: true });
 								}).catch(err => {
