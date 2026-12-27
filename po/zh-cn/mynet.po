@@ -3545,3 +3545,6 @@ msgstr "支持本机 SmartDNS（如 127.0.0.1:6553）或 DoH 地址，禁止指�
 
 msgid "Advanced DNS Settings"
 msgstr "高级 DNS 选项"
+
+msgid "Confirming recovery"
+msgstr "恢复确认中"

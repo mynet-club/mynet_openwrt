@@ -5,6 +5,15 @@
 'require mynet.rpc as mynet';
 
 // ── 统一分流模式（把本机区域 + 黑白名单 + 全局隧道收敛为 5 个互斥业务模式）──
+// Recovery is directional. Keep the active share and device status independent.
+function exitRecoveryLabel(wrap, id) {
+	const summary = wrap && wrap.exit_runtime && wrap.exit_runtime.summary;
+	const rows = summary && summary.entries;
+	if (!Array.isArray(rows)) return '';
+	const row = rows.find(item => item && String(item.node_id) === String(id));
+	return row && row.reachable === true && row.recovering === true ? _('Confirming recovery') : '';
+}
+
 function resolveProxySplit(region, policy) {
 	if (region === 'international') {
 		return policy === 'blacklist'
@@ -276,7 +285,8 @@ return view.extend({
 		const activeExitsNode = enabledExits.length
 			? E('div', { 'class': 'mn-stack' }, enabledExits.map(e => {
 				const eid = String(e.node_id);
-				const ename = nodeNameById[eid] || '';
+				const recovery = exitRecoveryLabel(proxyWrap, eid);
+				const ename = recovery ? (nodeNameById[eid] || eid) + ' · ' + recovery : (nodeNameById[eid] || '');
 				const eip = mynet.formatIp(e.via || nodeIpById[eid] || '');
 				return mynet.nodeDisplay(ename, eid, eip);
 			}))
