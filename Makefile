@@ -310,7 +310,7 @@ define Package/mynet-gnb
   CATEGORY:=Network
   TITLE:=MyNet GNB data plane suite
   DEPENDS:=+libc
-  VERSION:=$(MYNET_GNB_VERSION)-r$(PKG_RELEASE)
+  VERSION:=$(MYNET_GNB_NATIVE_VERSION)-r$(PKG_RELEASE)
   # ⚠️ 不设 PKGARCH:=all。本包装的是 musl 编译产物，架构相关。
 endef
 

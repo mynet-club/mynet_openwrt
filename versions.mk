@@ -9,8 +9,10 @@
 MYNET_LUCI_VERSION:=2.2.2
 MYNET_AGENT_VERSION:=0.5.0
 MYNET_AGENT_REF:=d90a40a
-MYNET_GNB_VERSION:=1.6.9.2
-MYNET_GNB_REF:=f5cbfff
+# V2 manifest version and native package versions have different syntax.
+MYNET_GNB_VERSION:=1.7.0-beta
+MYNET_GNB_REF:=feb157b5397575d8cfb28f37cf12f5b64ab21c9e
+MYNET_GNB_NATIVE_VERSION:=$(if $(filter y,$(CONFIG_USE_APK)),1.7.0_beta,1.7.0~beta)
 MYNET_META_VERSION:=2.2.2
 
 # 兼容声明（用于包描述与人工/运维核对；不通过等值锁卡死单包升级）

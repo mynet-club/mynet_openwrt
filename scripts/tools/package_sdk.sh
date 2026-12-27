@@ -80,6 +80,12 @@ SDK_DIR="$SDK_ROOT/$SDK_VER/$TARGET"
 
 [ -d "$SDK_DIR" ] || { echo "✗ 找不到 SDK 目录: $SDK_DIR" >&2; exit 1; }
 
+# Check the signed package metadata before staging. Signature verification
+# remains the responsibility of the existing V2 verifier.
+if [ "$PKG_KIND" = "agent" ] || [ "$PKG_KIND" = "all" ]; then
+  python3 "$ROOT/scripts/tools/check_gnb_pin.py" "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
+fi
+
 if [ "$PKG_KIND" = "all" ]; then
   MYNET_BIN="$ARG5"
   MYNETD_BIN="$ARG6"
