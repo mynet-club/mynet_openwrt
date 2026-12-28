@@ -8,10 +8,10 @@
 
 MYNET_LUCI_VERSION:=2.2.2
 MYNET_AGENT_VERSION:=0.5.0
-MYNET_AGENT_REF:=d90a40a
+MYNET_AGENT_REF:=485c32d73ad37f638cdcf952bc9fbe4145fd0a64
 # V2 manifest version and native package versions have different syntax.
 MYNET_GNB_VERSION:=1.7.0-beta
-MYNET_GNB_REF:=0023ba69437e70196d595dbf510e39ffdfa2a117
+MYNET_GNB_REF:=c3a7cc7406c556af451de9b1e70c2cd1d4bf961f
 MYNET_GNB_NATIVE_VERSION:=$(if $(filter y,$(CONFIG_USE_APK)),1.7.0_beta,1.7.0~beta)
 MYNET_META_VERSION:=2.2.2
 
