@@ -39,6 +39,8 @@ return view.extend({
 	},
 
 	buildContent: function(data) {
+		if (!data.uciRes.ok)
+			return mynet.daemonAlert(data.uciRes.error);
 		const navSec = uci.get('luci', 'mynet_nav');
 		const isShown = key => !!(navSec && String(uci.get('luci', 'mynet_nav', key) || '0') === '1');
 
@@ -124,21 +126,30 @@ return view.extend({
 		const saveBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, function(ev) {
+				const changed = items.filter(item => !!controls[item.key].checked !== item.shown);
+				if (!changed.length) {
+					mynet.notify(_('No changes to save.'), 'info');
+					return;
+				}
 				return mynet.withBusy(ev.currentTarget, () => {
 					if (!uci.get('luci', 'mynet_nav'))
 						uci.add('luci', 'mynet_nav', 'mynet_nav');
-					items.forEach(item => {
+					changed.forEach(item => {
 						uci.set('luci', 'mynet_nav', item.key, controls[item.key].checked ? '1' : '0');
 					});
 					return uci.save()
-						.then(() => uci.apply())
-						.then(() => {
+						.then(() => uci.changes())
+						.then(changes => {
+							ui.changes.renderChangeIndicator(changes);
 							if (ui.menu && typeof ui.menu.flushCache === 'function')
 								ui.menu.flushCache();
-							mynet.notify(_('Plugin navigation settings saved.'), 'info');
-							if (typeof window !== 'undefined' && window.location && typeof window.location.reload === 'function') {
-								setTimeout(function() { window.location.reload(); }, 300);
-							}
+							// LuCI applies the entire session. Keep unrelated edits for explicit review.
+							const pending = Object.keys(changes).filter(key => changes[key].length);
+							if (!pending.length)
+								return;
+							if (pending.some(key => key !== 'luci' || changes[key].some(row => row[1] !== 'mynet_nav')))
+								return ui.changes.displayChanges();
+							return ui.changes.apply(true);
 						})
 						.catch(err => {
 							mynet.notify(mynet.formatError(err), 'error');
@@ -158,7 +169,7 @@ return view.extend({
 
 	render: function(data) {
 		this._container = E('div', {}, this.buildContent(data));
-		return E('div', { 'class': 'cbi-map' }, [
+		return E('div', { 'class': 'cbi-map mn-page' }, [
 			E('h2', {}, _('MyNet Plugins')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Manage plugin tab visibility in the top navigation bar and inspect live plugin status.')),
 			this._container

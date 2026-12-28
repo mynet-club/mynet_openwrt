@@ -44,10 +44,16 @@ resolve_version() {
 do_build() {
     command -v go >/dev/null || die "缺少 go"
     [ -d "$AGENT_DIR" ] || die "找不到 mynet_agent: $AGENT_DIR"
-    local ver ldflags tags_arg=()
+    local ver ldflags channel_flags tags_arg=()
     ver="$(resolve_version)"
     ldflags="-X github.com/mynet-club/mynet_agent/shared/utils.AppVersion=$ver"
     ldflags="$ldflags -X github.com/mynet-club/mynet_agent/mynet.Version=$ver"
+    # Use the Agent's distribution channel and notification policy, just as
+    # the SDK build does. A local beta must not default to silent stable.
+    channel_flags="$(bash "$AGENT_DIR/scripts/release-channel.sh" "$ver")" || die "无法解析 Agent 版本 $ver"
+    channel_flags="$(printf '%s\n' "$channel_flags" | sed -n 's/^flags=//p')"
+    [ -n "$channel_flags" ] || die "缺少 Agent 更新渠道参数"
+    ldflags="$ldflags $channel_flags"
     [ "$EMBED" = "1" ] && tags_arg=(-tags embed)
     local gomips_env=()
     case "$GOARCH" in mips*|mips64*) gomips_env=(GOMIPS="$GOMIPS") ;; esac
@@ -83,25 +89,35 @@ do_install() {
     log "mynetd/mynet + procd init 已安装"
 }
 
-do_luci() {
+do_luci() (
     ssh "${SSH_OPTS[@]}" "$ROUTER" true 2>/dev/null || die "SSH 不可达"
-    local R="$ROUTER" SRC="$OPENWRT_DIR"
+    local R="$ROUTER" SRC="$OPENWRT_DIR" stage
+    stage="$(mktemp -d)"
+    trap 'rm -rf "$stage"' EXIT
+    python3 "$SRC/tools/stage_luci.py" "$stage"
     log "同步纯 LuCI JS View + rpcd ucode 桥"
     ssh "${SSH_OPTS[@]}" "$R" 'mkdir -p \
         /www/luci-static/resources/mynet/css \
         /www/luci-static/resources/view/mynet \
         /usr/share/rpcd/ucode \
         /usr/share/luci/menu.d \
+        /usr/share/ucitrack /usr/libexec \
         /usr/share/rpcd/acl.d'
-    scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/mynet/rpc.js" "$R:/www/luci-static/resources/mynet/"
+    scp -q "${SSH_OPTS[@]}" "$stage/www/luci-static/resources/mynet/"rpc_*.js "$R:/www/luci-static/resources/mynet/"
     scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/mynet/css/"* "$R:/www/luci-static/resources/mynet/css/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/htdocs/luci-static/resources/view/mynet/"*.js "$R:/www/luci-static/resources/view/mynet/"
+    scp -q "${SSH_OPTS[@]}" "$stage/www/luci-static/resources/view/mynet/"*.js "$R:/www/luci-static/resources/view/mynet/"
     scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/rpcd/ucode/mynet.uc" "$R:/usr/share/rpcd/ucode/"
-    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/luci/menu.d/luci-app-mynet.json" "$R:/usr/share/luci/menu.d/"
     scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/rpcd/acl.d/luci-app-mynet.json" "$R:/usr/share/rpcd/acl.d/"
-    ssh "${SSH_OPTS[@]}" "$R" 'rm -rf /tmp/luci-* && /etc/init.d/rpcd reload'
+    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/share/ucitrack/luci-app-mynet.json" "$R:/usr/share/ucitrack/"
+    scp -q "${SSH_OPTS[@]}" "$SRC/root/usr/libexec/mynet-luci-index" "$R:/usr/libexec/"
+    scp -q "${SSH_OPTS[@]}" "$stage/usr/share/luci/menu.d/luci-app-mynet.json" "$R:/usr/share/luci/menu.d/luci-app-mynet.json.new"
+    ssh "${SSH_OPTS[@]}" "$R" 'set -e
+        mv /usr/share/luci/menu.d/luci-app-mynet.json.new /usr/share/luci/menu.d/luci-app-mynet.json
+        chmod 755 /usr/libexec/mynet-luci-index
+        [ ! -x /etc/init.d/ucitrack ] || /etc/init.d/ucitrack reload
+        /usr/libexec/mynet-luci-index && /etc/init.d/rpcd reload'
     log "LuCI JS View + rpcd ucode 桥已同步"
-}
+)
 
 do_smoke() {
     ssh "${SSH_OPTS[@]}" "$ROUTER" true 2>/dev/null || die "SSH 不可达"

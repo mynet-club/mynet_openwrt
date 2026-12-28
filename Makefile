@@ -47,13 +47,8 @@ define Build/Compile
 endef
 
 define Package/luci-app-mynet/install
-	# --- LuCI JS Views & shared RPC module ---
-	$(INSTALL_DIR) $(1)/www/luci-static/resources/mynet
-	$(INSTALL_DATA) ./htdocs/luci-static/resources/mynet/rpc.js \
-		$(1)/www/luci-static/resources/mynet/
-	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/mynet
-	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/mynet/*.js \
-		$(1)/www/luci-static/resources/view/mynet/
+	# Pin the view and shared module URLs together, including the menu.d targets.
+	python3 "$(CURDIR)/tools/stage_luci.py" "$(1)"
 
 	# --- Static CSS ---
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/mynet/css
@@ -108,10 +103,10 @@ define Package/luci-app-mynet/install
 	$(INSTALL_DIR) $(1)/etc/mynet/logs
 	$(INSTALL_DIR) $(1)/etc/mynet/driver/gnb
 
-	# --- LuCI menu.d (ucode-based LuCI JS view registration) ---
-	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
-	$(INSTALL_DATA) ./root/usr/share/luci/menu.d/luci-app-mynet.json \
-		$(1)/usr/share/luci/menu.d/
+	# --- LuCI navigation cache invalidation ---
+	$(INSTALL_DIR) $(1)/usr/share/ucitrack $(1)/usr/libexec
+	$(INSTALL_DATA) ./root/usr/share/ucitrack/luci-app-mynet.json $(1)/usr/share/ucitrack/
+	$(INSTALL_BIN) ./root/usr/libexec/mynet-luci-index $(1)/usr/libexec/
 
 	# --- rpcd ACL ---
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
@@ -147,6 +142,7 @@ if ! uci -q get luci.mynet_nav >/dev/null 2>&1; then
 		commit luci
 	EOF
 fi
+[ ! -x /etc/init.d/ucitrack ] || /etc/init.d/ucitrack reload
 rm -rf /tmp/luci-*
 touch -c /www/luci-static/resources/view/mynet/*.js /www/luci-static/resources/mynet/*.js 2>/dev/null || true
 /etc/init.d/rpcd restart 2>/dev/null || true
@@ -161,6 +157,13 @@ if [ -f /etc/crontabs/root ]; then
     sed -i '/mynet-heartbeat/d' /etc/crontabs/root
     /etc/init.d/cron reload 2>/dev/null || true
 fi
+exit 0
+endef
+
+define Package/luci-app-mynet/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ ! -x /etc/init.d/ucitrack ] || /etc/init.d/ucitrack reload
 exit 0
 endef
 

@@ -1057,14 +1057,6 @@ msgid "Checks file integrity, runtime status and GNB logs for node"
 msgstr ""
 
 #: view/mynet/*.htm
-msgid "Click "Download Config" for each remote device and extract the tar.gz"
-msgstr ""
-
-#: view/mynet/*.htm
-msgid "Click "Start GNB" above to start the local node"
-msgstr ""
-
-#: view/mynet/*.htm
 msgid "Detail"
 msgstr ""
 
@@ -1141,8 +1133,7 @@ msgid "No forwarding rules configured"
 msgstr ""
 
 #: view/mynet/*.htm
-msgid "Offline mode lets you create a private GNB network without a MyNet account.
-            Generate nodes locally, pick one for this router, and download configs for other devices."
+msgid "Offline mode lets you create a private GNB network without a MyNet account.\n            Generate nodes locally, pick one for this router, and download configs for other devices."
 msgstr ""
 
 #: view/mynet/*.htm
@@ -1778,7 +1769,7 @@ msgid "Disable Proxy"
 msgstr ""
 
 #: htdocs/luci-static/resources/view/mynet/
-msgid "Invalid JSON in proxy policy: "
+msgid "Invalid policy JSON. Check the syntax and retry."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/mynet/
@@ -2427,4 +2418,205 @@ msgstr ""
 
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Does not affect LAN transparent gateway forwarding; only prevents writing policy back to cloud."
+msgstr ""
+
+msgid "Confirm the active node before changing keys."
+msgstr ""
+
+msgid "Device status"
+msgstr ""
+
+msgid "Enter a gateway or device to add a route."
+msgstr ""
+
+msgid "Enter a positive whole number within the field limit. Zero or blank cannot clear a saved value."
+msgstr ""
+
+msgid "Enter the private key to import. The public key is optional."
+msgstr ""
+
+msgid "Gateway DNS settings are unavailable. Refresh before editing DNS."
+msgstr ""
+
+msgid "Gateway DNS was saved, but the proxy policy failed. "
+msgstr ""
+
+msgid "Installation required"
+msgstr ""
+
+msgid "No changes to save."
+msgstr ""
+
+msgid "One-Click Connect refreshes the active configuration. Apply & Start uses the downloaded bundle."
+msgstr ""
+
+msgid "One-Click Connect will bind the selected node, download its configuration and start the tunnel."
+msgstr ""
+
+msgid "Private key hex (required for import)"
+msgstr ""
+
+msgid "Ready to start"
+msgstr ""
+
+msgid "Select a node"
+msgstr ""
+
+msgid "Select a tenant and node to connect."
+msgstr ""
+
+msgid "Some changes were saved. Reloading the current settings. "
+msgstr ""
+
+msgid "System routes cannot be changed here."
+msgstr ""
+
+msgid "The running node differs from the active profile. Refresh before making changes."
+msgstr ""
+
+msgid "Unable to load the node list."
+msgstr ""
+
+msgid "Unmanaged"
+msgstr ""
+
+msgid "This action may interrupt the current tunnel. Continue?"
+msgstr ""
+
+msgid "The requested mynetd endpoint was not found (HTTP 404). Check the installed MyNet Agent version."
+msgstr ""
+
+msgid "Bridge down"
+msgstr ""
+
+msgid "Cloud devices are unavailable. Showing configured exits only."
+msgstr ""
+
+msgid "Cloud devices are unavailable. Showing locally observed peers only."
+msgstr ""
+
+msgid "Disconnecting"
+msgstr ""
+
+msgid "Lease expired"
+msgstr ""
+
+msgid "No recent heartbeat"
+msgstr ""
+
+msgid "Pairing rejected"
+msgstr ""
+
+msgid "Running mynetd version"
+msgstr ""
+
+msgid "Session expired"
+msgstr ""
+
+msgid "Sign in again to load cloud devices. Local tunnel status is shown below."
+msgstr ""
+
+msgid "TCP accelerated"
+msgstr ""
+
+msgid "UDP fallback"
+msgstr ""
+
+msgid "Unable to verify updates. Check the package index and retry."
+msgstr ""
+
+msgid "Waiting for pairing"
+msgstr ""
+
+msgid "Your account session expired. Sign in again without removing the current node binding."
+msgstr ""
+
+msgid "Your session expired. Showing locally observed peers only."
+msgstr ""
+
+msgid "Search name, ID or virtual IP"
+msgstr ""
+
+msgid "No matching nodes."
+msgstr ""
+
+msgid "Search destination, gateway or device"
+msgstr ""
+
+msgid "Reapply system routes and firewall rules? Active connections may be interrupted."
+msgstr ""
+
+msgid "Add UTC peer"
+msgstr ""
+
+msgid "Cannot retry a peer selected for disconnection."
+msgstr ""
+
+msgid "Cloud nodes"
+msgstr ""
+
+msgid "Tunnel reachable"
+msgstr ""
+
+msgid "Tunnel heartbeats confirm the link. Internet forwarding depends on each exit."
+msgstr ""
+
+msgid "Package indexes"
+msgstr ""
+
+msgid "Signature verified"
+msgstr ""
+
+msgid "Installation type"
+msgstr ""
+
+msgid "Legacy installation without a v2 receipt"
+msgstr ""
+
+msgid "Updates were found, but this installation has no compatible upgrade plan. Automatic installation is unavailable."
+msgstr ""
+
+msgid "Connection is observed locally. Device status comes from the cloud."
+msgstr ""
+
+msgid "Discard unsaved changes and reload?"
+msgstr ""
+
+msgid "Exit health"
+msgstr ""
+
+msgid "Include locally observed peers"
+msgstr ""
+
+msgid "Local observation"
+msgstr ""
+
+msgid "Pair a peer"
+msgstr ""
+
+msgid "Receive time unavailable"
+msgstr ""
+
+msgid "Retry pairing"
+msgstr ""
+
+msgid "Saving submits a pairing request. TCP acceleration requires a valid lease and a working bridge."
+msgstr ""
+
+msgid "Select a peer to add or retry"
+msgstr ""
+
+msgid "Selected exits"
+msgstr ""
+
+msgid "Some exits have no probe data."
+msgstr ""
+
+msgid "Submit this UTC pairing request and save the current changes?"
+msgstr ""
+
+msgid "The tunnel reports no receive time. A direct link alone cannot confirm exit availability."
+msgstr ""
+
+msgid "UTC settings saved. Check the runtime status for each peer."
 msgstr ""

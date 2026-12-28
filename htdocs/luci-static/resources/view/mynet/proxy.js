@@ -141,6 +141,8 @@ function buildLocalBase(rawLocal, pluginExits) {
 		if (copy.role === 'server')
 			copy.enabled = false;
 		copy.role = 'client';
+		if (!copy.exits || !copy.exits.length)
+			copy.exits = cloneJson(pluginExits);
 		delete copy.acl;
 		return copy;
 	}
@@ -166,14 +168,16 @@ return view.extend({
 			mynet.cachedSafe('peer-names', mynet.raw.peerNames, 60000, opts),
 			mynet.cachedSafe('cloud-nodes', mynet.raw.cloudNodes, 60000, opts),
 			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
-			gwDnsPromise
+			gwDnsPromise,
+			mynet.cachedSafe('experience-state', mynet.raw.experienceState, 5000, opts)
 		]).then(function(r) {
 			return {
 				proxy: r[0],
 				peerNames: r[1],
 				cloudNodes: r[2],
 				identity: r[3],
-				gwDns: r[4]
+				gwDns: r[4],
+				exp: r[5]
 			};
 		});
 	},
@@ -238,6 +242,9 @@ return view.extend({
 
 		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
 		const selfNodeId = String(id.node_id || '');
+		const exp = data.exp && data.exp.ok ? data.exp.data || {} : {};
+		// Observed IPs are hints for display only. Never persist them into the exit policy.
+		const observedIps = mynet.observedPeerIps(id, exp);
 
 		const existingLocalExitMap = {};
 		localExits.forEach(e => {
@@ -280,21 +287,42 @@ return view.extend({
 		const enabledExits = effActiveExits
 			.filter(e => e && e.enabled !== false && e.node_id)
 			.slice()
-			.sort((a, b) => (a.order || 999) - (b.order || 999));
+			.sort((a, b) => (a.order || 0) - (b.order || 0) || (b.weight || 10) - (a.weight || 10));
 
+		const runtime = proxyWrap.exit_runtime && proxyWrap.exit_runtime.summary;
+		const entries = runtime && Array.isArray(runtime.entries) ? runtime.entries : [];
+		const probeFor = id => entries.find(row => row && String(row.node_id) === String(id));
+		const probes = enabledExits.map(e => probeFor(e.node_id));
+		const confirmed = probes.filter(p => p && p.reachable === true).length;
+		const missingTime = probes.filter(p => p && p.error === 'no lastping').length;
 		const activeExitsNode = enabledExits.length
 			? E('div', { 'class': 'mn-stack' }, enabledExits.map(e => {
 				const eid = String(e.node_id);
 				const recovery = exitRecoveryLabel(proxyWrap, eid);
 				const ename = recovery ? (nodeNameById[eid] || eid) + ' · ' + recovery : (nodeNameById[eid] || '');
-				const eip = mynet.formatIp(e.via || nodeIpById[eid] || '');
-				return mynet.nodeDisplay(ename, eid, eip);
+				const eip = mynet.formatIp(e.via || nodeIpById[eid] || observedIps[eid] || '');
+				const probe = probeFor(eid);
+				const share = probe && probe.effective_weight_share;
+				const active = probe && probe.active_tier === true && probe.reachable === true;
+				const info = probe && probe.reachable === false && probe.error === 'no lastping'
+					? _('Receive time unavailable')
+					: active && Number.isFinite(share) && share >= 0 && share <= 1
+					? _('Estimated share') + ' ' + Math.round(share * 100) + '%'
+					: active ? _('Active') : probe && probe.reachable === true ? _('Standby')
+					: probe && probe.reachable === false ? _('Unreachable') : _('Not monitored');
+				return E('div', { 'class': 'mn-inline' }, [mynet.nodeDisplay(ename, eid, eip),
+					mynet.badge('L' + (e.order || 0) + ' · W' + (e.weight || 10), 'info'),
+					probe && probe.link === 'direct' ? mynet.badge(_('Direct'), 'info')
+						: probe && probe.link === 'relay' ? mynet.badge(_('Relay'), 'info') : '',
+					mynet.badge(info, active ? 'ok' : probe && probe.reachable === false ? 'warn' : 'muted')]);
 			}))
 			: E('span', { 'class': 'mn-muted' }, _('None selected'));
 
 		const syncBadge = effective.local_only
 			? mynet.badge(_('Local Config Only'), 'info')
-			: (wbStatus.dirty ? mynet.badge(_('Pending Cloud Sync'), 'warn') : mynet.badge(_('Synced'), 'ok'));
+			: wbStatus.dirty ? mynet.badge(_('Pending Cloud Sync'), 'warn')
+			: mynet.sessionExpired(exp.wizard, data.cloudNodes) ? mynet.badge(_('Session expired'), 'warn')
+			: mynet.badge(_('Synced'), 'ok');
 
 		const summaryRows = [
 			[_('Status'), E('span', { 'class': 'mn-inline' }, [
@@ -310,7 +338,20 @@ return view.extend({
 
 		if (effEnabled && effRole !== 'server') {
 			summaryRows.push([_('Traffic Routing Mode'), routingModeLabel(effRoutingMode)]);
-			summaryRows.push([_('Active Exits'), activeExitsNode]);
+			summaryRows.push([_('Configured exits'), activeExitsNode]);
+			if (enabledExits.length) {
+				const hints = [
+					mynet.badge(_('Tunnel reachable') + ' ' + confirmed + ' / ' + enabledExits.length,
+						confirmed ? 'ok' : 'warn')
+				];
+				if (missingTime)
+					hints.push(E('span', {}, _('The tunnel reports no receive time. A direct link alone cannot confirm exit availability.')));
+				else if (probes.some(p => !p || typeof p.reachable !== 'boolean'))
+					hints.push(E('span', {}, _('Some exits have no probe data.')));
+				else if (confirmed)
+					hints.push(E('span', {}, _('Tunnel heartbeats confirm the link. Internet forwarding depends on each exit.')));
+				summaryRows.push([_('Exit health'), E('span', { 'class': 'mn-inline' }, hints)]);
+			}
 		}
 		if (gwChainSummary) {
 			summaryRows.push([_('DNS Chain'), mynet.mono(gwChainSummary)]);
@@ -318,7 +359,7 @@ return view.extend({
 		const lastErrStr = wbStatus.last_error ? String(wbStatus.last_error) : '';
 		summaryRows.push([_('Cloud Sync'), E('span', { 'class': 'mn-inline' }, [
 			syncBadge,
-			lastErrStr ? E('span', { 'class': 'mn-warn-text' }, lastErrStr) : ''
+			lastErrStr ? E('span', { 'class': 'mn-warn-text' }, [lastErrStr]) : ''
 		])]);
 
 		const routingModeSel = E('select', { 'class': 'cbi-input-select' }, [
@@ -334,7 +375,7 @@ return view.extend({
 		const localOnlyChk = E('input', { type: 'checkbox', checked: localOnly ? 'checked' : null });
 
 		const exitControls = [];
-		const otherRowEls = [];
+		const selectedCount = E('span', { 'class': 'mn-muted', 'aria-live': 'polite', id: 'mn-exit-count' });
 		const emptyExitRow = mynet.emptyRow(5, _('No proxy-capable exit nodes found in cloud inventory.'));
 		const exitRows = [
 			E('div', { 'class': 'tr table-titles' }, [
@@ -348,19 +389,21 @@ return view.extend({
 		allCandidates.forEach((cand, idx) => {
 			const prev = existingLocalExitMap[cand.node_id];
 			const isChecked = !!(prev && prev.enabled !== false);
-			const initOrder = String(prev && prev.order != null ? prev.order : (idx + 1));
+			const initOrder = String(prev ? (prev.order || 0) : Math.min(idx, 99));
 			const initWeight = String(prev && prev.weight > 0 ? prev.weight : 10);
-			const exitIp = mynet.formatIp(cand.via || (prev && prev.via) || '');
-			const chk = E('input', { type: 'checkbox', checked: isChecked ? 'checked' : null });
+			const configuredIp = mynet.formatIp(cand.via || (prev && prev.via) || '');
+			const exitIp = configuredIp || observedIps[cand.node_id] || '';
+			const exitLabel = mynet.nodeOptionLabel(cand.name, cand.node_id, exitIp);
+			const chk = E('input', { type: 'checkbox', 'aria-label': _('Select') + ' ' + exitLabel, checked: isChecked ? 'checked' : null });
 			const orderInput = E('input', {
-				type: 'number',
+				type: 'number', 'aria-label': _('Order') + ' · ' + exitLabel,
 				min: '0',
 				max: '99',
 				'class': 'cbi-input-text mn-num-input',
 				value: initOrder
 			});
 			const weightInput = E('input', {
-				type: 'number',
+				type: 'number', 'aria-label': _('Weight') + ' · ' + exitLabel,
 				min: '1',
 				max: '100',
 				'class': 'cbi-input-text mn-num-input',
@@ -378,7 +421,7 @@ return view.extend({
 			]);
 			exitControls.push({
 				node_id: cand.node_id,
-				via: exitIp,
+				via: configuredIp,
 				capable: cand.capable,
 				initChecked: isChecked,
 				initOrder: initOrder,
@@ -388,24 +431,32 @@ return view.extend({
 				weightInput: weightInput,
 				rowEl: rowEl
 			});
-			if (!cand.capable)
-				otherRowEls.push(rowEl);
 			exitRows.push(rowEl);
 		});
-		const syncEmptyExitRow = () => {
-			const hasVisible = capableCandidates.length > 0 || (this._showAllExitCandidates && otherCandidates.length > 0);
-			emptyExitRow.style.display = hasVisible ? 'none' : '';
+		const syncExitRows = () => {
+			// Collapsing optional candidates must never hide a selection that
+			// will be submitted on save.
+			let visible = 0, checked = 0;
+			exitControls.forEach(item => {
+				const show = item.capable || item.chk.checked || this._showAllExitCandidates;
+				item.rowEl.style.display = show ? '' : 'none';
+				item.orderInput.disabled = !item.chk.checked;
+				item.weightInput.disabled = !item.chk.checked;
+				if (show) visible++;
+				if (item.chk.checked) checked++;
+			});
+			emptyExitRow.style.display = visible ? 'none' : '';
+			selectedCount.textContent = _('Selected exits') + ' ' + checked + ' / 8';
 		};
-		syncEmptyExitRow();
+		syncExitRows();
 		exitRows.push(emptyExitRow);
 
 		const showAllChk = E('input', {
-			type: 'checkbox',
+			type: 'checkbox', id: 'mn-show-exits',
 			checked: this._showAllExitCandidates ? 'checked' : null,
 			change: ev => {
 				this._showAllExitCandidates = !!ev.currentTarget.checked;
-				otherRowEls.forEach(r => { r.style.display = this._showAllExitCandidates ? '' : 'none'; });
-				syncEmptyExitRow();
+				syncExitRows();
 			}
 		});
 
@@ -510,6 +561,9 @@ return view.extend({
 			gwListenRow.style.display = isTakeover ? '' : 'none';
 		};
 		updateDnsRows();
+		if (!gwDnsWrap)
+			[gwDnsModeSel, gwUpstreamModeSel, gwDirectInput, gwCleanInput, gwUnifiedInput, gwListenInput]
+				.forEach(el => { el.disabled = true; });
 
 		const clientConfigBlock = E('div', {}, [
 			E('div', { 'class': 'cbi-value' }, [
@@ -518,7 +572,10 @@ return view.extend({
 			]),
 			mynet.groupTitle(_('Exit Nodes')),
 			E('div', { 'class': 'mn-toolbar' }, [
-				E('span', { 'class': 'cbi-section-descr' }, _('Filtered to cloud nodes with gateway/proxy exit capability.')),
+				E('span', { 'class': 'cbi-section-descr' }, data.cloudNodes && !data.cloudNodes.ok
+					? _('Cloud devices are unavailable. Showing configured exits only.')
+					: _('Filtered to cloud nodes with gateway/proxy exit capability.')),
+				selectedCount,
 				otherCandidates.length
 					? E('label', { 'class': 'mn-check-label mn-muted' }, [
 						showAllChk,
@@ -528,6 +585,7 @@ return view.extend({
 			]),
 			mynet.tableWrap(exitRows),
 			mynet.groupTitle(_('Gateway DNS & Bypass')),
+			!gwDnsWrap ? E('div', { 'class': 'alert-message warning' }, _('Gateway DNS settings are unavailable. Refresh before editing DNS.')) : '',
 			E('div', { 'class': 'cbi-value' }, [
 				E('label', { 'class': 'cbi-value-title' }, _('DNS Takeover Mode')),
 				E('div', { 'class': 'cbi-value-field' }, [gwDnsModeSel, gwDnsModeDescEl])
@@ -597,8 +655,10 @@ return view.extend({
 			exits: exitControls.map(it => ({
 				id: it.node_id,
 				c: !!it.chk.checked,
-				o: String(it.orderInput.value || ''),
-				w: String(it.weightInput.value || '')
+				// Disabled exits keep their stored settings. Ignore any draft
+				// priority/weight when comparing against the saved policy.
+				o: it.chk.checked ? String(it.orderInput.value || '') : null,
+				w: it.chk.checked ? String(it.weightInput.value || '') : null
 			})),
 			gwDns: serializeGwDnsState(),
 			hijack: hijackSel.value,
@@ -637,6 +697,7 @@ return view.extend({
 				dohSel.value = localDoh;
 				localOnlyChk.checked = localOnly;
 				updateDnsRows();
+				syncExitRows();
 				updateDirtyState();
 			}
 		}, _('Reset Changes'));
@@ -679,6 +740,7 @@ return view.extend({
 		bindDirty(dohSel);
 		exitControls.forEach(it => {
 			bindDirty(it.chk, () => {
+				syncExitRows();
 				if (it.rowEl)
 					it.rowEl.className = it.chk.checked ? 'tr mn-row-active' : 'tr';
 			});
@@ -702,9 +764,19 @@ return view.extend({
 			click: ui.createHandlerFn(this, function(ev) {
 				if (isSaving)
 					return null;
+				if (serializeFormState() === baselineSnapshot) {
+					mynet.notify(_('No changes to save.'), 'info');
+					return;
+				}
 				const enabled = !!enabledChk.checked;
 				const rm = routingModeToFields(routingModeSel.value);
 
+				const checked = exitControls.filter(item => item.chk.checked);
+				const invalid = (value, min, max) => !/^\d+$/.test(value) || Number(value) < min || Number(value) > max;
+				if (checked.length > 8 || checked.some(item => invalid(item.weightInput.value, 1, 100) || invalid(item.orderInput.value, 0, 99))) {
+					mynet.notify(_('Use up to 8 exits, order 0–99 and weight 1–100.'), 'warning');
+					return null;
+				}
 				const exits = [];
 				// Keep original order and metadata when editing unrelated fields.
 				const controls = new Map(exitControls.map(item => [item.node_id, item]));
@@ -723,8 +795,10 @@ return view.extend({
 						exits.push(cloneJson(prevEntry));
 						return;
 					}
-					if (!item.chk.checked)
+					if (!item.chk.checked) {
+						if (prevEntry) exits.push(Object.assign({}, prevEntry, { enabled: false }));
 						return;
+					}
 					const w = Math.max(1, Math.min(100, parseInt(item.weightInput.value, 10) || 10));
 					const o = Math.max(0, Math.min(99, parseInt(item.orderInput.value, 10) || 0));
 					const entry = Object.assign({}, prevEntry ? cloneJson(prevEntry) : {}, {
@@ -733,7 +807,7 @@ return view.extend({
 						order: o,
 						enabled: true
 					});
-					if (item.via)
+					if (item.via && !entry.via)
 						entry.via = item.via;
 					exits.push(entry);
 				});
@@ -777,14 +851,17 @@ return view.extend({
 				isSaving = true;
 				updateDirtyState();
 				return mynet.withBusy(ev.currentTarget, () => {
-					const preStep = (gwDnsDirty && typeof mynet.proxyGatewayDnsSet === 'function')
-						? mynet.proxyGatewayDnsSet(gwPayload)
-						: Promise.resolve();
-					return preStep.then(() => mynet.proxySet(nextPolicy)).then(res => {
+					let dnsApplied = false;
+					const preStep = gwDnsDirty ? mynet.proxyGatewayDnsSet(gwPayload) : Promise.resolve();
+					return preStep.then(() => {
+						dnsApplied = gwDnsDirty;
+						return mynet.proxySet(nextPolicy);
+					}).then(res => {
 						notifySaveResult(res, nextPolicy.local_only, _('Proxy policy applied.'));
 						return this.refresh({ force: true });
-					}).catch(err => {
-						mynet.notify(mynet.formatError(err), 'error');
+					}, err => {
+						const prefix = dnsApplied ? _('Gateway DNS was saved, but the proxy policy failed. ') : '';
+						mynet.notify(prefix + mynet.formatError(err), 'error');
 					});
 				}).finally(() => {
 					isSaving = false;
@@ -801,7 +878,18 @@ return view.extend({
 		const proxyArea = E('textarea', {
 			rows: 8,
 			'class': 'cbi-input-textarea mn-code-area'
-		}, JSON.stringify(localBase, null, 2));
+		}, [JSON.stringify(localBase, null, 2)]);
+		const initialJson = proxyArea.value;
+		const refreshBtn = E('button', {
+			type: 'button', 'class': 'btn cbi-button cbi-button-neutral',
+			click: ui.createHandlerFn(this, function() {
+				if (isSaving) return;
+				if (serializeFormState() === baselineSnapshot && proxyArea.value === initialJson)
+					return this.refresh({ force: true });
+				return mynet.confirmAction(_('Refresh'), _('Discard unsaved changes and reload?'), _('Refresh'))
+					.then(ok => ok && !isSaving ? this.refresh({ force: true }) : null);
+			})
+		}, _('Refresh'));
 		const saveJsonBtn = E('button', {
 			type: 'button',
 			'class': 'btn cbi-button cbi-button-neutral',
@@ -811,11 +899,14 @@ return view.extend({
 				let parsed;
 				try {
 					parsed = JSON.parse(proxyArea.value);
-					if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
-						(parsed.role != null && parsed.role !== 'client') || parsed.acl != null)
-						throw new Error(_('Only local client settings can be saved here.'));
 				} catch (e) {
-					mynet.notify(_('Invalid JSON in proxy policy: ') + e.message, 'error');
+					// Browser parser errors can echo fragments of a pasted policy.
+					mynet.notify(_('Invalid policy JSON. Check the syntax and retry.'), 'error');
+					return;
+				}
+				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) ||
+					(parsed.role != null && parsed.role !== 'client') || parsed.acl != null) {
+					mynet.notify(_('Only local client settings can be saved here.'), 'error');
 					return;
 				}
 				const btn = ev.currentTarget;
@@ -854,12 +945,15 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('div', { 'class': 'mn-card-body' }, [
+				E('div', { 'class': 'mn-toolbar' }, [
+					mynet.groupTitle(_('Runtime Status'), true), refreshBtn
+				]),
 				mynet.kvTable(summaryRows),
 				proxyFormWrap,
 				E('details', { 'class': 'mn-details' }, [
 					E('summary', { 'class': 'mn-summary' }, _('Advanced: Raw Policy JSON')),
 					E('div', { 'class': 'mn-details-body' }, [
-						proxyWrap.describe ? E('div', { 'class': 'mn-muted mn-mono mn-gap-bottom' }, String(proxyWrap.describe)) : '',
+						proxyWrap.describe ? E('div', { 'class': 'mn-muted mn-mono mn-gap-bottom' }, [String(proxyWrap.describe)]) : '',
 						E('div', { 'class': 'cbi-section-descr' }, _('Edits local router policy JSON directly. Cloud-managed exit permissions are not included here.')),
 						proxyArea,
 						mynet.actionBar([saveJsonBtn], true)
@@ -871,7 +965,7 @@ return view.extend({
 
 	render: function(data) {
 		this._container = E('div', {}, this.buildContent(data));
-		return E('div', { 'class': 'cbi-map' }, [
+		return E('div', { 'class': 'cbi-map mn-page' }, [
 			E('h2', {}, _('MyNet Proxy Split-Routing')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Configure traffic routing, remote exits and DNS for this router.')),
 			this._container

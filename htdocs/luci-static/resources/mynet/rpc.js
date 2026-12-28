@@ -69,7 +69,7 @@ function ensureStyles() {
 	const baseHref = (typeof L !== 'undefined' && typeof L.resource === 'function')
 		? L.resource('mynet/css/mynet.css')
 		: '/luci-static/resources/mynet/css/mynet.css';
-	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=2.2.0-r101';
+	const href = baseHref + (baseHref.indexOf('?') >= 0 ? '&' : '?') + 'v=883fcf28';
 	const link = document.createElement('link');
 	link.id = 'mynet-theme-css';
 	link.rel = 'stylesheet';
@@ -110,12 +110,12 @@ const raw = {
 	connect:            declare('connect'),
 	apply:              declare('apply', ['start']),
 	keys:               declare('keys', ['generate', 'private_hex', 'public_hex', 'node_id', 'vpn_type']),
-	active:             declare('active', ['tenant', 'node', 'setup_only', 'vpn_type']),
+	active:             declare('active', ['tenant', 'node', 'setup_only', 'vpn_type', 'connect']),
 	prepare:            declare('prepare'),
 	switchNode:         declare('switch-node', ['node_id']),
 	proxySet:           declare('proxy-set', ['policy']),
 	proxyGatewayDnsSet: declare('proxy-gateway-dns-set', ['config']),
-	service:            declare('service', ['action']),
+	service:            declare('service', ['action', 'driver']),
 	daemonService:      declare('daemon-service', ['action']),
 	routeApply:         declare('route-apply'),
 	remoteMonitorSet:   declare('remote-monitor-set', ['enabled']),
@@ -124,7 +124,7 @@ const raw = {
 	utcPairSet:         declare('utc-pair-set', ['peer_id', 'intent']),
 	utcRelayToggle:     declare('utc-relay-toggle', ['enabled']),
 	utcRelayConfig:     declare('utc-relay-config', ['listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override']),
-	upgradePlan:        declare('upgrade-plan', ['channel', 'package']),
+	upgradePlan:        declare('upgrade-plan', ['channel', 'package', 'background']),
 	upgradeStatus:      declare('upgrade-status'),
 	upgradeRun:         declare('upgrade-run', ['plan_id', 'generation', 'idempotency_key', 'channel', 'package', 'confirmed']),
 	upgradeRollback:    declare('upgrade-rollback', ['generation', 'idempotency_key', 'confirmed']),
@@ -135,6 +135,8 @@ const raw = {
 const CACHE_PREFIX = 'mynet_cache_v1:';
 const memCache = {};
 const inflight = {};
+// Older builds persisted raw driver configuration in the tab.
+invalidateCache(['runtime']);
 
 function cacheRead(key, ttlMs) {
 	const now = Date.now();
@@ -201,6 +203,8 @@ function formatError(res) {
 		return res;
 	if (res.message)
 		return String(res.message);
+	if (res.error === 'upstream' && res.status === 404 && !res.detail)
+		return _('The requested mynetd endpoint was not found (HTTP 404). Check the installed MyNet Agent version.');
 	const base = ERROR_TEXT[res.error] || res.error || _('Operation failed');
 	return res.detail ? (base + ' (' + String(res.detail) + ')') : base;
 }
@@ -224,10 +228,8 @@ function invoke(fn, ...args) {
 }
 
 function mutate(fn, ...args) {
-	return invoke(fn, ...args).then(function(res) {
-		invalidateCache();
-		return res;
-	});
+	// A timed-out operation may already have changed the active profile.
+	return invoke(fn, ...args).finally(() => invalidateCache());
 }
 
 function safe(fn, ...args) {
@@ -240,16 +242,21 @@ function safe(fn, ...args) {
 function cachedSafe(key, fn, ttlMs, opts) {
 	const force = !!(opts && opts.force);
 	const ttl = ttlMs != null ? ttlMs : 30000;
+	if (!force && inflight[key])
+		return inflight[key];
+	if (force)
+		invalidateCache([key]);
 	if (!force && ttl > 0) {
 		const hit = cacheRead(key, ttl);
 		if (hit !== undefined)
 			return Promise.resolve({ ok: true, data: hit, error: null });
 	}
-	if (!force && inflight[key])
-		return inflight[key];
 	const p = safe(fn).then(function(res) {
+		// A mutation or a newer refresh superseded this read.
+		if (inflight[key] !== p)
+			return res;
 		delete inflight[key];
-		if (res.ok)
+		if (res.ok && ttl > 0 && key !== 'runtime')
 			cacheWrite(key, res.data);
 		return res;
 	});
@@ -257,14 +264,15 @@ function cachedSafe(key, fn, ttlMs, opts) {
 	return p;
 }
 
+// LuCI treats a scalar string as HTML. Arrays append strings as text nodes.
 function notify(msg, type) {
 	const tone = type || 'info';
 	const timeout = tone === 'error' ? 6000 : 3500;
 	if (typeof ui.addTimeLimitedNotification === 'function') {
-		ui.addTimeLimitedNotification(null, E('p', String(msg)), timeout, tone);
+		ui.addTimeLimitedNotification(null, E('p', {}, [String(msg)]), timeout, tone);
 		return;
 	}
-	const node = ui.addNotification(null, E('p', String(msg)), tone);
+	const node = ui.addNotification(null, E('p', {}, [String(msg)]), tone);
 	if (node && typeof setTimeout === 'function') {
 		setTimeout(function() {
 			if (node.parentNode)
@@ -276,7 +284,7 @@ function notify(msg, type) {
 function confirmAction(title, message, confirmLabel, tone) {
 	return new Promise(function(resolve) {
 		if (typeof ui.showModal !== 'function') {
-			resolve(typeof confirm === 'function' ? !!confirm(String(title || '') + '\n' + String(message || '')) : true);
+			resolve(typeof confirm === 'function' && !!confirm(String(title || '') + '\n' + String(message || '')));
 			return;
 		}
 		let settled = false;
@@ -292,7 +300,7 @@ function confirmAction(title, message, confirmLabel, tone) {
 			? 'btn cbi-button cbi-button-reset'
 			: 'btn cbi-button cbi-button-action';
 		ui.showModal(String(title || _('Confirm')), [
-			E('p', { 'class': 'mn-modal-msg' }, String(message || '')),
+			E('p', { 'class': 'mn-modal-msg' }, [String(message || '')]),
 			E('div', { 'class': 'right mn-modal-actions' }, [
 				E('button', {
 					'class': 'btn cbi-button cbi-button-neutral',
@@ -301,20 +309,24 @@ function confirmAction(title, message, confirmLabel, tone) {
 				E('button', {
 					'class': btnClass,
 					click: function() { done(true); }
-				}, String(confirmLabel || _('OK')))
+				}, [String(confirmLabel || _('OK'))])
 			])
 		]);
 	});
 }
 
 function withBusy(btn, fn, busyLabel) {
+	if (btn && btn.mynetPending)
+		return Promise.resolve();
 	const origText = btn ? btn.textContent : '';
 	if (btn) {
+		btn.mynetPending = true;
 		btn.disabled = true;
 		btn.textContent = busyLabel || _('Working...');
 	}
 	return Promise.resolve().then(fn).finally(function() {
 		if (btn) {
+			delete btn.mynetPending;
 			btn.disabled = false;
 			btn.textContent = origText;
 		}
@@ -339,33 +351,66 @@ function formatBytes(n) {
 function badge(label, tone) {
 	const valid = ['ok', 'warn', 'err', 'info', 'muted'];
 	const cls = valid.indexOf(tone) >= 0 ? tone : 'info';
-	return E('span', { 'class': 'mn-badge mn-badge-' + cls }, String(label));
+	return E('span', { 'class': 'mn-badge mn-badge-' + cls }, [String(label)]);
 }
 
 function mono(text) {
 	const s = text == null ? '' : String(text).trim();
 	if (!s || s === '—')
 		return '—';
-	return E('span', { 'class': 'mn-mono' }, s);
+	return E('span', { 'class': 'mn-mono' }, [s]);
 }
 
 function kvTable(rows) {
 	return E('div', { 'class': 'table mn-kv' }, rows.map(function(row) {
 		return E('div', { 'class': 'tr' }, [
-			E('div', { 'class': 'td left mn-kv-key' }, row[0]),
-			E('div', { 'class': 'td left mn-kv-val' }, (row[1] == null || row[1] === '') ? '—' : row[1])
+			E('div', { 'class': 'td left mn-kv-key' }, [row[0]]),
+			E('div', { 'class': 'td left mn-kv-val' }, [(row[1] == null || row[1] === '') ? '—' : row[1]])
 		]);
 	}));
 }
 
 function tableWrap(rows) {
+	// Narrow LuCI themes hide column headings. Keep the translated label on each cell.
+	const header = rows[0].children;
+	for (let i = 1; i < rows.length; i++) {
+		const cells = rows[i].children;
+		for (let j = 0; j < cells.length && j < header.length; j++)
+			cells[j].setAttribute('data-mn-label', header[j].textContent);
+	}
 	return E('div', { 'class': 'mn-table-wrap' }, [
 		E('div', { 'class': 'table' }, rows)
 	]);
 }
 
+// Keep search local so a long peer or route list doesn't need an RPC per keystroke.
+function rowFilter(entries, empty, label, initial, onQuery, include) {
+	const count = E('span', { 'class': 'mn-muted mn-mono', 'aria-live': 'polite' });
+	const input = E('input', {
+		type: 'search', 'class': 'cbi-input-text', placeholder: label, 'aria-label': label,
+		value: initial || '', autocomplete: 'off',
+		input: ev => { onQuery(ev.currentTarget.value); update(); }
+	});
+	function update() {
+		const query = input.value.trim().toLowerCase();
+		let visible = 0, total = 0;
+		for (const item of entries) {
+			const eligible = !include || include(item);
+			if (eligible) total++;
+			const match = eligible && (!query || item.text.includes(query));
+			item.row.style.display = match ? '' : 'none';
+			if (match)
+				visible++;
+		}
+		empty.style.display = visible ? 'none' : '';
+		count.textContent = visible + ' / ' + total;
+	}
+	update();
+	return { update, element: E('div', { 'class': 'mn-search' }, [input, count]) };
+}
+
 function emptyRow(colCount, message) {
-	const cells = [E('div', { 'class': 'td left mn-empty' }, String(message || ''))];
+	const cells = [E('div', { 'class': 'td left mn-empty' }, [String(message || '')])];
 	for (let i = 1; i < colCount; i++)
 		cells.push(E('div', { 'class': 'td left' }, ''));
 	return E('div', { 'class': 'tr' }, cells);
@@ -441,6 +486,77 @@ function extractPeerNames(res) {
 	return res.data;
 }
 
+// A local profile can stay connected after its account session has expired.
+// The access token alone may renew, so check the refresh deadline or an actual rejection.
+function sessionExpired(wizard, nodes) {
+	const err = nodes && !nodes.ok && nodes.error;
+	const until = Date.parse((wizard && wizard.refresh_token_expires_at) || '');
+	return !!(err && err.code === 'session-rejected' && (!err.raw || err.raw.status !== 403)) ||
+		(Number.isFinite(until) && until > 0 && until <= Date.now());
+}
+
+function nodeDrivers(node) {
+	const value = node.vpn_type || node.driver;
+	const drivers = Array.isArray(value) ? value : (value ? [value] : ['gnb', 'wireguard']);
+	return drivers.map(d => String(d).toLowerCase()).filter(d => d === 'gnb' || d === 'wireguard');
+}
+
+// The node-status probe may describe GNB even on a WireGuard profile.
+// Never attach another observer's peers, interface or actions to the active node.
+function tunnelSnapshot(id, exp, metrics) {
+	const node = exp.node || {};
+	const wiz = exp.wizard || {};
+	const active = String(id.node_id || node.active_node_id || wiz.node_id || node.node_id || '');
+	const driver = String(id.driver || id.vpn_type || (wiz.identity && wiz.identity.driver) || node.driver || '').toLowerCase();
+	const mismatch = node.config_mismatch || [node.node_id, node.active_node_id].some(n => n && String(n) !== active);
+	const matches = !mismatch && (!node.driver || node.driver === driver);
+	// Older bridges return the CLI envelope, newer ones return the metrics directly.
+	if (typeof metrics.stdout === 'string') {
+		try { metrics = JSON.parse(metrics.stdout) || {}; }
+		catch (err) { metrics = {}; }
+	}
+	const vpn = Array.isArray(metrics.vpn) ? metrics.vpn : [];
+	const metric = (!mismatch && driver && vpn.find(v => v && v.driver === driver)) || {};
+	const current = matches ? node : {};
+	const state = current.state || (metric.up === true ? 'RUNNING' : metric.up === false ? 'STOPPED' : 'UNKNOWN');
+	return { active, driver, node: current, metric, state: String(state).toUpperCase(), mismatch: !!mismatch };
+}
+
+function observedPeerIps(id, exp) {
+	const ips = Object.create(null);
+	const snapshot = tunnelSnapshot(id, exp, {});
+	const peers = snapshot.node.peers;
+	if (Array.isArray(peers)) {
+		peers.forEach(p => {
+			if (p && p.node_id && (!p.local_node_id || String(p.local_node_id) === snapshot.active))
+				ips[String(p.node_id)] = formatIp(p.overlay);
+		});
+	}
+	return ips;
+}
+
+function stateBadge(state) {
+	const labels = {
+		READY: _('Ready'), READY_OFFLINE: _('Ready to start'), NEEDS_INSTALL: _('Installation required'),
+		RUNNING: _('Running'), CONNECTED: _('Connected'), ONLINE: _('Online'),
+		DEGRADED: _('Degraded'), NEEDS_CONFIGURATION: _('Needs Configuration'),
+		NEEDS_LOGIN: _('Needs Sign In'), INITIALIZING: _('Initializing'), STOPPED: _('Stopped'),
+		OFFLINE: _('Offline'), UNAVAILABLE: _('Unavailable'), ERROR: _('Error'), FAILED: _('Failed'),
+		CONFIGURED: _('Configured'), INSTALLED: _('Installed'), UNINSTALLED: _('Uninstalled')
+	};
+	const s = String(state || '').toUpperCase();
+	const tone = ['RUNNING', 'READY', 'CONNECTED', 'ONLINE'].includes(s) ? 'ok'
+		: ['DEGRADED', 'NEEDS_CONFIGURATION', 'NEEDS_LOGIN', 'INITIALIZING', 'NEEDS_INSTALL'].includes(s) ? 'warn'
+		: ['ERROR', 'FAILED', 'UNAVAILABLE'].includes(s) ? 'err' : 'muted';
+	return badge(labels[s] || _('Unknown'), tone);
+}
+
+function gatewayBadge(gw) {
+	return typeof gw.connected === 'boolean'
+		? badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn')
+		: badge(_('Unknown'), 'muted');
+}
+
 function shortNodeId(id) {
 	const s = String(id || '').trim();
 	if (!s)
@@ -467,13 +583,13 @@ function nodeDisplay(name, id, ip) {
 	if (!cleanName && !cleanId && !cleanIp)
 		return '—';
 	const label = cleanName || _('Unnamed Node');
-	const children = [E('span', { 'class': 'mn-node-name' }, label)];
+	const children = [E('span', { 'class': 'mn-node-name' }, [label])];
 	if (cleanIp) {
-		children.push(E('span', { 'class': 'mn-node-ip' }, cleanIp));
+		children.push(E('span', { 'class': 'mn-node-ip' }, [cleanIp]));
 	}
 	if (cleanId) {
 		const shortId = shortNodeId(cleanId);
-		children.push(E('span', { 'class': 'mn-node-id', title: cleanId }, shortId));
+		children.push(E('span', { 'class': 'mn-node-id', title: cleanId }, [shortId]));
 		const copyBtn = E('button', {
 			type: 'button',
 			'class': 'btn cbi-button cbi-button-neutral mn-copy-btn',
@@ -556,7 +672,7 @@ function daemonAlert(err) {
 		: code === 'daemon-unavailable' ? _('mynetd unavailable: ') : _('Request failed') + ' · ';
 	return E('div', { 'class': 'alert-message warning' }, [
 		E('strong', {}, title),
-		E('span', {}, formatError(err))
+		E('span', {}, [formatError(err)])
 	]);
 }
 
@@ -577,6 +693,7 @@ return baseclass.extend({
 	mono: mono,
 	kvTable: kvTable,
 	tableWrap: tableWrap,
+	rowFilter: rowFilter,
 	emptyRow: emptyRow,
 	actionBar: actionBar,
 	groupTitle: groupTitle,
@@ -584,6 +701,12 @@ return baseclass.extend({
 	copyText: copyText,
 	formatIp: formatIp,
 	extractPeerNames: extractPeerNames,
+	sessionExpired: sessionExpired,
+	nodeDrivers: nodeDrivers,
+	tunnelSnapshot: tunnelSnapshot,
+	observedPeerIps: observedPeerIps,
+	stateBadge: stateBadge,
+	gatewayBadge: gatewayBadge,
 	shortNodeId: shortNodeId,
 	nodeOptionLabel: nodeOptionLabel,
 	nodeDisplay: nodeDisplay,
@@ -627,13 +750,14 @@ return baseclass.extend({
 		(opts && opts.tenant) || '',
 		(opts && opts.node) || '',
 		opts && opts.setup_only ? 'true' : 'false',
-		(opts && opts.vpn_type) || ''
+		(opts && opts.vpn_type) || '',
+		opts && opts.connect ? 'true' : 'false'
 	),
 	prepare:          () => mutate(raw.prepare),
 	switchNode:       (nodeId) => mutate(raw.switchNode, String(nodeId || '')),
 	proxySet:         (policyObj) => mutate(raw.proxySet, typeof policyObj === 'string' ? policyObj : JSON.stringify(policyObj || {})),
 	proxyGatewayDnsSet: (cfgObj) => mutate(raw.proxyGatewayDnsSet, typeof cfgObj === 'string' ? cfgObj : JSON.stringify(cfgObj || {})),
-	service:          (action) => mutate(raw.service, String(action || '')),
+	service:          (action, driver) => mutate(raw.service, String(action || ''), String(driver || '')),
 	daemonService:    (action) => mutate(raw.daemonService, String(action || '')),
 	routeApply:       () => mutate(raw.routeApply),
 	remoteMonitorSet: (enabled) => mutate(raw.remoteMonitorSet, enabled ? 'true' : 'false'),

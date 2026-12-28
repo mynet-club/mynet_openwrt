@@ -788,11 +788,11 @@ msgstr "自动"
 
 #: view/mynet/guest.htm
 msgid "Click \"Download Config\" for each remote device and extract the tar.gz"
-msgstr "为每个远程设备点击"下载配置"并解压 tar.gz"
+msgstr "为每个远程设备点击“下载配置”并解压 tar.gz"
 
 #: view/mynet/guest.htm
 msgid "Click \"Start GNB\" above to start the local node"
-msgstr "点击上方"启动 GNB"来启动本地节点"
+msgstr "点击上方“启动 GNB”来启动本地节点"
 
 #: view/mynet/guest.htm
 msgid "Create Local GNB Network"
@@ -1227,14 +1227,6 @@ msgid "No mynet.conf found. Select a node from Wizard page."
 msgstr "未找到 mynet.conf。请从向导页面选择节点。"
 
 #: view/mynet/wizard.htm
-msgid "Click \"Download Config\" for each remote device and extract the tar.gz"
-msgstr "为每个远程设备点击"下载配置"并解压 tar.gz 压缩包"
-
-#: view/mynet/wizard.htm
-msgid "Click \"Start GNB\" above to start the local node"
-msgstr "点击上方的"启动 GNB"以启动本地节点"
-
-#: view/mynet/wizard.htm
 msgid "Generate &amp; Upload"
 msgstr "生成并上传"
 
@@ -1255,44 +1247,12 @@ msgid "Boot"
 msgstr "开机启动"
 
 #: view/mynet/*.htm
-msgid "Bundled GNB"
-msgstr "内置 GNB"
-
-#: view/mynet/*.htm
-msgid "Check Item"
-msgstr "检查项"
-
-#: view/mynet/*.htm
-msgid "Checks file integrity, runtime status and GNB logs for node"
-msgstr "检查节点文件完整性、运行状态和 GNB 日志"
-
-#: view/mynet/*.htm
-msgid "Click "Download Config" for each remote device and extract the tar.gz"
-msgstr "为每个远程设备点击「下载配置」并解压 tar.gz 文件"
-
-#: view/mynet/*.htm
-msgid "Click "Start GNB" above to start the local node"
-msgstr "点击上方「启动 GNB」启动本地节点"
-
-#: view/mynet/*.htm
-msgid "Detail"
-msgstr "详情"
-
-#: view/mynet/*.htm
 msgid "Device Information"
 msgstr "设备信息"
 
 #: view/mynet/*.htm
 msgid "Disabled"
 msgstr "已禁用"
-
-#: view/mynet/*.htm
-msgid "Enable Inbound NAT"
-msgstr "启用入站 NAT"
-
-#: view/mynet/*.htm
-msgid "Enable Outbound NAT"
-msgstr "启用出站 NAT"
 
 #: view/mynet/*.htm
 msgid "Enabled"
@@ -1307,20 +1267,8 @@ msgid "Forwarding"
 msgstr "转发规则"
 
 #: view/mynet/*.htm
-msgid "GNB Binary"
-msgstr "GNB 二进制文件"
-
-#: view/mynet/*.htm
-msgid "GNB Log (last 30 lines)"
-msgstr "GNB 日志（最近 30 行）"
-
-#: view/mynet/*.htm
 msgid "GNB Routes"
 msgstr "GNB 路由"
-
-#: view/mynet/*.htm
-msgid "Generate &amp; Upload"
-msgstr "生成并上传"
 
 #: view/mynet/*.htm
 msgid "Home Path"
@@ -1331,45 +1279,16 @@ msgid "Init Script"
 msgstr "初始化脚本"
 
 #: view/mynet/*.htm
-msgid "Multi Socket"
-msgstr "多路 Socket"
-
-#: view/mynet/*.htm
-msgid "NAT Settings"
-msgstr "NAT 设置"
-
-#: view/mynet/*.htm
-msgid "NIC"
-msgstr "网卡"
-
-#: view/mynet/*.htm
-msgid "Network Management"
-msgstr "网络管理"
-
-#: view/mynet/*.htm
 msgid "No forwarding rules configured"
 msgstr "未配置转发规则"
 
 #: view/mynet/*.htm
-msgid "Offline mode lets you create a private GNB network without a MyNet account.
-            Generate nodes locally, pick one for this router, and download configs for other devices."
+msgid "Offline mode lets you create a private GNB network without a MyNet account.\n            Generate nodes locally, pick one for this router, and download configs for other devices."
 msgstr "离线模式允许您在没有 MyNet 账户的情况下创建私有 GNB 网络。在本地生成节点，为路由器选择一个，并为其他设备下载配置。"
-
-#: view/mynet/*.htm
-msgid "Peers"
-msgstr "对端节点"
 
 #: view/mynet/*.htm
 msgid "Re-apply Masq"
 msgstr "重新应用 Masq"
-
-#: view/mynet/*.htm
-msgid "Result"
-msgstr "结果"
-
-#: view/mynet/*.htm
-msgid "Run Diagnostics"
-msgstr "运行诊断"
 
 #: view/mynet/*.htm
 msgid "Select"
@@ -1380,32 +1299,8 @@ msgid "Setup Firewall Zone"
 msgstr "创建防火墙区域"
 
 #: view/mynet/*.htm
-msgid "System Check"
-msgstr "系统检查"
-
-#: view/mynet/*.htm
-msgid "System GNB"
-msgstr "系统 GNB"
-
-#: view/mynet/*.htm
-msgid "Version"
-msgstr "版本"
-
-#: view/mynet/*.htm
 msgid "Zone Status"
 msgstr "区域状态"
-
-#: view/mynet/*.htm
-msgid "active"
-msgstr "使用中"
-
-#: view/mynet/*.htm
-msgid "configured"
-msgstr "已配置"
-
-#: view/mynet/*.htm
-msgid "not found"
-msgstr "未找到"
 
 #: view/mynet/node.htm
 msgid "No node configured. Paste your node.conf below to set up this device. The node ID will be extracted automatically."
@@ -1474,14 +1369,6 @@ msgstr "上传并检查"
 #: view/mynet/guest.htm
 msgid "Confirm Import"
 msgstr "确认导入"
-
-#: view/mynet/guest.htm
-msgid "Private Key"
-msgstr "私钥"
-
-#: view/mynet/guest.htm
-msgid "Public Key"
-msgstr "公钥"
 
 #: view/mynet/guest.htm
 msgid "Peer Keys"
@@ -1556,10 +1443,6 @@ msgid "Open Node Config Editor"
 msgstr "打开节点配置编辑器"
 
 #: view/mynet/index.htm
-msgid "Setup Wizard"
-msgstr "配置向导"
-
-#: view/mynet/index.htm
 msgid "GNB Standalone"
 msgstr "GNB 独立运行"
 
@@ -1570,10 +1453,6 @@ msgstr "提示：试试 MyNet 在线模式"
 #: view/mynet/guest.htm
 msgid "MyNet online mode downloads configs automatically — just login, pick a zone and node, done. Supports remote management, auto key distribution, proxy plugins, and multi-device roaming. No manual editing needed."
 msgstr "MyNet 在线模式可自动下载配置 —— 登录后选择区域和节点即可完成。支持远程管理、自动密钥分发、代理插件、多设备漫游，无需手动编辑配置文件。"
-
-#: view/mynet/guest.htm
-msgid "Login to MyNet"
-msgstr "登录 MyNet"
 
 #: view/mynet/guest.htm
 msgid "Register Free Account"
@@ -1608,16 +1487,8 @@ msgid "Or set up offline (no account needed):"
 msgstr "或离线配置（无需账号）："
 
 #: view/mynet/wizard.htm
-msgid "Import Config"
-msgstr "导入配置"
-
-#: view/mynet/wizard.htm
 msgid "Upload a .tar.gz package exported from another device. Auto-validates and imports."
 msgstr "上传从其他设备导出的 .tar.gz 配置包，自动验证并导入。"
-
-#: view/mynet/wizard.htm
-msgid "Import"
-msgstr "导入"
 
 #: view/mynet/wizard.htm
 msgid "Generate a new local GNB mesh network with auto keys. Download configs for each device."
@@ -1910,18 +1781,6 @@ msgstr "分流（GFW 列表）"
 #: view/mynet/proxy.htm
 msgid "Whitelist (forward matching)"
 msgstr "白名单（正向匹配）"
-
-#: view/mynet/proxy.htm
-msgid "Login to your MyNet account to enable and manage plugins."
-msgstr "登录 MyNet 账号以启用和管理插件。"
-
-#: view/mynet/proxy.htm
-msgid "Monitor node status, traffic, and alerts remotely via MyNet cloud."
-msgstr "通过 MyNet 云端远程监控节点状态、流量和告警。"
-
-#: view/mynet/proxy.htm
-msgid "Route traffic through GNB peers with policy-based split and DNS interception."
-msgstr "通过 GNB 对端节点进行基于策略的流量分流和 DNS 拦截。"
 
 #: htdocs/luci-static/resources/view/mynet/
 msgid "mynetd daemon is not reachable on 127.0.0.1:8096. Check service mynetd."
@@ -2276,8 +2135,8 @@ msgid "Disable Proxy"
 msgstr "停用代理"
 
 #: htdocs/luci-static/resources/view/mynet/
-msgid "Invalid JSON in proxy policy: "
-msgstr "代理策略 JSON 格式无效："
+msgid "Invalid policy JSON. Check the syntax and retry."
+msgstr "策略 JSON 格式有误，请检查语法后重试。"
 
 #: htdocs/luci-static/resources/view/mynet/
 msgid "Proxy policy saved."
@@ -2692,7 +2551,7 @@ msgstr "停止共享 Relay Edge"
 
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Share My UTC as Relay Edge"
-msgstr "共享我的 UTC 加速（成为 Relay Edge）"
+msgstr "启用中继共享"
 
 #: htdocs/luci-static/resources/view/mynet/plugins.js
 msgid "Optional external IPv4 port"
@@ -3345,6 +3204,9 @@ msgstr "上方当前版本信息仍可查看，网络恢复后可点击下方按
 msgid "Connection"
 msgstr "连接状态"
 
+msgid "UTC · TCP"
+msgstr "UTC · TCP"
+
 msgid "Direct"
 msgstr "直连"
 
@@ -3546,5 +3408,224 @@ msgstr "支持本机 SmartDNS（如 127.0.0.1:6553）或 DoH 地址，禁止指�
 msgid "Advanced DNS Settings"
 msgstr "高级 DNS 选项"
 
+msgid "Configured exits"
+msgstr "已配置出口"
+
+msgid "Estimated share"
+msgstr "预计分配"
+
+msgid "Standby"
+msgstr "备用"
+
+msgid "Unreachable"
+msgstr "不可达"
+
+msgid "Not monitored"
+msgstr "未探测"
+
+msgid "Use up to 8 exits, order 0–99 and weight 1–100."
+msgstr "最多启用 8 个出口，层级为 0–99，权重为 1–100。"
+
 msgid "Confirming recovery"
 msgstr "恢复确认中"
+
+msgid "Confirm the active node before changing keys."
+msgstr "请先确认当前节点，再更改密钥。"
+
+msgid "Device status"
+msgstr "设备状态"
+
+msgid "Enter a gateway or device to add a route."
+msgstr "添加路由时，请填写网关或网络接口。"
+
+msgid "Enter a positive whole number within the field limit. Zero or blank cannot clear a saved value."
+msgstr "请输入范围内的正整数。填 0 或留空无法清除已保存的值。"
+
+msgid "Enter the private key to import. The public key is optional."
+msgstr "导入时必须填写私钥，公钥可省略。"
+
+msgid "Gateway DNS settings are unavailable. Refresh before editing DNS."
+msgstr "网关 DNS 配置读取失败，请刷新页面后再编辑 DNS。"
+
+msgid "Gateway DNS was saved, but the proxy policy failed. "
+msgstr "网关 DNS 已保存，代理策略保存失败。 "
+
+msgid "Installation required"
+msgstr "需要安装"
+
+msgid "No changes to save."
+msgstr "没有需要保存的更改。"
+
+msgid "One-Click Connect refreshes the active configuration. Apply & Start uses the downloaded bundle."
+msgstr "“一键连接”会重新下载当前节点的配置。“应用并启动”使用已下载的配置包。"
+
+msgid "One-Click Connect will bind the selected node, download its configuration and start the tunnel."
+msgstr "点击“一键连接”将绑定所选节点、下载配置并启动隧道。"
+
+msgid "Private key hex (required for import)"
+msgstr "导入时必填十六进制私钥"
+
+msgid "Ready to start"
+msgstr "可启动"
+
+msgid "Select a node"
+msgstr "请选择节点"
+
+msgid "Select a tenant and node to connect."
+msgstr "请选择要连接的租户和节点。"
+
+msgid "Some changes were saved. Reloading the current settings. "
+msgstr "部分更改已保存，正在重新读取当前设置。 "
+
+msgid "System routes cannot be changed here."
+msgstr "此处不能修改受保护的系统路由。"
+
+msgid "The running node differs from the active profile. Refresh before making changes."
+msgstr "运行中的节点与当前配置不一致，请刷新后再操作。"
+
+msgid "Unable to load the node list."
+msgstr "无法读取节点列表。"
+
+msgid "Unmanaged"
+msgstr "未托管"
+
+msgid "This action may interrupt the current tunnel. Continue?"
+msgstr "此操作可能中断当前隧道。是否继续？"
+
+msgid "The requested mynetd endpoint was not found (HTTP 404). Check the installed MyNet Agent version."
+msgstr "找不到所需的 mynetd 接口（HTTP 404），请检查已安装的 MyNet Agent 版本。"
+
+msgid "Bridge down"
+msgstr "桥接已断开"
+
+msgid "Cloud devices are unavailable. Showing configured exits only."
+msgstr "暂时无法获取云端设备，仅显示已配置的出口。"
+
+msgid "Cloud devices are unavailable. Showing locally observed peers only."
+msgstr "暂时无法获取云端设备，仅显示本机观测到的节点。"
+
+msgid "Disconnecting"
+msgstr "正在断开"
+
+msgid "Lease expired"
+msgstr "租约已过期"
+
+msgid "No recent heartbeat"
+msgstr "暂无近期心跳"
+
+msgid "Pairing rejected"
+msgstr "配对被拒绝"
+
+msgid "Running mynetd version"
+msgstr "当前 mynetd 版本"
+
+msgid "Session expired"
+msgstr "登录已过期"
+
+msgid "Sign in again to load cloud devices. Local tunnel status is shown below."
+msgstr "请重新登录以获取云端设备。下方显示本机隧道状态。"
+
+msgid "TCP accelerated"
+msgstr "TCP 加速中"
+
+msgid "UDP fallback"
+msgstr "已回退至 UDP"
+
+msgid "Unable to verify updates. Check the package index and retry."
+msgstr "无法确认是否有更新，请检查软件包索引后重试。"
+
+msgid "Waiting for pairing"
+msgstr "等待配对"
+
+msgid "Your account session expired. Sign in again without removing the current node binding."
+msgstr "登录已过期，请重新登录。当前节点绑定将保留。"
+
+msgid "Your session expired. Showing locally observed peers only."
+msgstr "登录已过期，仅显示本机观测到的节点。"
+
+msgid "Search name, ID or virtual IP"
+msgstr "搜索名称、ID 或虚拟 IP"
+
+msgid "No matching nodes."
+msgstr "没有匹配的节点。"
+
+msgid "Search destination, gateway or device"
+msgstr "搜索目标地址、网关或设备"
+
+msgid "Reapply system routes and firewall rules? Active connections may be interrupted."
+msgstr "重新应用系统路由和防火墙规则可能中断当前连接，是否继续？"
+
+msgid "Add UTC peer"
+msgstr "新增配对"
+
+msgid "Cannot retry a peer selected for disconnection."
+msgstr "要重试此配对，请先勾选该节点。"
+
+msgid "Cloud nodes"
+msgstr "云端节点"
+
+msgid "Tunnel reachable"
+msgstr "隧道可达"
+
+msgid "Tunnel heartbeats confirm the link. Internet forwarding depends on each exit."
+msgstr "心跳仅确认隧道连通。实际转发能力需按出口验证。"
+
+msgid "Package indexes"
+msgstr "软件包索引"
+
+msgid "Signature verified"
+msgstr "签名验证通过"
+
+msgid "Installation type"
+msgstr "安装类型"
+
+msgid "Legacy installation without a v2 receipt"
+msgstr "传统安装，缺少 v2 安装记录"
+
+msgid "Updates were found, but this installation has no compatible upgrade plan. Automatic installation is unavailable."
+msgstr "已查到更新，当前安装方式暂不支持自动升级。"
+
+msgid "Connection is observed locally. Device status comes from the cloud."
+msgstr "连接状态来自本机，设备在线状态来自云端。"
+
+msgid "Discard unsaved changes and reload?"
+msgstr "放弃未保存的更改并重新加载？"
+
+msgid "Exit health"
+msgstr "出口探测"
+
+msgid "Include locally observed peers"
+msgstr "显示仅本机可见的对端"
+
+msgid "Local observation"
+msgstr "仅本机可见"
+
+msgid "Pair a peer"
+msgstr "UTC 配对"
+
+msgid "Receive time unavailable"
+msgstr "缺少收包时间"
+
+msgid "Retry pairing"
+msgstr "重试配对"
+
+msgid "Saving submits a pairing request. TCP acceleration requires a valid lease and a working bridge."
+msgstr "保存后提交配对请求。租约有效且桥接正常后，TCP 加速才会生效。"
+
+msgid "Select a peer to add or retry"
+msgstr "选择要新增或重试的对端"
+
+msgid "Selected exits"
+msgstr "已选出口"
+
+msgid "Some exits have no probe data."
+msgstr "部分出口暂无探测数据。"
+
+msgid "Submit this UTC pairing request and save the current changes?"
+msgstr "提交该 UTC 配对请求并保存当前更改？"
+
+msgid "The tunnel reports no receive time. A direct link alone cannot confirm exit availability."
+msgstr "隧道未上报收包时间，仅凭直连状态无法确认出口可用。"
+
+msgid "UTC settings saved. Check the runtime status for each peer."
+msgstr "已保存 UTC 设置，请查看各对端的运行状态。"

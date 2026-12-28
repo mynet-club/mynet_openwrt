@@ -1,0 +1,4 @@
+#!/bin/sh
+# LuCI caches menu.d UCI dependencies in the dispatcher index, including mynet_nav.
+# ucitrack runs this after the config changes, also on rollback.
+rm -f /tmp/luci-indexcache.*.json

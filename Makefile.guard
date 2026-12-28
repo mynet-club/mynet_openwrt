@@ -13,6 +13,11 @@ lint:
 	done; \
 	exit $$fail
 	@echo "  ✓ JS 语法与零 Lua 约束通过"
+	@sh -n root/usr/libexec/mynet-luci-index
+	@bash -n debug/install-openwrt.sh
+	@if command -v msgfmt >/dev/null 2>&1; then \
+		msgfmt --check -o /dev/null po/zh-cn/mynet.po && msgfmt -o /dev/null po/templates/mynet.pot; \
+	fi
 	@sh -n scripts/runtime/firewall.mynet scripts/tools/diagnose_network.sh root/usr/sbin/mynet-fix-curl
 	@if command -v ucode >/dev/null 2>&1; then \
 		for f in root/usr/share/rpcd/ucode/*.uc scripts/runtime/*.uc scripts/tools/*.uc; do \
@@ -27,7 +32,8 @@ test:
 	@echo "▸ test"
 	@sh scripts/tools/check_agent_pkg.sh
 	@sh scripts/tools/check_bridge_acl.sh
-	@node --test tests/ucode_bridge_test.js tests/ui_behavior_test.js tests/ucode_tools_test.js
+	@python3 -B tests/test_stage_luci.py
+	@node --test tests/ucode_bridge_test.js tests/ui_behavior_test.js tests/ucode_tools_test.js tests/exit_health_test.js
 	@sh tests/firewall_lifecycle_test.sh
 	@sh tests/firewall_repair_test.sh
 

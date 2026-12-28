@@ -31,10 +31,11 @@ return view.extend({
 			mynet.cachedSafe('status', mynet.raw.status, 5000, opts),
 			mynet.cachedSafe('experience-state', mynet.raw.experienceState, 5000, opts),
 			mynet.cachedSafe('identity', mynet.raw.identity, 30000, opts),
+			mynet.cachedSafe('metrics', mynet.raw.metrics, 5000, opts),
 			mynet.cachedSafe('kernel-routes', mynet.raw.kernelRoutes, 3000, opts),
 			mynet.safe(mynet.raw.logs, this._logLines || '100')
 		]).then(function(r) {
-			return { status: r[0], exp: r[1], identity: r[2], routes: r[3], logs: r[4] };
+			return { status: r[0], exp: r[1], identity: r[2], metrics: r[3], routes: r[4], logs: r[5] };
 		});
 	},
 
@@ -47,7 +48,10 @@ return view.extend({
 	refresh: function(opts) {
 		if (!this._container)
 			return Promise.resolve();
-		return this.fetchAll(opts).then(data => {
+		const request = this._refreshRequest = this.fetchAll(opts);
+		return request.then(data => {
+			if (request !== this._refreshRequest)
+				return;
 			dom.content(this._container, this.buildContent(data));
 		});
 	},
@@ -91,55 +95,68 @@ return view.extend({
 	buildContent: function(data) {
 		const status = data.status && data.status.ok ? (data.status.data || {}) : {};
 		const exp = data.exp && data.exp.ok ? (data.exp.data || {}) : {};
-		const nodeSt = exp.node || {};
 		const id = data.identity && data.identity.ok ? (data.identity.data || {}) : {};
 		const gw = status.gateway || {};
 
 		const daemonRunning = !!(data.status && data.status.ok);
-		const vpnState = String(nodeSt.state || '').toUpperCase();
-		const vpnRunning = daemonRunning && vpnState === 'RUNNING';
-		const vpnDriver = id.driver || id.vpn_type || 'gnb';
-		const tunIface = nodeSt.tun_iface || '';
-		const virtualIp = mynet.formatIp(nodeSt.overlay_ip || '');
+		const snapshot = mynet.tunnelSnapshot(id, exp, data.metrics && data.metrics.ok ? data.metrics.data || {} : {});
+		const nodeSt = snapshot.node;
+		const vpnState = snapshot.state;
+		const vpnRunning = vpnState === 'RUNNING' || vpnState === 'DEGRADED';
+		const vpnDriver = snapshot.driver;
+		const tunIface = nodeSt.tun_iface || snapshot.metric.interface || '';
+		const virtualIp = mynet.formatIp(nodeSt.overlay_ip || (snapshot.metric.addrs || [])[0] || '');
+		const canControl = daemonRunning && !snapshot.mismatch && ['gnb', 'wireguard'].includes(vpnDriver);
+		const can = action => {
+			if (!canControl)
+				return false;
+			if (nodeSt.actions && typeof nodeSt.actions[action] === 'boolean')
+				return nodeSt.actions[action];
+			return action === 'start' ? ['STOPPED', 'FAILED', 'CONFIGURED'].includes(vpnState) : vpnRunning;
+		};
 		const peersText = (nodeSt.peers_total != null || nodeSt.peers_routed != null)
 			? (String(nodeSt.peers_routed || 0) + ' / ' + String(nodeSt.peers_total || 0))
 			: '—';
 
 		// Tab 1: Service Control — 严格状态机 + 危险操作二次确认（VPN 数据面 vs mynetd 控制面独立）
-		const svcButton = (action, label, cls, isDisabled, confirmMsg, confirmTone) => E('button', {
-			'class': 'btn cbi-button ' + cls,
-			disabled: isDisabled ? 'disabled' : null,
-			click: ui.createHandlerFn(this, function(ev) {
-				const btn = ev.currentTarget;
-				const run = () => mynet.withBusy(btn, () => mynet.service(action).then(() => {
-					mynet.notify(label + ': ' + _('succeeded'), 'info');
-					return this.refresh({ force: true });
-				}).catch(err => {
-					mynet.notify(label + ': ' + mynet.formatError(err), 'error');
-				}));
-				if (!confirmMsg)
-					return run();
-				return mynet.confirmAction(label, confirmMsg, label, confirmTone).then(ok => ok ? run() : null);
-			})
-		}, label);
-
-		const daemonButton = (action, label, cls, isDisabled, confirmMsg, confirmTone) => E('button', {
-			'class': 'btn cbi-button ' + cls,
-			disabled: isDisabled ? 'disabled' : null,
-			click: ui.createHandlerFn(this, function(ev) {
-				const btn = ev.currentTarget;
-				const run = () => mynet.withBusy(btn, () => mynet.daemonService(action).then(() => {
-					mynet.notify(label + ': ' + _('succeeded'), 'info');
-					return new Promise(r => setTimeout(r, action === 'stop' ? 300 : 900))
-						.then(() => this.refresh({ force: true }));
-				}).catch(err => {
-					mynet.notify(label + ': ' + mynet.formatError(err), 'error');
-				}));
-				if (!confirmMsg)
-					return run();
-				return mynet.confirmAction(label, confirmMsg, label, confirmTone).then(ok => ok ? run() : null);
-			})
-		}, label);
+		const serviceButtons = [];
+		const serviceButton = (daemon, action, label, cls, isDisabled, confirmMsg, confirmTone) => {
+			const btn = E('button', {
+				'class': 'btn cbi-button ' + cls,
+				disabled: isDisabled ? 'disabled' : null,
+				click: ui.createHandlerFn(this, function() {
+					if (isDisabled || this._servicePending)
+						return;
+					const run = () => {
+						if (this._servicePending)
+							return;
+						this._servicePending = true;
+						const enabled = serviceButtons.filter(b => !b.disabled);
+						enabled.forEach(b => { b.disabled = true; });
+						return mynet.withBusy(btn, () => {
+							const op = daemon ? mynet.daemonService(action) : mynet.service(action, vpnDriver);
+							return op.then(() => {
+								mynet.notify(label + ': ' + _('succeeded'), 'info');
+								if (daemon)
+									return new Promise(r => setTimeout(r, action === 'stop' ? 300 : 900));
+							}).then(() => this.refresh({ force: true }));
+						}).catch(err => {
+							mynet.notify(label + ': ' + mynet.formatError(err), 'error');
+						}).finally(() => {
+							this._servicePending = false;
+							enabled.forEach(b => { b.disabled = false; });
+						});
+					};
+					if (!confirmMsg)
+						return run();
+					return mynet.confirmAction(label, confirmMsg, label, confirmTone).then(ok => ok ? run() : null);
+				})
+			}, label);
+			serviceButtons.push(btn);
+			return btn;
+		};
+		const svcButton = (...args) => serviceButton(false, ...args);
+		const daemonButton = (...args) => serviceButton(true, ...args);
 
 		const refreshSvcBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-neutral',
@@ -148,40 +165,41 @@ return view.extend({
 			})
 		}, _('Refresh'));
 
-		const vpnBadgeTone = vpnRunning ? 'ok' : (vpnState === 'ERROR' || vpnState === 'FAILED' ? 'err' : 'muted');
-
+		serviceButtons.push(refreshSvcBtn);
 		const servicePanel = [
 			mynet.groupTitle(_('VPN Tunnel Service'), true),
 			E('div', { 'class': 'cbi-section-descr' }, _('Controls the VPN data-plane tunnel (GNB / WireGuard) via mynetd.')),
-			!daemonRunning ? E('div', { 'class': 'alert-message warning' }, _('Start mynetd first to manage the VPN tunnel.')) : '',
+			snapshot.mismatch ? E('div', { 'class': 'alert-message warning' }, _('The running node differs from the active profile. Refresh before making changes.'))
+				: daemonRunning && data.exp && !data.exp.ok ? mynet.daemonAlert(data.exp.error)
+				: nodeSt.detail && vpnState !== 'RUNNING' ? E('div', { 'class': 'alert-message warning' }, [String(nodeSt.detail)]) : '',
 			mynet.kvTable([
-				[_('VPN State'), mynet.badge(vpnRunning ? _('Running') : (vpnState || _('Stopped')), vpnBadgeTone)],
+				[_('VPN State'), mynet.stateBadge(vpnState)],
 				[_('Active Driver'), mynet.mono(vpnDriver)],
 				[_('Interface'), mynet.mono(tunIface)],
 				[_('Virtual IP'), mynet.mono(virtualIp)],
 				[_('Peer Routes Ready'), mynet.mono(peersText)]
 			]),
 			mynet.actionBar([
-				svcButton('start', _('Start VPN'), 'cbi-button-positive', !daemonRunning || vpnRunning),
-				svcButton('stop', _('Stop VPN'), 'cbi-button-reset', !daemonRunning || !vpnRunning,
+				svcButton('start', _('Start VPN'), 'cbi-button-positive', !can('start')),
+				svcButton('stop', _('Stop VPN'), 'cbi-button-reset', !can('stop'),
 					_('Stopping the VPN tunnel will disconnect all remote peers and interrupt tunnel traffic. Continue?'), 'danger'),
-				svcButton('reload', _('Reload VPN'), 'cbi-button-neutral', !daemonRunning || !vpnRunning),
-				svcButton('restart', _('Restart VPN'), 'cbi-button-action', !daemonRunning || !vpnRunning,
+				svcButton('reload', _('Reload VPN'), 'cbi-button-neutral', !can('reload')),
+				svcButton('restart', _('Restart VPN'), 'cbi-button-action', !can('restart'),
 					_('Restarting the VPN tunnel will briefly interrupt active tunnel connections. Continue?'), 'action'),
 				refreshSvcBtn
 			]),
 			mynet.groupTitle(_('mynetd Control Daemon')),
 			E('div', { 'class': 'cbi-section-descr' }, _('Local control-plane daemon managed by OpenWrt procd (/etc/init.d/mynetd), independent from the VPN tunnel above.')),
 			mynet.kvTable([
-				[_('Daemon Status'), mynet.badge(daemonRunning ? _('Running') : _('Stopped'), daemonRunning ? 'ok' : 'err')],
+				[_('Daemon Status'), mynet.badge(daemonRunning ? _('Running') : _('Unavailable'), daemonRunning ? 'ok' : 'err')],
 				[_('Local API'), mynet.mono(status.listen || '127.0.0.1:8096')],
 				[_('Gateway'), E('span', { 'class': 'mn-inline' }, [
-					mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn'),
-					gw.gateway ? E('span', { 'class': 'mn-muted mn-mono' }, String(gw.gateway)) : ''
+					mynet.gatewayBadge(gw),
+					gw.gateway ? E('span', { 'class': 'mn-muted mn-mono' }, [String(gw.gateway)]) : ''
 				])]
 			]),
 			mynet.actionBar([
-				daemonButton('start', _('Start mynetd'), 'cbi-button-positive', daemonRunning),
+				daemonButton('start', _('Start mynetd'), 'cbi-button-positive', daemonRunning || !data.status.error || data.status.error.code !== 'daemon-unavailable'),
 				daemonButton('stop', _('Stop mynetd'), 'cbi-button-reset', !daemonRunning,
 					_('Stopping mynetd will pause heartbeat, config sync, and WebUI status queries until started again (existing VPN tunnel is unaffected). Continue?'), 'danger'),
 				daemonButton('restart', _('Restart mynetd'), 'cbi-button-action', !daemonRunning,
@@ -193,8 +211,7 @@ return view.extend({
 		const allRoutes = (data.routes && data.routes.ok && data.routes.data && Array.isArray(data.routes.data.routes))
 			? data.routes.data.routes
 			: [];
-		const nonVpnRowEls = [];
-		const vpnRouteCount = allRoutes.filter(isVpnRoute).length;
+		const searchable = [];
 		const emptyRouteRow = mynet.emptyRow(5, _('No matching kernel routes found.'));
 
 		const refreshRoutesBtn = E('button', {
@@ -207,12 +224,19 @@ return view.extend({
 		const routeApplyBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, function(ev) {
-				return mynet.withBusy(ev.currentTarget, () => mynet.routeApply().then(() => {
-					mynet.notify(_('Applied configured OS routes and firewall rules.'), 'info');
-					return this.refresh({ force: true });
-				}).catch(err => {
-					mynet.notify(mynet.formatError(err), 'error');
-				}));
+				const btn = ev.currentTarget;
+				return mynet.confirmAction(_('Apply All Configured Routes'),
+					_('Reapply system routes and firewall rules? Active connections may be interrupted.'),
+					_('Apply All Configured Routes'), 'action').then(ok => {
+					if (!ok)
+						return;
+					return mynet.withBusy(btn, () => mynet.routeApply().then(() => {
+						mynet.notify(_('Applied configured OS routes and firewall rules.'), 'info');
+						return this.refresh({ force: true });
+					}).catch(err => {
+						mynet.notify(mynet.formatError(err), 'error');
+					}));
+				});
 			})
 		}, _('Apply All Configured Routes'));
 
@@ -273,31 +297,23 @@ return view.extend({
 					E('div', { 'class': 'td left' }, mynet.mono(displayDest)),
 					E('div', { 'class': 'td left' }, mynet.mono(via)),
 					E('div', { 'class': 'td left' }, mynet.mono(dev)),
-					E('div', { 'class': 'td left mn-muted' }, meta),
+					E('div', { 'class': 'td left mn-muted' }, [meta]),
 					E('div', { 'class': 'td left' }, [delBtn])
 				]);
-				if (!vpnRow)
-					nonVpnRowEls.push(rowEl);
+				searchable.push({ row: rowEl, vpn: vpnRow, text: [displayDest, via, dev, meta].join(' ').toLowerCase() });
 				routeTableRows.push(rowEl);
 			});
-			const syncEmptyRouteRow = () => {
-				const visibleCount = this._onlyVpnRoutes ? vpnRouteCount : allRoutes.length;
-				emptyRouteRow.style.display = visibleCount > 0 ? 'none' : '';
-			};
-			syncEmptyRouteRow();
 			routeTableRows.push(emptyRouteRow);
 		}
 
+		const search = mynet.rowFilter(searchable, emptyRouteRow, _('Search destination, gateway or device'),
+			this._routeQuery, value => { this._routeQuery = value; }, row => !this._onlyVpnRoutes || row.vpn);
 		const filterChk = E('input', {
 			type: 'checkbox',
 			checked: this._onlyVpnRoutes ? 'checked' : null,
 			change: ev => {
 				this._onlyVpnRoutes = !!ev.currentTarget.checked;
-				nonVpnRowEls.forEach(row => { row.style.display = this._onlyVpnRoutes ? 'none' : ''; });
-				if (data.routes && data.routes.ok) {
-					const visibleCount = this._onlyVpnRoutes ? vpnRouteCount : allRoutes.length;
-					emptyRouteRow.style.display = visibleCount > 0 ? 'none' : '';
-				}
+				search.update();
 			}
 		});
 
@@ -320,9 +336,18 @@ return view.extend({
 					mynet.notify(_('Destination CIDR is required.'), 'warning');
 					return;
 				}
+				const action = actionSel.value;
+				if (isProtectedRoute(dest) || /\/0+$/.test(dest)) {
+					mynet.notify(_('System routes cannot be changed here.'), 'warning');
+					return;
+				}
+				if (action === 'add' && !via && !dev) {
+					mynet.notify(_('Enter a gateway or device to add a route.'), 'warning');
+					return;
+				}
 				const btn = ev.currentTarget;
 				const run = () => mynet.withBusy(btn, () => mynet.routeManage({
-					action: actionSel.value,
+					action: action,
 					dest: dest,
 					via: via,
 					dev: dev
@@ -333,7 +358,7 @@ return view.extend({
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
 				}));
-				if (actionSel.value === 'del') {
+				if (action === 'del') {
 					return mynet.confirmAction(
 						_('Delete Kernel Route'),
 						_('Delete runtime kernel route for ') + dest + '?',
@@ -347,6 +372,7 @@ return view.extend({
 
 		const routesPanel = [
 			E('div', { 'class': 'mn-toolbar' }, [
+				searchable.length ? search.element : '',
 				E('label', { 'class': 'mn-check-label' }, [
 					filterChk,
 					E('span', {}, _('Only MyNet / VPN Routes'))
@@ -376,13 +402,16 @@ return view.extend({
 		];
 
 		// Tab 3: Daemon Logs
-		const logPre = E('pre', { 'class': 'mn-log-view' }, this.formatLogs(data.logs));
+		const logPre = E('pre', { 'class': 'mn-log-view' }, [this.formatLogs(data.logs)]);
 
+		let logRequest;
 		const reloadLogs = (ev) => {
 			this._logLines = linesSelect.value;
 			const btn = ev && ev.currentTarget && ev.currentTarget.tagName === 'BUTTON' ? ev.currentTarget : null;
-			return mynet.withBusy(btn, () => mynet.safe(mynet.raw.logs, this._logLines).then(res => {
-				logPre.textContent = this.formatLogs(res);
+			const request = logRequest = mynet.safe(mynet.raw.logs, this._logLines);
+			return mynet.withBusy(btn, () => request.then(res => {
+				if (request === logRequest)
+					logPre.textContent = this.formatLogs(res);
 			}));
 		};
 
@@ -425,7 +454,7 @@ return view.extend({
 	render: function(data) {
 		this._activeTab = 'service';
 		this._container = E('div', {}, this.buildContent(data));
-		return E('div', { 'class': 'cbi-map' }, [
+		return E('div', { 'class': 'cbi-map mn-page' }, [
 			E('h2', {}, _('MyNet Operations')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Control VPN tunnel lifecycle, inspect mynetd daemon status, view and manage kernel routes, and read daemon logs.')),
 			this._container
