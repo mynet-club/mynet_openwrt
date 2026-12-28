@@ -142,7 +142,18 @@ return view.extend({
 		// Fast first paint: only block view mount on local /upgrade/status (~40ms).
 		// Remote /upgrade/plan is fetched asynchronously after render so slow WAN
 		// manifest checks never block opening the page.
-		return mynet.cachedSafe('upgrade-status', mynet.raw.upgradeStatus, 3000);
+		return this.loadStatus(false);
+	},
+
+	loadStatus: function(force) {
+		return mynet.cachedSafe('upgrade-status', mynet.raw.upgradeStatus, force ? 0 : 3000, { force }).then(res => {
+			// Legacy installations have no transaction record. The daemon version
+			// is useful here, but is not an installed product version or generation.
+			if (!res.ok || res.data || !mynet.raw.status)
+				return res;
+			return mynet.cachedSafe('status', mynet.raw.status, 5000, { force }).then(status =>
+				Object.assign({}, res, { daemonVersion: status.ok && status.data && status.data.version }));
+		});
 	},
 
 	render: function(statusRes) {
@@ -224,12 +235,20 @@ return view.extend({
 		self._planState = { status: 'loading', res: null };
 		self.rerender(bodyEl);
 
-		return mynet.cachedSafe(
-			'upgrade-plan',
-			function() { return mynet.raw.upgradePlan('', ''); },
-			force ? 0 : 5000,
-			{ force: force }
-		).then(function(planRes) {
+		// Never cache a pending preview. RPC handlers return immediately
+		// while mynetd checks signed indexes outside the rpcd event loop.
+		const deadline = Date.now() + 40000;
+		const read = () => mynet.cachedSafe('upgrade-plan',
+			function() { return mynet.raw.upgradePlan('', '', '1'); },
+			0, { force: true }).then(function(result) {
+				if (seq !== self._planReqSeq || !result.ok || !result.data || result.data.checking !== true)
+					return result;
+				if (Date.now() >= deadline)
+					return { ok: false, error: { error: 'timeout' } };
+				return new Promise(resolve => setTimeout(resolve, 750)).then(() =>
+					seq === self._planReqSeq ? read() : result);
+			});
+		return read().then(function(planRes) {
 			if (seq !== self._planReqSeq)
 				return planRes;
 			self._planState = {
@@ -245,7 +264,7 @@ return view.extend({
 		const self = this;
 		if (typeof mynet.invalidateCache === 'function')
 			mynet.invalidateCache(['upgrade-status', 'upgrade-plan']);
-		return mynet.cachedSafe('upgrade-status', mynet.raw.upgradeStatus, 0, { force: true }).then(function(statusRes) {
+		return self.loadStatus(true).then(function(statusRes) {
 			self._statusRes = statusRes;
 			if (!statusRes.ok) {
 				self._planState = { status: 'error', res: statusRes };
@@ -419,7 +438,8 @@ return view.extend({
 			nodes.push(banner);
 
 		// 1. Current Status Section (aligned with Go TransactionV2 + PlanV2)
-		const currentGen = String(plan.generation || st.generation || '').trim();
+		const currentGen = String(st.generation || plan.generation || '').trim();
+		const stalePlan = !!(st.generation && plan.generation && String(st.generation) !== String(plan.generation));
 		const activeVersion = String(st.installed_product_version || plan.installed_product_version || st.current_version || '').trim();
 		const prevGen = String(st.previous || '').trim();
 		const phase = st.phase || st.last_result || (st.pending_rollback ? 'PENDING_ROLLBACK' : 'IDLE');
@@ -431,8 +451,10 @@ return view.extend({
 			[_('Channel'), mynet.mono(plan.channel || st.channel || '—')],
 			[_('Rollback Target'), prevGen ? mynet.mono(prevGen) : statusRes.ok ? _('None') : '—']
 		];
+		if (!activeVersion && statusRes.daemonVersion)
+			statusRows[0] = [_('Running mynetd version'), mynet.mono(statusRes.daemonVersion)];
 		if (lastError) {
-			statusRows.push([_('Last Error'), E('span', { 'class': 'mn-text-err' }, String(lastError))]);
+			statusRows.push([_('Last Error'), E('span', { 'class': 'mn-err-text' }, [String(lastError)])]);
 		}
 
 		const statusActions = [];
@@ -442,15 +464,16 @@ return view.extend({
 				'class': 'btn cbi-button cbi-button-reset',
 				disabled: self._track ? 'disabled' : null,
 				click: ui.createHandlerFn(self, function(ev) {
+					const btn = ev.currentTarget;
 					return mynet.confirmAction(
 						_('Confirm Rollback'),
 						_('Roll back MyNet packages to previous generation ') + prevGen + _('. Managed services will briefly restart. Continue?'),
 						_('Rollback Now'),
 						'danger'
 					).then(function(ok) {
-						if (!ok)
+						if (!ok || self._track || self._statusRes !== statusRes)
 							return;
-						return mynet.withBusy(ev.currentTarget, function() {
+						return mynet.withBusy(btn, function() {
 							// ExecutorV2.Rollback expects the CURRENT active generation
 							// to guard against concurrent generation changes.
 							return mynet.upgradeRollback({
@@ -524,15 +547,39 @@ return view.extend({
 				}
 			});
 			const serviceImpact = restartList.length ? restartList.join(', ') : _('None');
-			const planExpired = !!(plan.expires_at && Date.parse(plan.expires_at) <= Date.now());
-			const isUpToDate = changes.length === 0 && problems.length === 0 && !planExpired;
+			// A Go zero timestamp on a no-op plan means no deadline was issued.
+			// A real change with an invalid or past deadline remains blocked.
+			const emptyDeadline = !changes.length && plan.expires_at === '0001-01-01T00:00:00Z';
+			const expired = () => !!plan.expires_at && !emptyDeadline && !(Date.parse(plan.expires_at) > Date.now());
+			const planExpired = stalePlan || expired();
+			const unknown = plan.availability === 'unknown' || (changes.length === 0 && plan.availability !== 'current');
+			const noChanges = changes.length === 0 && problems.length === 0 && !planExpired;
 
-			if (isUpToDate) {
+			// A legacy installation has no v2 generation receipt. A verified
+			// catalogue still cannot authorize an in-place upgrade.
+			const verified = Object.keys(plan.index_digests || {}).filter(key =>
+				/^[0-9a-f]{64}$/.test(plan.index_digests[key]));
+			if (!changes.length && problems.length && !currentGen && plan.install_mode === 'legacy' &&
+				plan.availability === 'updates_available' && verified.length) {
+				nodes.push(mynet.section(_('Available Updates'), [
+					mynet.kvTable([
+						[_('Package indexes'), E('span', { 'class': 'mn-inline' }, [
+							mynet.badge(_('Signature verified'), 'ok'), mynet.mono(verified.sort().join(', '))
+						])],
+						[_('Installation type'), _('Legacy installation without a v2 receipt')]
+					]),
+					E('div', { 'class': 'alert-message warning mn-gap-top' }, [
+						E('span', {}, _('Updates were found, but this installation has no compatible upgrade plan. Automatic installation is unavailable.')),
+						E('div', {}, [problems.concat(warnings).map(item =>
+							typeof item === 'string' ? item : (item.message || item.reason || JSON.stringify(item))).join(' · ')])
+					])
+				]));
+			} else if (noChanges) {
 				const upChildren = [
 					E('div', { 'class': 'mn-upgrade-uptodate' }, [
 						E('div', { 'class': 'mn-inline' }, [
-							mynet.badge(_('Up to date'), 'ok'),
-							E('span', {}, _('All managed packages are up to date.'))
+							unknown ? mynet.badge(_('Unknown'), 'warn') : mynet.badge(_('Up to date'), 'ok'),
+							E('span', {}, unknown ? _('Unable to verify updates. Check the package index and retry.') : _('All managed packages are up to date.'))
 						]),
 						E('button', {
 							type: 'button',
@@ -548,7 +595,7 @@ return view.extend({
 				if (warnings.length) {
 					upChildren.push(E('div', { 'class': 'alert-message warning mn-gap-top' }, [
 						E('strong', {}, _('Warnings: ')),
-						E('span', {}, warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; '))
+						E('span', {}, [warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; ')])
 					]));
 				}
 				nodes.push(mynet.section(_('Available Updates'), upChildren));
@@ -576,13 +623,13 @@ return view.extend({
 				if (problems.length) {
 					planChildren.push(E('div', { 'class': 'alert-message error' }, [
 						E('strong', {}, _('Upgrade blocked by compatibility conflicts: ')),
-						E('span', {}, problems.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; '))
+						E('span', {}, [problems.map(function(c) { return typeof c === 'string' ? c : (c.message || c.reason || JSON.stringify(c)); }).join('; ')])
 					]));
 				}
 				if (warnings.length) {
 					planChildren.push(E('div', { 'class': 'alert-message warning' }, [
 						E('strong', {}, _('Warnings: ')),
-						E('span', {}, warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; '))
+						E('span', {}, [warnings.map(function(w) { return typeof w === 'string' ? w : (w.message || JSON.stringify(w)); }).join('; ')])
 					]));
 				}
 
@@ -602,12 +649,13 @@ return view.extend({
 						E('div', { 'class': 'td left' }, actionBadge(act)),
 						E('div', { 'class': 'td left' }, ch.size != null ? mynet.formatBytes(ch.size) : '—')
 					]);
-				}) : [mynet.emptyRow(5, _('All managed packages are up to date.'))];
+				}) : [];
 
-				planChildren.push(mynet.tableWrap([headerRow].concat(bodyRows)));
+				if (bodyRows.length)
+					planChildren.push(mynet.tableWrap([headerRow].concat(bodyRows)));
 
 				const executableStrategy = (strategy === 'components' || strategy === 'repair');
-				const canApply = !self._track && executableStrategy && changes.length > 0 && problems.length === 0 && !planExpired && !!(plan.plan_id) && !!currentGen;
+				const canApply = !unknown && !self._track && executableStrategy && changes.length > 0 && problems.length === 0 && !planExpired && !!(plan.plan_id) && !!currentGen;
 
 				planChildren.push(mynet.actionBar([
 					E('button', {
@@ -615,6 +663,9 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-action',
 						disabled: canApply ? null : 'disabled',
 						click: ui.createHandlerFn(self, function(ev) {
+							const btn = ev.currentTarget;
+							if (!canApply || self._track)
+								return;
 							const summary = _('Apply upgrade plan ') + String(plan.plan_id) +
 								_(' (download: ') + mynet.formatBytes(downloadBytes) +
 								_(', service impact: ') + String(serviceImpact) + _('). Continue?');
@@ -624,9 +675,13 @@ return view.extend({
 								_('Apply Upgrade'),
 								'primary'
 							).then(function(ok) {
-								if (!ok)
+								if (!ok || self._track)
 									return;
-								return mynet.withBusy(ev.currentTarget, function() {
+								if (expired() || self._planState !== pState) {
+									mynet.notify(_('Click Check for Updates to fetch a fresh upgrade plan before applying.'), 'warning');
+									return;
+								}
+								return mynet.withBusy(btn, function() {
 									return mynet.upgradeRun({
 										plan_id: String(plan.plan_id),
 										generation: currentGen,
@@ -656,16 +711,18 @@ return view.extend({
 				E('button', {
 					type: 'button',
 					'class': 'btn cbi-button cbi-button-neutral',
+					disabled: self._track ? 'disabled' : null,
 					click: ui.createHandlerFn(self, function(ev) {
+						const btn = ev.currentTarget;
 						return mynet.confirmAction(
 							_('Upgrade LuCI Interface'),
 							_('Run opkg/apk upgrade for luci-app-mynet only. Existing VPN tunnels will remain running without interruption. Continue?'),
 							_('Upgrade LuCI'),
 							'primary'
 						).then(function(ok) {
-							if (!ok)
+							if (!ok || self._track)
 								return;
-							return mynet.withBusy(ev.currentTarget, function() {
+							return mynet.withBusy(btn, function() {
 								return mynet.luciNativeUpgrade(true).then(function() {
 									mynet.notify(_('luci-app-mynet native upgrade finished. Reload page to load updated UI assets.'), 'info');
 								}, function(err) {

@@ -128,7 +128,12 @@ def po2lmo(po_path: str, lmo_path: str):
         if not msgid or not msgstr:
             continue
 
-        key_id = lmo_hash(msgid)
+        # Match LuCI cbi.js trimws() before hashing a lookup key. Preserve
+        # spacing in the translated value (it may be a sentence fragment).
+        key = re.sub(r"[ \t\n]+", " ", msgid.strip())
+        if not key:
+            continue
+        key_id = lmo_hash(key)
         val_id = lmo_hash(msgstr)
 
         if key_id == val_id:

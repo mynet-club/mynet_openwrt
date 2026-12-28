@@ -49,6 +49,16 @@ for (const [label, body, status, exit, error] of [
         assert.equal(res.success, false); assert.equal(res.error, error);
     });
 }
+test('HTTP failures expose only a bounded business message and distinguish rejected settings from contention', () => {
+    const body = JSON.stringify({reason_code:'UTC_RELAY_CONFIG_FAILED', message:'Invalid port', data:'internal'});
+    const res = bridge(body, 409).methods['utc-relay-status'].call({});
+    assert.equal(res.error, 'upstream');
+    assert.equal(res.detail, 'Invalid port');
+    assert.equal(bridge('{"code":"operation_in_progress","message":"Busy"}', 409).methods.connect.call({}).error, 'operation-in-progress');
+    assert.equal(bridge(body, 500).methods.runtime.call({}).detail, undefined);
+    assert.equal(bridge('<html>internal</html>', 500).methods.status.call({}).detail, undefined);
+});
+
 test('business failure stays failure', () => {
     const res = bridge('{"success":false,"message":"rejected"}').methods.status.call({});
     assert.equal(res.success, false); assert.equal(res.message, 'rejected');
@@ -279,6 +289,17 @@ test('upgrade-plan uses bounded 15s timeout (below rpcd/LuCI limit) and keys cac
     assert.match(b.commands[1], /channel=stable/);
 });
 
+test('LuCI previews never cache pending results or share synchronous keys', () => {
+    const b = bridge('{"success":true,"data":{"checking":true}}');
+    const preview = () => b.methods['upgrade-plan'].call({args:{background:'1'}});
+    b.methods['upgrade-plan'].call({args:{}});
+    preview();
+    preview();
+    assert.equal(b.commands.length,3);
+    assert.match(b.commands[1],/plan\?background=1/);
+    assert.equal(b.methods['upgrade-plan'].call({args:{channel:'beta',background:'1'}}).success,false);
+});
+
 test('proxy-gateway-dns-status and proxy-gateway-dns-set forward top-level JSON and reject invalid payloads', () => {
     const b = bridge('{"success":true,"data":{"config":{"mode":"takeover"},"chain":{"summary":"dnsmasq[53] -> mynet[1953] -> [223.5.5.5]"}}}');
     const st = b.methods['proxy-gateway-dns-status'].call({});
@@ -294,4 +315,42 @@ test('proxy-gateway-dns-status and proxy-gateway-dns-set forward top-level JSON 
     assert.match(b.commands[1], /\/api\/v1\/plugin\/proxy\/gateway-dns/);
     assert.match(b.commands[1], /"mode":"takeover"/);
     assert.doesNotMatch(b.commands[1], /"config":\{/);
+});
+
+test('service forwards the selected driver, rejects unsupported values and ignores extra argv', () => {
+    const b = bridge();
+    for (const driver of ['wireguard', 'gnb']) {
+        for (const action of ['start', 'stop', 'reload', 'restart']) {
+            const res = b.methods.service.call({ args: { driver, action, argv: ['other'] } });
+            assert.equal(res.success, true);
+            assert.ok(b.commands.at(-1).includes(JSON.stringify({ argv: ['service', action, driver] })));
+        }
+    }
+    assert.equal(b.methods.service.call({ args: { driver: 'other', action: 'stop' } }).success, false);
+    assert.equal(b.commands.length, 8);
+});
+
+test('active connects the explicit target via the combined endpoint and keeps setup separate', () => {
+    const b = bridge();
+    const args = { tenant: 'zone', node: '7', vpn_type: 'wireguard', connect: 'true', setup_only: 'false' };
+    assert.equal(b.methods.active.call({ args }).success, true);
+    assert.ok(b.commands[0].includes('/api/v1/config/activate-connect'));
+    assert.ok(b.commands[0].includes('"node":"7"'));
+    assert.ok(b.commands[0].includes('"connect":true'));
+    for (const patch of [{ tenant: '' }, { node: '' }, { setup_only: 'true' }, { connect: 'invalid' }])
+        assert.equal(b.methods.active.call({ args: { ...args, ...patch } }).success, false);
+    b.methods.active.call({ args: { ...args, connect: 'false', setup_only: 'true' } });
+    assert.equal(b.commands.length, 2);
+    assert.ok(b.commands[1].includes('/api/v1/config/active'));
+});
+
+test('runtime only exposes metadata, including on a cache hit', () => {
+    const b = bridge(JSON.stringify({success: true, data: {
+        node_id: '7', interface: 'wg0', peer_count: 3, wg_conf: 'omitted', node_conf: 'omitted', other: 'omitted'
+    }}));
+    for (let i = 0; i < 2; i++) {
+        const result = b.methods.runtime.call({});
+        assert.deepEqual(JSON.parse(JSON.stringify(result)), {success: true, data: {node_id: '7', interface: 'wg0', peer_count: 3}});
+    }
+    assert.equal(b.commands.length, 1);
 });

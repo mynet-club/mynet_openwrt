@@ -41,19 +41,25 @@ return view.extend({
 		const gw = status.gateway || {};
 
 		const rmEnableChk = E('input', {
-			type: 'checkbox',
+			type: 'checkbox', id: 'mn-monitor-enabled',
 			checked: rmEnabled ? 'checked' : null
 		});
 
 		const rmSaveBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			click: ui.createHandlerFn(this, function(ev) {
-				return mynet.withBusy(ev.currentTarget, () => mynet.remoteMonitorSet(!!rmEnableChk.checked).then(() => {
+				const enabled = !!rmEnableChk.checked;
+				if (enabled === rmEnabled) {
+					mynet.notify(_('No changes to save.'), 'info');
+					return;
+				}
+				rmEnableChk.disabled = true;
+				return mynet.withBusy(ev.currentTarget, () => mynet.remoteMonitorSet(enabled).then(() => {
 					mynet.notify(_('Remote monitor policy updated.'), 'info');
 					return this.refresh({ force: true });
 				}).catch(err => {
 					mynet.notify(mynet.formatError(err), 'error');
-				}));
+				})).finally(() => { rmEnableChk.disabled = false; });
 			})
 		}, _('Save & Apply'));
 
@@ -63,13 +69,13 @@ return view.extend({
 					[_('Policy'), mynet.badge(rmEnabled ? _('Allowed') : _('Disabled'), rmEnabled ? 'ok' : 'muted')],
 					[_('Gateway'), E('span', { 'class': 'mn-inline' }, [
 						statusOk
-							? mynet.badge(gw.connected ? _('Connected') : _('Disconnected'), gw.connected ? 'ok' : 'warn')
+							? mynet.gatewayBadge(gw)
 							: mynet.badge(_('Unavailable'), 'warn'),
-						gw.gateway ? E('span', { 'class': 'mn-muted mn-mono' }, String(gw.gateway)) : ''
+						gw.gateway ? E('span', { 'class': 'mn-muted mn-mono' }, [String(gw.gateway)]) : ''
 					])]
 				]),
 				E('div', { 'class': 'cbi-value mn-gap-top' }, [
-					E('label', { 'class': 'cbi-value-title' }, _('Enable Remote Monitor')),
+					E('label', { 'class': 'cbi-value-title', 'for': 'mn-monitor-enabled' }, _('Enable Remote Monitor')),
 					E('div', { 'class': 'cbi-value-field' }, [
 						rmEnableChk,
 						E('div', { 'class': 'cbi-value-description mn-field-desc' },
@@ -83,7 +89,7 @@ return view.extend({
 
 	render: function(data) {
 		this._container = E('div', {}, this.buildContent(data));
-		return E('div', { 'class': 'cbi-map' }, [
+		return E('div', { 'class': 'cbi-map mn-page' }, [
 			E('h2', {}, _('MyNet Remote Monitor')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Control whether this router allows remote monitoring and cloud management commands from MyNet Cloud.')),
 			this._container

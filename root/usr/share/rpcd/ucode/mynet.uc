@@ -40,7 +40,7 @@ const TABLE = {
 	'wizard-state':       { m: 'get',  p: '/api/v1/wizard/state', ttl: 5 },
 	'experience-state':   { m: 'get',  p: '/api/v1/experience/state', ttl: 5 },
 	metrics:              { m: 'get',  p: '/api/v1/metrics', ttl: 5 },
-	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy', ttl: 5 },
+	'proxy-status':       { m: 'get',  p: '/api/v1/plugin/proxy?runtime=1', ttl: 5 },
 	'proxy-gateway-dns-status': { m: 'get', p: '/api/v1/plugin/proxy/gateway-dns', ttl: 5 },
 	'remote-monitor':     { m: 'get',  p: '/api/v1/policy/remote-monitor', ttl: 10 },
 	'peer-names':         { m: 'get',  p: '/api/v1/peers/names', ttl: 30 },
@@ -57,7 +57,7 @@ const TABLE = {
 	connect:              { m: 'post', p: '/api/v1/config/connect' },
 	apply:                { m: 'post', p: '/api/v1/config/apply',  body: [ 'start' ], boolBody: [ 'start' ] },
 	keys:                 { m: 'post', p: '/api/v1/config/keys',   body: [ 'generate', 'private_hex', 'public_hex', 'node_id', 'vpn_type' ], boolBody: [ 'generate' ] },
-	active:               { m: 'post', p: '/api/v1/config/active', body: [ 'tenant', 'node', 'setup_only', 'vpn_type' ], boolBody: [ 'setup_only' ] },
+	active:               { m: 'post', p: '/api/v1/config/active', body: [ 'tenant', 'node', 'setup_only', 'vpn_type', 'connect' ], boolBody: [ 'setup_only', 'connect' ] },
 	prepare:              { m: 'post', p: '/api/v1/config/prepare' },
 	'switch-node':        { m: 'post', p: '/api/v1/nodes/switch',  body: [ 'node_id' ] },
 	// policy 是嵌套对象：rpcd 把所有 arg 当 String，经 jsonArg 收 JSON 字符串再解回对象。
@@ -74,13 +74,7 @@ const TABLE = {
 	'utc-pair-set':       { m: 'put',  p: '/api/v1/utc/pairs/', utcPair: true },
 	'utc-relay-toggle':   { m: 'put',  p: '/api/v1/utc/relay/toggle', body: [ 'enabled' ], boolBody: [ 'enabled' ] },
 	'utc-relay-config':   { m: 'post', p: '/api/v1/utc/relay/config', body: [ 'listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port', 'ipv4_host_override' ], intBody: [ 'listen_port', 'bandwidth_mbps', 'max_pairs', 'ipv4_external_port' ], omitEmpty: true },
-	// service：mynetd 统一经 mynet 执行器，白名单 = start|stop|reload|restart（状态请用 status/runtime）
-	service:              { m: 'post', p: '/api/v1/command', argv: {
-		start:   [ 'service', 'start',   'gnb' ],
-		stop:    [ 'service', 'stop',    'gnb' ],
-		reload:  [ 'service', 'reload',  'gnb' ],
-		restart: [ 'service', 'restart', 'gnb' ]
-	} },
+	service:              { m: 'post', p: '/api/v1/command', service: true },
 	// daemon-service：由 rpcd 直接调用固定 OpenWrt init 脚本启停 mynetd（mynetd 停止时仍可拉起）
 	'daemon-service':     { m: 'post', localActionCmd: {
 		start:   '/etc/init.d/mynetd start',
@@ -100,8 +94,9 @@ function call(name, req) {
 		return { success: false, error: 'unknown-method', detail: name };
 
 	const args = (req && req.args != null) ? req.args : {};
+	const background = e.upgradePlanQuery && args.background == '1';
 	const cacheKey = e.upgradePlanQuery
-		? (name + ':' + (args.channel != null ? trim('' + args.channel) : '') + ':' + (args.package != null ? trim('' + args.package) : ''))
+		? (name + (background ? ':preview:' : ':') + (args.channel != null ? trim('' + args.channel) : '') + ':' + (args.package != null ? trim('' + args.package) : ''))
 		: name;
 	const now = time();
 	if (e.m == 'get' && e.ttl > 0) {
@@ -192,6 +187,11 @@ function call(name, req) {
 				return { success: false, error: 'bad-param', detail: 'package' };
 			push(qparts, 'package=' + pk);
 		}
+		if (background) {
+			if (length(qparts))
+				return { success: false, error: 'bad-param', detail: 'background' };
+			push(qparts, 'background=1');
+		}
 		if (length(qparts) > 0)
 			url += '?' + join('&', qparts);
 	}
@@ -244,11 +244,15 @@ function call(name, req) {
 				return { success: false, error: 'bad-param', detail: 'via_or_dev' };
 			data = { argv: argv };
 		}
-		else if (e.argv) {
-			const act = args.action != null ? args.action : 'status';
-			if (e.argv[act] == null)
+		else if (e.service) {
+			const act = args.action;
+			if (act != 'start' && act != 'stop' && act != 'reload' && act != 'restart')
 				return { success: false, error: 'bad-param', detail: 'action' };
-			data = { argv: e.argv[act] };
+			// Legacy callers only supported GNB. New clients always send the active driver.
+			const driver = args.driver == null ? 'gnb' : args.driver;
+			if (driver != 'gnb' && driver != 'wireguard')
+				return { success: false, error: 'bad-param', detail: 'driver' };
+			data = { argv: [ 'service', act, driver ] };
 		}
 		else if (e.rawJsonArg) {
 			let d2 = null;
@@ -311,6 +315,11 @@ function call(name, req) {
 			}
 		}
 
+		if (name == 'active' && data.connect === true) {
+			if (!data.tenant || !data.node || data.setup_only === true)
+				return { success: false, error: 'bad-param', detail: 'tenant/node' };
+			url = API + '/api/v1/config/activate-connect';
+		}
 		if (e.requireConfirmed && data.confirmed !== true)
 			return { success: false, error: 'bad-param', detail: 'confirmed' };
 		if (e.requireOperatorToken) {
@@ -322,6 +331,8 @@ function call(name, req) {
 		}
 		const verb = (e.m == 'put') ? 'PUT' : 'POST';
 		cmd += "-X " + verb + " -H 'Content-Type: application/json' --data " + shellquote(sprintf('%J', data)) + " ";
+		// A failed response does not prove the operation left the router unchanged.
+		CACHE = {};
 	}
 
 	let result;
@@ -339,12 +350,22 @@ function call(name, req) {
 
 	if (code == '000')
 		return { success: false, error: 'timeout' };
-	if (code == '409')
-		return { success: false, error: 'operation-in-progress', status: 409, detail: substr(body, 0, 200) };
 	if (code == '401' || code == '403')
 		return { success: false, error: 'session-rejected', status: +code };
-	if (substr(code, 0, 1) != '2')
-		return { success: false, error: 'upstream', status: +code, detail: substr(body, 0, 200) };
+	if (substr(code, 0, 1) != '2') {
+		// A conflict can also be a rejected setting. Do not echo raw response bodies.
+		let failure = null;
+		try { failure = json(body); } catch (err) {}
+		if (type(failure) != 'object' || !failure)
+			failure = {};
+		if (code == '409' && (failure.code == 'operation_in_progress' ||
+		    failure.reason_code == 'UTC_BUSY' || (!failure.code && !failure.reason_code && !failure.message)))
+			return { success: false, error: 'operation-in-progress', status: 409 };
+		const result = { success: false, error: 'upstream', status: +code };
+		if (name != 'runtime' && name != 'keys' && name != 'wizard-login' && type(failure.message) == 'string')
+			result.detail = substr(failure.message, 0, 200);
+		return result;
+	}
 
 	let envelope;
 	try { envelope = json(body); }
@@ -352,9 +373,18 @@ function call(name, req) {
 	if (substr(trim(body), 0, 1) != '{' ||
 	    (envelope.success !== true && envelope.success !== false))
 		return { success: false, error: 'invalid-envelope' };
-	if (e.m == 'post' || e.m == 'put')
-		CACHE = {};
-	else if (e.ttl > 0 && envelope.success === true)
+	// Never send raw driver files (including wg.conf) to LuCI or its cache.
+	if (name == 'runtime') {
+		const rt = envelope.data;
+		if (!envelope.success || !rt || type(rt) != 'object')
+			return { success: false, error: 'invalid-envelope' };
+		envelope = { success: true, data: {
+			node_id: rt.node_id, virtual_ip: rt.virtual_ip, interface: rt.interface, vpn_type: rt.vpn_type,
+			peer_count: rt.peer_count, network_count: rt.network_count, endpoint_count: rt.endpoint_count
+		} };
+	}
+	if (e.m == 'get' && e.ttl > 0 && envelope.success === true &&
+	    !(background && envelope.data && envelope.data.checking === true))
 		CACHE[cacheKey] = { ts: now, val: envelope };
 	return envelope;
 }
@@ -378,7 +408,7 @@ const methods = {
 	'utc-pairs':          { call: (req) => call('utc-pairs', req) },
 	'utc-relay-status':   { call: (req) => call('utc-relay-status', req) },
 	'kernel-routes':      { call: (req) => call('kernel-routes', req) },
-	'upgrade-plan':       { args: { channel: 'channel', package: 'package' }, call: (req) => call('upgrade-plan', req) },
+	'upgrade-plan':       { args: { channel: 'channel', package: 'package', background: 'background' }, call: (req) => call('upgrade-plan', req) },
 	'upgrade-status':     { call: (req) => call('upgrade-status', req) },
 	logs:                 { args: { lines: 'lines' }, call: (req) => call('logs', req) },
 	'wizard-login':       { args: { email: 'email', password: 'password' }, call: (req) => call('wizard-login', req) },
@@ -388,7 +418,7 @@ const methods = {
 	'route-manage':       { args: { action: 'action', dest: 'dest', via: 'via', dev: 'dev' }, call: (req) => call('route-manage', req) },
 	apply:                { args: { start: 'start' }, call: (req) => call('apply', req) },
 	keys:                 { args: { generate: 'generate', private_hex: 'private_hex', public_hex: 'public_hex', node_id: 'node_id', vpn_type: 'vpn_type' }, call: (req) => call('keys', req) },
-	active:               { args: { tenant: 'tenant', node: 'node', setup_only: 'setup_only', vpn_type: 'vpn_type' }, call: (req) => call('active', req) },
+	active:               { args: { tenant: 'tenant', node: 'node', setup_only: 'setup_only', vpn_type: 'vpn_type', connect: 'connect' }, call: (req) => call('active', req) },
 	prepare:              { call: (req) => call('prepare', req) },
 	'switch-node':        { args: { node_id: 'node_id' }, call: (req) => call('switch-node', req) },
 	'proxy-set':          { args: { policy: 'policy' }, call: (req) => call('proxy-set', req) },
@@ -398,7 +428,7 @@ const methods = {
 	'utc-pair-set':       { args: { peer_id: 'peer_id', intent: 'intent' }, call: (req) => call('utc-pair-set', req) },
 	'utc-relay-toggle':   { args: { enabled: 'enabled' }, call: (req) => call('utc-relay-toggle', req) },
 	'utc-relay-config':   { args: { listen_port: 'listen_port', bandwidth_mbps: 'bandwidth_mbps', max_pairs: 'max_pairs', ipv4_external_port: 'ipv4_external_port', ipv4_host_override: 'ipv4_host_override' }, call: (req) => call('utc-relay-config', req) },
-	service:              { args: { action: 'action' }, call: (req) => call('service', req) },
+	service:              { args: { action: 'action', driver: 'driver' }, call: (req) => call('service', req) },
 	'daemon-service':     { args: { action: 'action' }, call: (req) => call('daemon-service', req) },
 	'upgrade-run':        { args: { plan_id: 'plan_id', generation: 'generation', idempotency_key: 'idempotency_key', channel: 'channel', package: 'package', confirmed: 'confirmed' }, call: (req) => call('upgrade-run', req) },
 	'upgrade-rollback':   { args: { generation: 'generation', idempotency_key: 'idempotency_key', confirmed: 'confirmed' }, call: (req) => call('upgrade-rollback', req) },

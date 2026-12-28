@@ -13,20 +13,20 @@
 | `mynet.node-status` | `/api/v1/node-status` | GET | — | read | `wizard.go:109` |
 | `mynet.nodes` | `/api/v1/nodes` | GET | — | read | `server.go:84` |
 | `mynet.identity` | `/api/v1/config/identity` | GET | — | read | `config_api.go:29` |
-| `mynet.runtime` | `/api/v1/config/runtime` | GET | — | read | `config_api.go:30` |
+| `mynet.runtime` | `/api/v1/config/runtime` | GET | 仅返回节点、接口和计数等元数据 | read | `config_api.go:30` |
 | `mynet.tenants` | `/api/v1/config/tenants` | GET | — | read | `config_api.go:26` |
 | `mynet.wizard-state` | `/api/v1/wizard/state` | GET | — | read | `wizard.go:106` |
 | `mynet.logs` | `/api/v1/logs` | GET | `lines?`（数字上限） | read | `server.go:79` |
 | `mynet.metrics` | `/api/v1/metrics` | GET | — | read | `server.go:80` |
-| `mynet.proxy-status` | `/api/v1/plugin/proxy` | GET | — | read | `proxy_api.go:38` |
+| `mynet.proxy-status` | `/api/v1/plugin/proxy?runtime=1` | GET | — | read | `proxy_api.go:38` |
 | `mynet.connect` | `/api/v1/config/connect` | POST | —（无 body） | write | `config_api.go:32` |
 | `mynet.apply` | `/api/v1/config/apply` | POST | `start` | write | `config_api.go:35` |
 | `mynet.keys` | `/api/v1/config/keys` | POST | `generate,private_hex,public_hex,node_id,vpn_type` | write | `config_api.go:28`（**只进不出：不回私钥**） |
-| `mynet.active` | `/api/v1/config/active` | POST | `tenant,node,setup_only,vpn_type` | write | `config_api.go`（接入/选节点） |
+| `mynet.active` | `/api/v1/config/active` 或 `connect=true` 时 `/api/v1/config/activate-connect` | POST | `tenant,node,setup_only,vpn_type,connect` | write | `config_api.go`（接入/选节点） |
 | `mynet.prepare` | `/api/v1/config/prepare` | POST | —（无 body） | write | `config_api.go`（keys ensure/sync/pull） |
 | `mynet.switch-node` | `/api/v1/nodes/switch` | POST | `node_id` | write | `server.go:83`（只切焦点） |
 | `mynet.proxy-set` | `/api/v1/plugin/proxy` | POST | `policy`（ProxyPolicy 对象） | write | `proxy_api.go` |
-| `mynet.service` | `/api/v1/command` | POST | `action ∈ start\|stop\|reload\|restart` | write | `server.go:81`（argv 逐动作写死） |
+| `mynet.service` | `/api/v1/command` | POST | `action ∈ start\|stop\|reload\|restart`，`driver ∈ gnb\|wireguard`（缺省 gnb） | write | `server.go:81`（argv 逐动作写死） |
 
 > ⚠️ **写侧 body 白名单必须与 handler 字段逐一对齐**（2026-10-11 修正）：此前写成 `active,auto` / `action,pub_hex` / `enabled`，与 handler 的 `start` / `generate,private_hex,public_hex` / `policy` **不符**，实调必 400。
 

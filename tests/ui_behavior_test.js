@@ -11,13 +11,54 @@ const rpcPath = path.join(root, 'htdocs/luci-static/resources/mynet/rpc.js');
 const viewDir = path.join(root, 'htdocs/luci-static/resources/view/mynet');
 const menuPath = path.join(root, 'root/usr/share/luci/menu.d/luci-app-mynet.json');
 
-function loadRpc(mockCalls = {}) {
+function makeNode(tag, attrs, children) {
+    if (typeof attrs === 'string') { children = attrs; attrs = {}; }
+    const listeners = {};
+    const normChildren = Array.isArray(children) ? children : (children !== undefined ? [children] : []);
+    const node = {
+        tag,
+        tagName: String(tag).toUpperCase(),
+        type: attrs && attrs.type,
+        attrs: attrs || {},
+        className: (attrs && attrs['class']) || '',
+        style: { display: (attrs && attrs.style && attrs.style.includes('display:none')) ? 'none' : '' },
+        disabled: !!(attrs && attrs.disabled),
+        checked: !!(attrs && attrs.checked),
+        value: (attrs && attrs.value != null) ? String(attrs.value) : '',
+        children: normChildren,
+        get options() { return this.children; },
+        setAttribute(key, value) { this.attrs[key] = value; },
+        focus() { this.focused = true; },
+        click() { if (!this.disabled) return this.attrs.click({currentTarget: this}); },
+        textContent: normChildren.filter(c => typeof c === 'string').join(''),
+        addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+        dispatch(ev) {
+            if (this.attrs && typeof this.attrs[ev] === 'function')
+                this.attrs[ev]({ currentTarget: this });
+            (listeners[ev] || []).forEach(fn => fn({ currentTarget: this }));
+        }
+    };
+    if (tag === 'select') {
+        const selOpt = normChildren.find(c => c && c.attrs && c.attrs.selected);
+        node.value = selOpt ? String(selOpt.attrs.value) : (normChildren[0] && normChildren[0].attrs ? String(normChildren[0].attrs.value) : '');
+    }
+    return node;
+}
+
+function walk(node, fn) {
+    if (!node || typeof node !== 'object') return;
+    fn(node);
+    if (Array.isArray(node.children)) node.children.forEach(c => walk(c, fn));
+}
+
+
+function loadRpc(mockCalls = {}, element = (tag, attrs, children) => ({ tag, attrs, children })) {
     const src = fs.readFileSync(rpcPath, 'utf8');
     const declared = [];
     const notifications = [];
     const sandbox = {
         _: s => s,
-        E: (tag, attrs, children) => ({ tag, attrs, children }),
+        E: element,
         baseclass: { extend: obj => obj },
         rpc: {
             declare(spec) {
@@ -154,19 +195,21 @@ test('dashboard.js and node.js bind real mynetd node-status and metrics fields',
     assert.match(dash, /nodeSt\.tun_iface/);
     assert.match(dash, /nodeSt\.peers_routed/);
     assert.match(dash, /nodeSt\.rx_bytes/);
-    assert.match(dash, /metrics\.vpn/);
-    assert.match(dash, /id\.driver/);
+    const rpc = fs.readFileSync(rpcPath, 'utf8');
+    assert.match(dash, /mynet\.tunnelSnapshot\(id, exp, metrics\)/);
+    assert.match(rpc, /metrics\.vpn/);
+    assert.match(rpc, /id\.driver/);
     assert.match(node, /nodeSt\.overlay_ip/);
     assert.match(node, /nodeSt\.tun_iface/);
-    assert.match(node, /id\.driver/);
+    assert.match(node, /mynet\.tunnelSnapshot\(id, exp,/);
 });
 
 test('non-dashboard views use horizontal tabs and paired nodeDisplay (Name + IP + #last4 + Copy)', () => {
     const { mod } = loadRpc();
     const disp = mod.nodeDisplay('Office Router', '8283289760467957', '10.182.236.182/32');
-    assert.equal(disp.children[0].children, 'Office Router');
-    assert.equal(disp.children[1].children, '10.182.236.182');
-    assert.equal(disp.children[2].children, '#7957');
+    assert.equal(disp.children[0].children[0], 'Office Router');
+    assert.equal(disp.children[1].children[0], '10.182.236.182');
+    assert.equal(disp.children[2].children[0], '#7957');
     assert.equal(disp.children[2].attrs.title, '8283289760467957');
     assert.equal(disp.children[3].attrs.title, '8283289760467957');
     assert.equal(disp.children[3].children, 'Copy');
@@ -283,6 +326,8 @@ test('operations.js renders kernel routing table, daemon controls, state-machine
     assert.match(ops, /Stop mynetd/);
     assert.match(ops, /Restart mynetd/);
     assert.match(node, /Switch Node/);
+    assert.match(node, /mynet\.active\(/);
+    assert.doesNotMatch(node, /mynet\.switchNode\(/);
     assert.match(node, /mynet\.confirmAction\(/);
     assert.doesNotMatch(node, /_\('Switch'\)/);
 });
@@ -309,7 +354,7 @@ test('UI design system is theme-adaptive with zero hardcoded inline colors in vi
     const ops = fs.readFileSync(path.join(viewDir, 'operations.js'), 'utf8');
     const dash = fs.readFileSync(path.join(viewDir, 'dashboard.js'), 'utf8');
     assert.match(proxy, /proxyDetailsBlock/);
-    assert.match(proxy, /otherRowEls/);
+    assert.match(proxy, /syncExitRows/);
     assert.match(node, /cbi-button-reset[\s\S]*Generate Keypair/);
     assert.match(node, /Import Node Keys/);
     assert.match(wizard, /mynet\.confirmAction\(/);
@@ -320,7 +365,7 @@ test('UI design system is theme-adaptive with zero hardcoded inline colors in vi
     assert.match(css, /\.mn-check-label > input\[type="checkbox"\]/);
     assert.match(dash, /mn-page-toolbar/);
     assert.match(ops, /d\.events/);
-    assert.match(ops, /nonVpnRowEls/);
+    assert.match(ops, /mynet\.rowFilter\(searchable, emptyRouteRow/);
 
     // Verify operations.js formatLogs renders mynetd events arrays cleanly (not raw JSON)
     const opsSandbox = {
@@ -426,6 +471,11 @@ test('upgrade.js binds real Go PlanV2 and TransactionV2 payloads and passes curr
     assert.equal(applyBtn.attrs.disabled, null, 'Apply Confirmed Upgrade button must be enabled for valid PlanV2');
     assert.equal(rollbackBtn.attrs.disabled, null, 'Rollback button must be enabled when previous generation exists');
 
+    const expiry = realPlanV2.expires_at;
+    realPlanV2.expires_at = '2000-01-01T00:00:00Z';
+    await applyBtn.attrs.click({ currentTarget: {} });
+    assert.equal(calls.run.length, 0, 'expiry is checked again after confirmation');
+    realPlanV2.expires_at = expiry;
     await applyBtn.attrs.click({ currentTarget: {} });
     assert.equal(calls.run.length, 1);
     assert.equal(calls.run[0].plan_id, 'plan-20261218-001');
@@ -458,6 +508,8 @@ test('rpc.js daemonAlert distinguishes timeout from daemon-unavailable and secti
     assert.equal(downAlert.children[0].children, 'mynetd unavailable: ');
 
     assert.doesNotMatch(JSON.stringify(mod.daemonAlert({error:'bad-param'})), /mynetd unavailable/);
+    assert.throws(() => mod.unwrap({success:false,error:'upstream',status:404}), /MyNet Agent version/);
+    assert.match(mod.formatError({error:'upstream',status:404,detail:'Node not found'}), /Node not found/);
     const sec = mod.section('Title', [{ ok: true }, null, undefined, '']);
     assert.equal(sec.children[1].children.length, 1);
 });
@@ -592,42 +644,8 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
     let refreshCount = 0;
     let nextSetHandler = (p) => Promise.resolve({ status: { dirty: false } });
 
-    function makeNode(tag, attrs, children) {
-        const listeners = {};
-        const normChildren = Array.isArray(children) ? children : (children !== undefined ? [children] : []);
-        const node = {
-            tag,
-            tagName: String(tag).toUpperCase(),
-            type: attrs && attrs.type,
-            attrs: attrs || {},
-            className: (attrs && attrs['class']) || '',
-            style: { display: (attrs && attrs.style && attrs.style.includes('display:none')) ? 'none' : '' },
-            disabled: !!(attrs && attrs.disabled),
-            checked: !!(attrs && attrs.checked),
-            value: (attrs && attrs.value != null) ? String(attrs.value) : '',
-            children: normChildren,
-            textContent: normChildren.filter(c => typeof c === 'string').join(''),
-            addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
-            dispatch(ev) {
-                if (this.attrs && typeof this.attrs[ev] === 'function')
-                    this.attrs[ev]({ currentTarget: this });
-                (listeners[ev] || []).forEach(fn => fn({ currentTarget: this }));
-            }
-        };
-        if (tag === 'select') {
-            const selOpt = normChildren.find(c => c && c.attrs && c.attrs.selected);
-            node.value = selOpt ? String(selOpt.attrs.value) : (normChildren[0] && normChildren[0].attrs ? String(normChildren[0].attrs.value) : '');
-        }
-        return node;
-    }
-
-    function walk(node, fn) {
-        if (!node || typeof node !== 'object') return;
-        fn(node);
-        if (Array.isArray(node.children)) node.children.forEach(c => walk(c, fn));
-    }
-
     const proxyPayload = {
+        exit_runtime: {pc:false, summary:{entries:[{node_id:'88', active_tier:true, reachable:true, effective_weight_share:0.7}]}},
         effective: {
             policy: {
                 enabled: true,
@@ -635,7 +653,7 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
                 region: 'domestic',
                 policy: 'whitelist',
                 acl: { mode: 'allowlist', peers: ['peer-99'] },
-                exits: [{ node_id: '2151212880910601', via: '10.150.14.229', weight: 10, order: 3, enabled: true }],
+                exits: [{ node_id: '2151212880910601', via: '10.150.14.229', weight: 10, order: 3, enabled: true }, {node_id:"88", enabled:true, weight:70, order:0 }],
                 dns: { mode: 'off', hijack: 'off' },
                 doh_mode: 'allow'
             }
@@ -680,6 +698,9 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
             extractPeerNames: () => ({}),
             formatIp: s => String(s || ''),
             nodeDisplay: (n, id) => makeNode('span', {}, n || id),
+            nodeOptionLabel: loadRpc().mod.nodeOptionLabel,
+            observedPeerIps: loadRpc().mod.observedPeerIps,
+            sessionExpired: loadRpc().mod.sessionExpired,
             badge: (l, t) => makeNode('span', { 'class': 'mn-badge-' + t }, l),
             mono: s => makeNode('span', {}, s),
             kvTable: rows => makeNode('div', { 'class': 'mn-kv' }, rows.map(r => makeNode('div', {}, [r[0], r[1]]))),
@@ -711,6 +732,9 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
     const allNodes = [];
     walk(tree, n => allNodes.push(n));
 
+    const tiers = allNodes.filter(n => /^L\d+ · W\d+$/.test(n.textContent)).map(n => n.textContent);
+    assert.deepEqual(tiers, ['L0 · W70', 'L3 · W10']);
+    assert.ok(allNodes.some(n => n.textContent === 'Estimated share 70%'));
     const dirtyBadge = allNodes.find(n => n.className && n.className.includes('mn-proxy-dirty-badge'));
     const resetBtn = allNodes.find(n => n.tag === 'button' && n.textContent === 'Reset Changes');
     const saveBtn = allNodes.find(n => n.tag === 'button' && n.textContent === 'Save & Apply Proxy Policy');
@@ -794,6 +818,15 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
     assert.equal(savedGwDnsPayloads.length, 1);
     assert.equal(savedGwDnsPayloads[0].mode, 'takeover');
 
+    nextSetHandler = () => Promise.reject(new Error('write rejected'));
+    await saveBtn.attrs.click({ currentTarget: saveBtn });
+    assert.match(notifications.at(-1).msg, /Gateway DNS was saved, but the proxy policy failed/);
+    proxyPayload.exit_runtime.summary = {};
+    const incomplete = [];
+    walk(mod.buildContent(loaded), n => incomplete.push(n.textContent));
+    assert.ok(incomplete.includes('Not monitored'));
+    proxyPayload.exit_runtime.summary.entries = [null, { node_id: '88', active_tier: true }];
+    assert.doesNotMatch(JSON.stringify(mod.buildContent(loaded)), /NaN%/);
     delete proxyPayload.local;
     const fallback = [];
     walk(mod.buildContent(loaded), n => fallback.push(n));
@@ -820,6 +853,7 @@ test('node links match by node id and do not infer connectivity from installed r
         _: identity, E: (tag, attrs, children) => ({tag, children}),
         L: {url: identity}, view: { extend: identity }, ui: { createHandlerFn: () => () => {} },
         mynet: {
+            ...loadRpc().mod,
             tabs: identity, tableWrap: identity, formatIp: identity, nodeDisplay: identity,
             kvTable: identity, mono: identity, actionBar: identity, extractPeerNames: () => ({}),
             badge: (label, tone) => ({ badge: label, tone })
@@ -827,10 +861,10 @@ test('node links match by node id and do not infer connectivity from installed r
     });
     const data = {
         identity: {ok:true, data:{node_id:'1'}}, runtime:{ok:true},
-        nodes: {ok:true, data:[1,2,3,4,5].map(node_id => ({node_id}))},
+        nodes: {ok:true, data:[1,2,3,4,5,6].map(node_id => ({node_id}))},
         exp: {ok:true, data:{node:{peers:[
             {node_id:'3',link:'relay'}, {node_id:'4',routed:true,link:'unknown'},
-            {node_id:'2',link:'direct'}
+            {node_id:'2',link:'direct'}, {node_id:'6',connection_status:'relay',transport:'utc_tcp'}
         ]}}}
     };
     const rows = view.buildContent(data)[1].content[0].slice(1);
@@ -839,7 +873,8 @@ test('node links match by node id and do not infer connectivity from installed r
         { badge: 'Direct', tone: 'ok' },
         { badge: 'Relay', tone: 'info' },
         { badge: 'Connection unconfirmed', tone: 'warn' },
-        { badge: 'Connection unconfirmed', tone: 'warn' }
+        { badge: 'Connection unconfirmed', tone: 'warn' },
+        { badge: 'UTC · TCP', tone: 'ok' }
     ]);
 });
 
@@ -851,4 +886,493 @@ test('upgrade header aligns with Argon cbi-map and compact buttons override 2.5r
     assert.match(cssSrc, /\.mn-copy-btn\s*\{[^}]*height:\s*auto\s*!important/);
     assert.match(cssSrc, /\.mn-btn-sm\s*\{[^}]*height:\s*auto\s*!important/);
     assert.match(cssSrc, /@media\s*\(max-width:\s*640px\)[\s\S]*\.mn-proxy-sticky-bar\s*\{[^}]*position:\s*static;/);
+});
+
+function pageHarness(name, calls = {}, globals = {}) {
+    const { mod, notifications } = loadRpc(calls, makeNode);
+    mod.confirmAction = () => Promise.resolve(true);
+    const sandbox = {
+        _: s => s, E: makeNode, view: { extend: obj => obj }, mynet: mod,
+        L: { url: (...parts) => parts.join('/'), bind: (fn, ctx) => fn.bind(ctx) },
+        poll: { add() {} }, ui: { createHandlerFn: (ctx, fn) => fn.bind(ctx) },
+        dom: { content(node, value) { node.children = Array.isArray(value) ? value : [value]; } },
+        ...globals
+    };
+    const source = fs.readFileSync(path.join(viewDir, name + '.js'), 'utf8');
+    const view = vm.runInNewContext('(function(){' + source + '})()', sandbox, { filename: name + '.js' });
+    const elements = [];
+    function render(data) {
+        elements.length = 0;
+        walk(view.render(data), n => elements.push(n));
+        return elements;
+    }
+    const button = label => elements.find(n => n.tag === 'button' && n.textContent === label);
+    const field = id => elements.find(n => n.attrs.id === id);
+    return { view, mod, notifications, render, button, field };
+}
+const ok = data => ({ ok: true, data });
+const failed = { ok: false, error: new Error('read failed') };
+const reply = data => Promise.resolve({ success: true, data });
+const change = (field, value) => { field.value = value; field.dispatch('change'); };
+
+test('late reads cannot replace the latest refresh or refill the cache after a write', async () => {
+    const { mod } = loadRpc();
+    let resolveOld;
+    const slow = () => new Promise(resolve => { resolveOld = resolve; });
+    const stale = mod.cachedSafe('identity', slow);
+    await Promise.resolve();
+    const fresh = mod.cachedSafe('identity', () => reply('current'), 10000, { force: true });
+    resolveOld({success:true, data:'previous'});
+    await Promise.all([stale, fresh]);
+    assert.equal((await mod.cachedSafe('identity', () => reply('miss'))).data, 'current');
+    const pending = mod.cachedSafe('identity', slow, 10000, { force: true });
+    await mod.wizardLogout();
+    resolveOld({success:true, data:'previous'});
+    await pending;
+    assert.equal((await mod.cachedSafe('identity', () => reply('next'))).data, 'next');
+    assert.equal(await mod.confirmAction('Confirm', 'Proceed?'), false);
+});
+
+test('wizard skips inventory while signed out, filters by tenant, and connects the chosen node and driver once', async () => {
+    const writes = [];
+    let reads = 0;
+    const h = pageHarness('wizard', {
+        'wizard-state': () => reply({logged_in:false}),
+        'cloud-nodes': () => { reads++; return reply([]); },
+        active: (...args) => { writes.push(args); return reply({}); },
+        connect: () => { writes.push('current'); return reply({}); },
+        apply: () => { writes.push('apply'); return reply({}); }
+    });
+    h.render(await h.view.load());
+    assert.equal(reads, 0);
+    assert.ok(h.button('Sign In'));
+    h.view.refresh = () => Promise.resolve();
+    const data = {
+        wizard: ok({logged_in:true, node_configured:true, bundle_downloaded:true}),
+        identity: ok({tenant_id:'a', node_id:'11', driver:'gnb'}),
+        tenants: ok([{id:'a', name:'Same'}, {id:'b', name:'Same'}]),
+        nodes: ok({nodes:[
+            {tenant_id:'a', node_id:'11', vpn_type:['gnb', 'wireguard']},
+            {tenant_id:'b', node_id:'22', vpn_type:['wireguard']}
+        ]})
+    };
+    h.render(data);
+    const tenant = h.field('mn-wizard-tenant'), node = h.field('mn-wizard-node'), driver = h.field('mn-wizard-driver');
+    assert.equal(tenant.value, 'a');
+    assert.equal(node.value, '11');
+    assert.equal(driver.value, 'gnb');
+    await h.button('Apply & Start').click();
+    await h.button('One-Click Connect').click();
+    assert.deepEqual(writes, ['apply', 'current']);
+    change(tenant, 'b');
+    assert.equal(node.value, '');
+    assert.deepEqual(Array.from(node.options, opt => opt.attrs.value), ['', '22']);
+    assert.equal(h.button('One-Click Connect').disabled, true);
+    change(node, '22');
+    assert.equal(driver.value, 'wireguard');
+    assert.equal(driver.disabled, true);
+    assert.equal(h.button('Apply & Start').disabled, true);
+    h.mod.confirmAction = (title, msg) => {
+        assert.match(msg, /22.*WireGuard/);
+        return Promise.resolve(false);
+    };
+    await h.button('One-Click Connect').click();
+    assert.equal(writes.length, 2);
+    h.mod.confirmAction = () => Promise.resolve(true);
+    await Promise.all([h.button('One-Click Connect').click(), h.button('One-Click Connect').click()]);
+    assert.deepEqual(writes.slice(2), [['b', '22', 'false', 'wireguard', 'true']]);
+    h.render({ ...data, wizard: ok({logged_in:true, node_configured:false}), identity:ok({tenant_id:'a'}) });
+    assert.equal(h.button('Activate Node').disabled, true);
+    change(h.field('mn-wizard-node'), '11');
+    await h.button('Activate Node').click();
+    assert.deepEqual(writes.at(-1), ['a', '11', 'true', 'gnb', 'false']);
+});
+
+test('operations respects the driver, authoritative actions, degraded state and failed collection', async () => {
+    const calls = [];
+    const h = pageHarness('operations', {
+        service: (...args) => { calls.push(args); return reply({}); },
+        'route-manage': (...args) => { calls.push(args); return reply({}); }
+    });
+    h.view.refresh = () => Promise.resolve();
+    const data = {
+        status:ok({}), identity:ok({driver:'wireguard',node_id:'1'}),
+        exp:ok({node:{driver:'gnb',node_id:'1',state:'STOPPED',actions:{start:true}}}),
+        metrics:ok({vpn:[{driver:'wireguard',interface:'wg0',up:true}]}),
+        routes:ok({routes:[]}), logs:ok([])
+    };
+    const elements = h.render(data);
+    assert.ok(elements.some(n => n.textContent === 'wg0'));
+    assert.equal(h.button('Start VPN').disabled, true);
+    await h.button('Restart VPN').click();
+    assert.deepEqual(calls, [['restart','wireguard']]);
+    const inputs = elements.filter(n => n.type === 'text');
+    inputs[0].value = '0.0.0.0/0';
+    await h.button('Execute Route Change').click();
+    inputs[0].value = '10.42.0.0/16';
+    await h.button('Execute Route Change').click();
+    assert.equal(calls.length, 1);
+    inputs[2].value = 'wg0';
+    await h.button('Execute Route Change').click();
+    assert.deepEqual(calls[1], ['add','10.42.0.0/16','','wg0']);
+    data.identity = ok({driver:'gnb',node_id:'1'});
+    data.exp = ok({node:{state:'DEGRADED',actions:{stop:true, restart:false, start:false}}});
+    h.render(data);
+    assert.equal(h.button('Stop VPN').disabled, false);
+    assert.equal(h.button('Restart VPN').disabled, true);
+    assert.equal(h.button('Start VPN').disabled, true);
+    h.render({...data, exp:failed, metrics:failed});
+    assert.equal(h.button('Start VPN').disabled, true);
+    assert.equal(h.button('Stop VPN').disabled, true);
+    h.render({...data, status:failed});
+    assert.equal(h.button('Start mynetd').disabled, true);
+    h.render({...data, status:{ok:false,error:{code:'daemon-unavailable'}}});
+    assert.equal(h.button('Start mynetd').disabled, false);
+});
+
+test('dashboard shows partial failure without inventing sign-out, stopped or disconnected state', () => {
+    const h = pageHarness('dashboard');
+    const data = {status:ok({}), exp:failed, identity:failed, metrics:failed};
+    const labels = h.render(data).map(n => n.textContent);
+    assert.ok(labels.includes('read failed'));
+    assert.ok(labels.includes('Unknown'));
+    for (const label of ['Open Setup Wizard', 'Not signed in', 'Stopped', 'Disconnected'])
+        assert.ok(!labels.includes(label), label);
+    assert.ok(h.render({...data,exp:ok({wizard:{logged_in:false}})}).some(n => n.textContent === 'Open Setup Wizard'));
+});
+
+test('node separates management presence from links, rejects other observers and keeps local peers during cloud failure', async () => {
+    const writes = [];
+    const h = pageHarness('node', {active: (...args) => { writes.push(args); return reply({}); }});
+    h.view.refresh = () => Promise.resolve();
+    const data = {
+        identity:ok({node_id:'1',driver:'gnb',tenant_id:'a'}),
+        exp:ok({node:{node_id:'1',peers:[
+            {node_id:'2', local_node_id:'1', connection_status:'direct', overlay:'10.1.0.2'},
+            {node_id:'3', local_node_id:'9', connection_status:'direct', overlay:'10.1.0.2'},
+            {node_id:'4', transport:'utc_tcp', connection_status:'disconnected'}
+        ]}}),
+        nodes:ok([{node_id:'2',device_status:'offline',vpn_type:['wireguard']},{node_id:'3',device_status:'online'},{node_id:'4'}])
+    };
+    const rows = h.render(data);
+    const labels = rows.map(n => n.textContent);
+    assert.equal(rows.filter(n => n.attrs['data-mn-label'] === 'Device status').length, 3);
+    assert.equal(labels.filter(x => x === 'Direct').length, 1);
+    for (const label of ['Offline', 'Online', 'Connection unconfirmed', 'Disconnected']) assert.ok(labels.includes(label));
+    assert.ok(!labels.includes('UTC · TCP'));
+    await h.button('Switch Node').click();
+    assert.deepEqual(writes, [['a', '2', 'false', 'wireguard', 'true']]);
+    const outage = h.render({...data, nodes:failed});
+    assert.ok(outage.some(n => n.textContent === 'Direct'));
+    assert.equal(h.button('Switch Node'), undefined);
+    assert.ok(outage.every(n => n.attrs['data-mn-label'] !== 'Device status'));
+    assert.ok(outage.some(n => n.textContent === 'Peer'));
+    const mismatch = h.render({...data, identity:ok({node_id:'9',driver:'gnb'})});
+    assert.ok(!mismatch.some(n => n.textContent === 'Direct'));
+    assert.equal(h.button('Switch Node').disabled, true);
+    assert.equal(h.button('Generate Keypair').disabled, true);
+    const pub = h.render(data).find(n => n.attrs.placeholder === 'Optional public key hex');
+    pub.value = 'sample';
+    await h.button('Import Keys').click();
+    assert.equal(h.notifications.at(-1).type, 'warning');
+});
+
+test('plugin preferences require a successful UCI read and do not save unchanged tabs', async () => {
+    const h = pageHarness('plugins', { }, {uci:{get:() => null}});
+    h.render({uciRes:failed});
+    assert.equal(h.button('Save Navigation Settings'), undefined);
+    h.render({uciRes:ok({})});
+    await h.button('Save Navigation Settings').click();
+    assert.equal(h.notifications.at(-1).node.textContent, 'No changes to save.');
+});
+
+test('ucitrack invalidates the dispatcher index after applying the LuCI navigation config', () => {
+    const track = 'usr/share/ucitrack/luci-app-mynet.json';
+    const hook = JSON.parse(fs.readFileSync(path.join(root, 'root', track), 'utf8'));
+    assert.deepEqual(hook, {config:'luci', exec:'/usr/libexec/mynet-luci-index'});
+    const refresh = fs.readFileSync(path.join(root, 'root', hook.exec), 'utf8');
+    assert.match(refresh, /^rm -f \/tmp\/luci-indexcache\.\*\.json$/m);
+    for (const file of ['Makefile', 'debug/install-openwrt.sh']) {
+        const install = fs.readFileSync(path.join(root, file), 'utf8');
+        assert.ok(install.includes('root/' + track) && install.includes('root' + hook.exec));
+        assert.match(install, /\/etc\/init\.d\/ucitrack reload/);
+    }
+});
+
+test('navigation saves use the LuCI confirmation flow and leave unrelated changes for review', async () => {
+    const nav = ['set', 'mynet_nav', 'utc', '1'];
+    for (const [changes, expected] of [
+        [{luci:[nav]}, 'apply'],
+        [{luci:[nav, ['set', 'main', 'lang', 'auto']]}, 'review'],
+        [{luci:[nav], network:[['set', 'lan', 'proto', 'dhcp']]}, 'review']
+    ]) {
+        const calls = [];
+        const h = pageHarness('plugins', {}, {
+            uci: {
+                get: (cfg, sec, key) => key ? '0' : {},
+                set: (...args) => calls.push(args), save: async () => {}, changes: async () => changes
+            },
+            ui: {createHandlerFn: (ctx, fn) => fn.bind(ctx), changes: {
+                renderChangeIndicator: obj => calls.push(obj),
+                displayChanges: () => calls.push('review'),
+                apply: checked => calls.push(checked ? 'apply' : 'unchecked')
+            }}
+        });
+        const fields = h.render({uciRes:ok({})}).filter(n => n.tag === 'input');
+        fields[1].checked = true;
+        await h.button('Save Navigation Settings').click();
+        assert.deepEqual(calls, [['luci','mynet_nav','utc','1'], changes, expected]);
+    }
+});
+
+test('UTC validates before writes, saves limits before enabling, and refreshes after partial failure', async () => {
+    const calls = [];
+    const h = pageHarness('utc', {
+        'utc-accel-set': () => { calls.push('accel'); return reply({}); },
+        'utc-relay-config': () => { calls.push('config'); return reply({}); },
+        'utc-relay-toggle': () => { calls.push('toggle'); return Promise.reject(new Error('not available')); }
+    });
+    h.view.refresh = () => { calls.push('refresh'); return Promise.resolve(); };
+    const tree = h.render({utc:ok({enabled:true}),utcPairs:ok([]),utcRelay:ok({enabled:false,listen_port:4433})});
+    const save = h.button('Save & Apply');
+    await save.click();
+    assert.deepEqual(calls, []);
+    const enable = tree.filter(n => n.type === 'checkbox')[1];
+    enable.checked = true;
+    const port = tree.find(n => n.attrs.placeholder === '4433');
+    port.value = '70000';
+    await save.click();
+    assert.equal(port.focused, true);
+    assert.deepEqual(calls, []);
+    port.value = '4434';
+    await save.click();
+    assert.deepEqual(calls, ['config','toggle','refresh']);
+    assert.equal(h.notifications.at(-1).type, 'warning');
+});
+
+test('expired credentials preserve local binding and offer login without a failed inventory request', async () => {
+    let inventory = 0;
+    const h = pageHarness('wizard', {
+        'wizard-state': () => reply({ logged_in:true, node_configured:true, user_email:'user@example.test',
+            refresh_token_expires_at:'2000-01-01T00:00:00Z' }),
+        'cloud-nodes': () => { inventory++; return reply([]); }
+    });
+    const tree = h.render(await h.view.load());
+    assert.equal(inventory, 0);
+    assert.equal(h.view._activeTab, 'account');
+    assert.equal(h.field('mn-wizard-email').value, 'user@example.test');
+    assert.ok(h.button('Sign In'));
+    assert.ok(tree.some(n => n.textContent.includes('current node binding')));
+    const rejected = status => ({ ok:false, error:{code:'session-rejected', raw:{status}} });
+    assert.equal(h.mod.sessionExpired({}, rejected(401)), true);
+    assert.equal(h.mod.sessionExpired({}, rejected(403)), false);
+    assert.equal(h.mod.sessionExpired({auth_token_expires_at:'2000-01-01T00:00:00Z'}), false);
+    assert.equal(h.mod.sessionExpired({refresh_token_expires_at:'0001-01-01T00:00:00Z'}), false);
+});
+
+test('CLI metrics unwrap stdout while respecting active driver and node identity', () => {
+    const { mod } = loadRpc();
+    const id = {node_id:'7', driver:'wireguard'};
+    const metrics = {stdout:JSON.stringify({vpn:[{driver:'gnb', up:false},{driver:'wireguard', up:true, interface:'wg7'}]})};
+    assert.equal(mod.tunnelSnapshot(id, {}, metrics).metric.interface, 'wg7');
+    assert.equal(mod.tunnelSnapshot(id, {}, metrics).state, 'RUNNING');
+    assert.equal(mod.tunnelSnapshot(id, {node:{node_id:'8'}}, metrics).state, 'UNKNOWN');
+    assert.equal(mod.tunnelSnapshot(id, {}, {stdout:'bad'}).state, 'UNKNOWN');
+});
+
+test('UTC intent does not imply acceleration and IP fallback respects the local observer', () => {
+    const h = pageHarness('utc');
+    const tree = h.render({utc:ok({enabled:true,running:true}),utcRelay:failed,cloudNodes:failed,
+        exp:ok({node:{node_id:'7',peers:[
+            {local_node_id:'7',node_id:'8',overlay:'10.0.0.8/24'},
+            {local_node_id:'9',node_id:'8',overlay:'10.0.0.9/24'}]}}),
+        utcPairs:ok({pairs:[{peer_id:'8',intent:'on',state:'fallback',reason:'lease_expired'},
+            {peer_id:'10',intent:'on',state:'tcp',mode:2,bridge_up:true,lease_valid:true}]})});
+    assert.ok(tree.some(n => n.textContent === 'UDP fallback · Lease expired' && n.className.includes('mn-badge-warn')));
+    assert.ok(tree.some(n => n.textContent === 'TCP accelerated' && n.className.includes('mn-badge-ok')));
+    assert.ok(tree.some(n => n.textContent === '10.0.0.8'));
+    assert.ok(!tree.some(n => n.textContent === '10.0.0.9'));
+});
+
+test('legacy status shows daemon version while an unknown plan never claims up to date', async () => {
+    const h = pageHarness('upgrade', {'upgrade-status':()=>reply(null),status:()=>reply({version:'v0.5.0-dev'})});
+    const status = await h.view.load();
+    const labels = availability => {
+        const nodes = [];
+        const body = h.view.buildBody(status, {status:'ready',res:ok({availability,changes:[],expires_at:'0001-01-01T00:00:00Z'})}, {});
+        body.forEach(part => walk(part, n => nodes.push(n.textContent)));
+        return nodes;
+    };
+    const unknown = labels('unknown');
+    assert.ok(unknown.includes('v0.5.0-dev'));
+    assert.ok(unknown.includes('Unknown'));
+    assert.ok(!unknown.includes('Up to date'));
+    assert.ok(!unknown.includes('Expired'));
+    assert.ok(!unknown.includes('All managed packages are up to date.'));
+    assert.ok(labels('current').includes('Up to date'));
+    const legacy = {availability:'updates_available',install_mode:'legacy',changes:[],problems:['receipt missing']};
+    for (const digest of ['bad', 'a'.repeat(64)]) {
+        const tree=[];
+        const plan={...legacy,index_digests:{'mynet-agent':digest}};
+        h.view.buildBody(status,{status:'ready',res:ok(plan)},{}).forEach(part=>walk(part,n=>tree.push(n)));
+        assert.equal(tree.some(n=>n.textContent==='Signature verified'),digest.length===64);
+        assert.ok(!tree.some(n=>n.textContent==='Up to date'));
+        assert.ok(!tree.some(n=>n.textContent==='Apply Confirmed Upgrade' && !n.disabled));
+    }
+});
+
+test('route search composes with the VPN filter and canceling apply performs no mutation', async () => {
+    let writes = 0;
+    const h = pageHarness('operations', {'route-apply': () => { writes++; return reply({}); }});
+    h.mod.confirmAction = () => Promise.resolve(false);
+    const tree = h.render({status:ok({}),exp:ok({}),identity:ok({}),metrics:ok({}),logs:ok([]),
+        routes:ok({routes:[{dest:'10.1.2.0/24',dev:'gnb_tun_16'}, {dest:'10.2.3.0/24',dev:'br-lan'}]})});
+    const query = tree.find(n => n.type === 'search');
+    const filter = tree.find(n => n.type === 'checkbox');
+    const count = tree.find(n => n.attrs['aria-live'] === 'polite' && n.className.includes('mn-mono'));
+    query.value = 'BR-LAN';
+    query.dispatch('input');
+    assert.equal(count.textContent, '1 / 2');
+    filter.checked = true;
+    filter.dispatch('change');
+    assert.equal(count.textContent, '0 / 1');
+    query.value = '';
+    query.dispatch('input');
+    assert.equal(count.textContent, '1 / 1');
+    await h.button('Apply All Configured Routes').click();
+    assert.equal(writes, 0);
+});
+
+test('offline exit hints use local peer IP and never treat a rejected session as synced', () => {
+    const h = pageHarness('proxy');
+    const tree = h.render({
+        proxy:ok({local:{policy:{enabled:true,role:'client',exits:[{node_id:'5'}]}}}),
+        identity:ok({node_id:'1'}), cloudNodes:{ok:false,error:{code:'session-rejected',raw:{status:401}}},
+        exp:ok({node:{node_id:'1',peers:[{local_node_id:'1',node_id:'5',overlay:'10.0.0.5'}]}})
+    });
+    assert.ok(tree.some(n => n.textContent === '10.0.0.5'));
+    assert.ok(tree.some(n => n.textContent === 'Session expired'));
+    assert.ok(!tree.some(n => n.textContent === 'Synced'));
+});
+
+test('compiled LuCI translations use the whitespace-normalized cbi.js lookup key', () => {
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mynet-lmo-'));
+    try {
+        const out = path.join(dir, 'test.lmo');
+        require('node:child_process').execFileSync('python3', [
+            path.join(root, 'tools/po2lmo.py'), path.join(root, 'po/zh-cn/mynet.po'), out
+        ]);
+        const lmo = fs.readFileSync(out);
+        const index = lmo.readUInt32BE(lmo.length - 4);
+        const matches = [];
+        // cbi.js sfh(trimws('Delete runtime kernel route for ')).
+        for (let i = index; i < lmo.length - 4; i += 16) {
+            if (lmo.readUInt32BE(i) !== 0x5db8f4d0) continue;
+            const offset = lmo.readUInt32BE(i + 8);
+            matches.push(lmo.toString('utf8', offset, offset + lmo.readUInt32BE(i + 12)));
+        }
+        assert.equal(matches.length, 1);
+        assert.match(matches[0], /删除/);
+    } finally {
+        fs.rmSync(dir, { recursive:true });
+    }
+});
+
+test('cloud inventory can include local-only peers without enabling cloud actions for them', () => {
+    const h = pageHarness('node');
+    const rows = h.render({
+        identity:ok({node_id:'1',driver:'gnb',tenant_id:'a',node_name:'Self'}),
+        exp:ok({node:{node_id:'1',peers:[
+            {node_id:'2',local_node_id:'1',connection_status:'direct'},
+            {node_id:'3',local_node_id:'1',connection_status:'direct',overlay:'10.1.1.3'},
+            {node_id:'4',local_node_id:'9',connection_status:'direct',overlay:'10.1.1.4'}]}}),
+        nodes:ok({nodes:[{node_id:'2',device_status:'offline'},{node_id:'1',device_status:'online'}]})
+    });
+    const box = h.field('mn-show-local');
+    const count = rows.find(n => n.className === 'mn-muted mn-mono');
+    const peer = rows.find(n => n.className === 'tr' && n.children.some(c => c.children?.[0]?.textContent==='10.1.1.3'));
+    assert.equal(peer.style.display, 'none');
+    assert.equal(count.textContent, '2 / 2');
+    box.checked = true;
+    box.dispatch('change');
+    assert.equal(peer.style.display, '');
+    assert.equal(count.textContent, '3 / 3');
+    assert.equal(rows.filter(n => n.textContent === 'Switch Node').length, 1);
+    assert.ok(!rows.some(n => n.textContent === '10.1.1.4'));
+    assert.ok(rows.some(n => n.textContent === 'Offline'));
+});
+
+test('proxy never hides an optional selected exit, reports missing evidence, and skips unchanged writes', async () => {
+    const saved=[];
+    const h=pageHarness('proxy',{'proxy-set': value=>{saved.push(value);return reply({});}});
+    const tree=h.render({proxy:ok({local:{policy:{enabled:true,role:'client',exits:[{node_id:'3'}]}},
+        exit_runtime:{summary:{entries:[{node_id:'3',link:'direct',reachable:false,error:'no lastping'}]}}}),
+        identity:ok({node_id:'1'}),cloudNodes:ok({nodes:[{node_id:'1'},{node_id:'3',node_type:4},{node_id:'4',node_name:'Extra'}]})});
+    assert.ok(tree.some(n=>n.textContent==='Receive time unavailable'));
+    assert.ok(tree.some(n=>n.textContent==='Tunnel reachable 0 / 1'));
+    await h.button('Save & Apply Proxy Policy').click();
+    assert.equal(saved.length,0);
+    const toggle=h.field('mn-show-exits');
+    const extra=tree.find(n=>n.type==='checkbox'&&n.attrs['aria-label']?.includes('Extra'));
+    const row=tree.find(n=>n.children.some(c=>c.children?.includes(extra)));
+    const fields=tree.filter(n=>n.type==='number' && n.attrs['aria-label']?.includes('Extra'));
+    assert.equal(fields.length,2);
+    assert.ok(fields.every(n=>n.disabled));
+    assert.equal(row.style.display,'none');
+    toggle.checked=true; toggle.dispatch('change');
+    extra.checked=true; extra.dispatch('change');
+    toggle.checked=false; toggle.dispatch('change');
+    assert.equal(row.style.display,'');
+    assert.equal(h.field('mn-exit-count').textContent,'Selected exits 2 / 8');
+    assert.ok(fields.every(n=>!n.disabled));
+    change(fields[1],'101');
+    await h.button('Save & Apply Proxy Policy').click();
+    assert.equal(saved.length,0);
+    extra.checked=false; extra.dispatch('change');
+    assert.ok(fields.every(n=>n.disabled));
+    assert.equal(h.button('Reset Changes').disabled,true);
+    await h.button('Save & Apply Proxy Policy').click();
+    assert.equal(saved.length,0);
+    extra.checked=true; extra.dispatch('change');
+    h.mod.confirmAction=()=>Promise.resolve(false);
+    await h.button('Refresh').click();
+    assert.equal(extra.checked,true);
+    await h.button('Reset Changes').click();
+    assert.equal(row.style.display,'none');
+    assert.equal(extra.checked,false);
+});
+
+test('UTC requires live TCP evidence and confirms explicit pair requests exactly once', async () => {
+    const writes=[];
+    const h=pageHarness('utc',{'utc-pair-set':(...args)=>{writes.push(args);return reply({});}});
+    const pair={intent:'on',state:'tcp',mode:2,bridge_up:true,lease_valid:true};
+    const data={utc:ok({enabled:true,running:true}),utcRelay:failed,cloudNodes:ok({nodes:[]}),
+        exp:ok({node:{node_id:'1',peers:[
+            {node_id:'1',is_self:true},{node_id:'2',local_node_id:'1'},{node_id:'3',local_node_id:'7'},
+            {node_id:'5',local_node_id:'1'},{node_id:'4',local_node_id:'1'}]}}),
+        utcPairs:ok({enabled:true,running:true,pairs:[{...pair,peer_id:'2'},
+            {...pair,peer_id:'4',state:'fallback',reason:'lease_expired'},
+            {...pair,peer_id:'6',expires_at:1},{...pair,peer_id:'7',bridge_up:false},
+            {...pair,peer_id:'8',lease_valid:false},{...pair,peer_id:'9',mode:0}]})};
+    const tree=h.render(data);
+    assert.equal(tree.filter(n=>n.textContent==='TCP accelerated').length,1);
+    const select=h.field('mn-utc-peer');
+    assert.deepEqual(Array.from(select.options,o=>o.attrs.value),['','4','5']);
+    let refreshes=0;
+    h.view.refresh=async()=>{refreshes++;};
+    await h.button('Refresh').click();
+    assert.equal(refreshes,1);
+    h.mod.confirmAction=()=>Promise.resolve(false);
+    change(select,'4');
+    await h.button('Refresh').click();
+    assert.equal(refreshes,1);
+    assert.equal(select.value,'4');
+    await h.button('Save & Apply').click();
+    assert.deepEqual(writes,[]);
+    h.mod.confirmAction=()=>Promise.resolve(true);
+    change(select,'5');
+    await Promise.all([h.button('Save & Apply').click(),h.button('Save & Apply').click()]);
+    assert.deepEqual(writes,[['5','on']]);
+    const paused=h.render({...data,utc:ok({enabled:true,running:false})});
+    assert.ok(!paused.some(n=>n.textContent==='TCP accelerated'));
 });
