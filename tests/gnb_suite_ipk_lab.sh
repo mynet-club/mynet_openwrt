@@ -59,18 +59,16 @@ gnb_crypto -c -p "$d/security/1.private" -k "$d/security/1.public" >/dev/null
 printf 'daemon off\nnodeid 1\nsafe-index off\nlisten 39101\nifname p1561\nctl-block /tmp/node/gnb.map\npid-file /tmp/node/gnb.pid\nipv4-only on\nunified-forwarding off\nfile-log-level 0\nmtu 1280\n' > "$d/node.conf"
 printf '1|10.156.56.1|255.255.255.0\n2|10.156.56.2|255.255.255.0\n' > "$d/route.conf"
 echo 'n|2|127.0.0.1|39102' > "$d/address.conf"
-printf '#!/bin/sh\ngnb_es -s -L -b /tmp/node/gnb.map &\necho $! >/tmp/es.pid\n' > "$d/scripts/if_up_linux.sh"
 printf '#!/bin/sh\ncommand -v gnb_es >/tmp/loop\n' > "$d/scripts/if_loop_linux.sh"
 chmod 755 "$d/scripts/"*
-sha256sum "$d"/*.conf "$d"/scripts/* > orig
 run_node() {
-  rm -f es.pid loop
+  rm -f "$d/gnb_es.pid" loop
   strace -f -e trace=execve -o trace "$bin/gnb" -c "$d" --pid-file "$d/gnb.pid" > log 2>&1 &
   trace=$!
-  for i in {1..40}; do [ -s loop ] && [ -s es.pid ] && break; sleep .1; done
+  for i in {1..40}; do [ -s loop ] && [ -s "$d/gnb_es.pid" ] && break; sleep .1; done
   grep -E 'execve\(".*(if_up_linux|if_loop_linux|gnb_es)' trace|cut -c1-138
-  test -s es.pid || { tail -8 log; exit 1; }
-  es=$(cat es.pid)
+  test -s "$d/gnb_es.pid" || { tail -8 log; exit 1; }
+  es=$(cat "$d/gnb_es.pid")
   node=$(cat "$d/gnb.pid")
   echo "node=$(readlink /proc/$node/exe) es=$(readlink /proc/$es/exe) loop=$(cat loop)"
   test "$(readlink /proc/$es/exe)" = "$1/gnb_es"
@@ -82,6 +80,21 @@ stop_node() {
   wait "$trace" || :
   test ! -e /proc/$node/exe && test ! -e /proc/$es/exe
 }
+# Reproduce the MyNet-generated hook on upgraded legacy nodes, including
+# its absolute ES path. The original IPK should launch the legacy helper.
+cat > "$d/scripts/if_up_linux.sh" <<'HOOK'
+#!/bin/sh
+# rendered by mynet — start the GNB environment service (LAN discovery)
+ES="/usr/bin/gnb_es"
+CTL="/tmp/node/gnb.map"
+PID="/tmp/node/gnb_es.pid"
+[ -x "$ES" ] || exit 0
+if [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then exit 0; fi
+"$ES" -s -L -b "$CTL" >/dev/null 2>&1 &
+echo $! > "$PID"
+HOOK
+chmod 755 "$d/scripts/if_up_linux.sh"
+cp "$d/scripts/if_up_linux.sh" before
 pkg install "$old"
 run_node /usr/bin
 stop_gnb_instance
@@ -91,6 +104,9 @@ sh ctl/preinst
 pkg install "$new"
 (cd "$bin"; sha256sum -c ../suite.sha256)
 start_gnb_instance
+sed 's|^ES="/usr/bin/gnb_es"$|ES="${GNB_BIN_DIR:-/usr/bin}/gnb_es"|' before > expected
+cmp expected "$d/scripts/if_up_linux.sh"
+sha256sum "$d"/*.conf "$d"/scripts/* > orig
 grep -F -- "--binary $bin/gnb " procd
 grep -F "PATH=$bin:" procd
 run_node "$bin"
@@ -143,10 +159,10 @@ for tool in gnb gnb_ctl gnb_es gnb_crypto; do
   grep 'mixed build' err
   mv saved "$bin/$tool"
 done
-sed -i 's,^gnb_es ,/usr/bin/gnb_es ,' "$d/scripts/if_up_linux.sh"
+cp before "$d/scripts/if_up_linux.sh"
 if "$bin/gnb" -c "$d" >err 2>&1; then exit 1;fi
 grep 'legacy tool path' err
-sed -i 's,^/usr/bin/gnb_es ,gnb_es ,' "$d/scripts/if_up_linux.sh"
+cp expected "$d/scripts/if_up_linux.sh"
 sh ctl/prerm-pkg
 pkg remove mynet-gnb
 test ! -e "$bin/gnb"
