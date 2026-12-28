@@ -2620,3 +2620,263 @@ msgstr ""
 
 msgid "UTC settings saved. Check the runtime status for each peer."
 msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Smart Gateway"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Local internet"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Smart routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "All external traffic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Only listed sites"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "All except listed sites"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Block forwarding"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Device override"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Network default"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Automatic"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Keep existing resolver"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Managed by MyNet"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Not verified"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Keep settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trial in progress"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Test access on affected devices. Settings revert automatically at the deadline."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Restore now"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Enable smart routing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "No available LAN"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "New devices use the network default. A fixed exit failure pauses the affected connections."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Group name"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Group policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Dissolve group"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Add device group"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Device groups"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Ungrouped"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Address conflict"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Verified"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Follow group or network"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "LAN devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Connect a device and refresh."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Access scope"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Exit"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Domains or IPs, comma separated"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Delete unused policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "This policy is still in use."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Add access policy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Access policies and exits"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "DNS mode"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Local resolvers"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trusted resolvers"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Private domains"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Refresh detection results"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "No measurements yet."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Advanced DNS settings"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Choose a device"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Check website access"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Domain or URL"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Explain route"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Choose a device and enter a domain."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Preview changes"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Start trial"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Back to editing"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Affected devices"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trusted"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Healthy"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Abnormal"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Checking"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trial expired or already finished. Refresh and try again."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Enter a valid domain, URL, or IP address."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Settings saved and applied."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Previous settings restored."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Unnamed group"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Search name, IP, MAC"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Protected path; direct probe skipped"
+msgstr ""

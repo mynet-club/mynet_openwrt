@@ -3629,3 +3629,263 @@ msgstr "隧道未上报收包时间，仅凭直连状态无法确认出口可用
 
 msgid "UTC settings saved. Check the runtime status for each peer."
 msgstr "已保存 UTC 设置，请查看各对端的运行状态。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Smart Gateway"
+msgstr "智能网关"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Local internet"
+msgstr "本地上网"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Smart routing"
+msgstr "智能分流"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "All external traffic"
+msgstr "全部外网走网关"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Only listed sites"
+msgstr "只让指定网站走网关"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "All except listed sites"
+msgstr "除指定网站外走网关"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Block forwarding"
+msgstr "禁止转发"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Device override"
+msgstr "单机指定"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Network default"
+msgstr "全网默认"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Automatic"
+msgstr "自动"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Keep existing resolver"
+msgstr "保留原服务"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Managed by MyNet"
+msgstr "由 MyNet 管理"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Not verified"
+msgstr "待核验"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Keep settings"
+msgstr "保留设置"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trial in progress"
+msgstr "正在试用"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Test access on affected devices. Settings revert automatically at the deadline."
+msgstr "请在受影响的设备上验证网络。未确认将自动恢复。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Restore now"
+msgstr "立即恢复"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Enable smart routing"
+msgstr "开启智能分流"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "No available LAN"
+msgstr "未发现可用内网"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "New devices use the network default. A fixed exit failure pauses the affected connections."
+msgstr "新设备跟随全网默认方案。固定出口中断时，相关访问会暂停。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Group name"
+msgstr "组名称"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Group policy"
+msgstr "组方案"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Dissolve group"
+msgstr "解散分组"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Add device group"
+msgstr "新建设备组"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Device groups"
+msgstr "设备分组"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Ungrouped"
+msgstr "未分组"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Address conflict"
+msgstr "地址冲突"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Verified"
+msgstr "已核验"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Follow group or network"
+msgstr "跟随组或全网"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "LAN devices"
+msgstr "内网设备"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Connect a device and refresh."
+msgstr "请接入设备后刷新。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Access scope"
+msgstr "访问范围"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Exit"
+msgstr "出口"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Domains or IPs, comma separated"
+msgstr "域名或 IP，用逗号分隔"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Delete unused policy"
+msgstr "删除未使用的方案"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "This policy is still in use."
+msgstr "该方案仍在使用中。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Add access policy"
+msgstr "新增方案"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Access policies and exits"
+msgstr "访问方案和出口"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "DNS mode"
+msgstr "普通域名解析"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Local resolvers"
+msgstr "本地上游"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trusted resolvers"
+msgstr "可信上游"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Private domains"
+msgstr "内网域名"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Refresh detection results"
+msgstr "刷新检测结果"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "No measurements yet."
+msgstr "暂无检测结果。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Advanced DNS settings"
+msgstr "高级 DNS 设置"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Choose a device"
+msgstr "选择设备"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Check website access"
+msgstr "检查网站访问"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Domain or URL"
+msgstr "域名或网址"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Explain route"
+msgstr "查看当前方案"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Choose a device and enter a domain."
+msgstr "请选择设备并输入域名。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Preview changes"
+msgstr "预览更改"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Start trial"
+msgstr "开始试用"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Back to editing"
+msgstr "返回修改"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Affected devices"
+msgstr "受影响的设备"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trusted"
+msgstr "可信"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Healthy"
+msgstr "正常"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Abnormal"
+msgstr "异常"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Checking"
+msgstr "检测中"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Trial expired or already finished. Refresh and try again."
+msgstr "试用已过期或已结束，请刷新状态后重试。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Enter a valid domain, URL, or IP address."
+msgstr "请输入有效的域名、网址或 IP 地址。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Settings saved and applied."
+msgstr "已保留当前设置，新配置已生效。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Previous settings restored."
+msgstr "已恢复为原设置。"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Unnamed group"
+msgstr "未命名设备组"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Search name, IP, MAC"
+msgstr "搜索名称、IP、MAC"
+
+#: htdocs/luci-static/resources/view/mynet/smart_gateway.js
+msgid "Protected path; direct probe skipped"
+msgstr "已受保护，无法独立检测原始线路"

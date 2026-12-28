@@ -67,7 +67,7 @@ test('connect without data remains valid', () => {
     const res = bridge('{"success":true,"stage":"ready","steps":[]}').methods.connect.call({});
     assert.equal(res.success, true); assert.equal(res.stage, 'ready');
 });
-test('method table has forty-three entries', () => assert.equal(Object.keys(bridge().methods).length, 43));
+test('method table has fifty entries', () => assert.equal(Object.keys(bridge().methods).length, 50));
 test('cloud-nodes gets /api/v1/config/cloud', () => {
     const b = bridge('{"success":true,"data":{"nodes":[{"node_id":"1","node_name":"n1"}],"total":1}}');
     const res = b.methods['cloud-nodes'].call({});
@@ -353,4 +353,21 @@ test('runtime only exposes metadata, including on a cache hit', () => {
         assert.deepEqual(JSON.parse(JSON.stringify(result)), {success: true, data: {node_id: '7', interface: 'wg0', peer_count: 3}});
     }
     assert.equal(b.commands.length, 1);
+});
+
+test('smart gateway state bypasses cache and mutations accept object bodies only', () => {
+    const b = bridge('{"success":true,"data":{"revision":1}}');
+    for (let i = 0; i < 2; i++) b.methods['smart-gateway-state'].call({});
+    assert.equal(b.commands.length, 2);
+    assert.match(b.commands[0], /\/smart-gateway\/state/);
+    for (const op of ['plan', 'trial', 'confirm', 'revert', 'explain', 'dns/check']) {
+        const method = b.methods['smart-gateway-' + op.replace('/', '-')];
+        const count = b.commands.length;
+        assert.equal(method.call({ args: { config: '[]' } }).error, 'bad-param');
+        assert.equal(b.commands.length, count);
+        method.call({ args: { config: '{"base_revision":1}' } });
+        assert.equal(b.commands.length, count + 1);
+        assert.ok(b.commands[count].includes('/smart-gateway/' + op));
+        assert.match(b.commands[count], /"base_revision":1/);
+    }
 });

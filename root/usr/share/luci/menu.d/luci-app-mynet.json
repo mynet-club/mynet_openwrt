@@ -44,6 +44,15 @@
 		}
 	},
 
+	"admin/services/mynet/smart-gateway": {
+		"title": "Smart Gateway",
+		"order": 39,
+		"action": {
+			"type": "view",
+			"path": "mynet/smart_gateway"
+		}
+	},
+
 	"admin/services/mynet/proxy": {
 		"title": "Proxy Split-Routing",
 		"order": 40,

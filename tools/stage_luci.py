@@ -44,7 +44,9 @@ def stage(source, dest):
     # Only change the server-side view target. Public URLs and ACLs stay intact.
     target = dest / MENU
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(menu, indent="\t", ensure_ascii=False) + "\n", encoding="utf-8")
+    # OpenWrt 24.10 ucode json(open(...)) rejects a trailing newline in
+    # a separate read after a 2048-byte JSON value. End exactly at '}'.
+    target.write_text(json.dumps(menu, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

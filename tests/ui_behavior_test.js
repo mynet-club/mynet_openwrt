@@ -95,8 +95,8 @@ test('menu.d uses pure JS views with zero Lua controller or guest routes', () =>
             assert.ok(fs.existsSync(target), `missing view file for ${route}: ${target}`);
         }
     }
-    assert.equal(viewCount, 9);
-    assert.equal(visibleNavCount, 8);
+    assert.equal(viewCount, 10);
+    assert.equal(visibleNavCount, 9);
     assert.equal(menu['admin/services/mynet/wizard'].title, undefined, 'Setup Wizard must be hidden from main navigation');
     assert.equal(menu['admin/services/mynet/proxy'].depends.uci.luci.mynet_nav.proxy, '1');
     assert.equal(menu['admin/services/mynet/utc'].depends.uci.luci.mynet_nav.utc, '1');
@@ -123,20 +123,24 @@ test('all JS view files parse cleanly and follow LuCI safety invariants', () => 
     }
 });
 
-test('rpc.js declares all 43 ubus methods and unwraps/formats responses', async () => {
+test('rpc.js declares all 50 ubus methods and unwraps/formats responses', async () => {
     const { mod, declared } = loadRpc({
         status: () => Promise.resolve({ success: true, data: { running: true } }),
         'wizard-login': () => Promise.resolve({ success: false, error: 'session-rejected' }),
         'proxy-set': (policyStr) => Promise.resolve({ success: true, data: { policyStr } }),
         apply: (startStr) => Promise.resolve({ success: true, data: { startStr } })
     });
-    assert.equal(mod.METHODS.length, 43);
-    assert.equal(declared.length, 43);
+    assert.equal(mod.METHODS.length, 50);
+    assert.equal(declared.length, 50);
     assert.deepEqual(
         declared.map(d => d.method).sort(),
         [...mod.METHODS].sort()
     );
 
+    const state = await mod.smartGatewayState();
+    assert.equal(state.method, 'smart-gateway-state');
+    const plan = await mod.smartGatewayPlan({ base_revision: 3 });
+    assert.equal(plan.args[0], '{"base_revision":3}');
     const st = await mod.status();
     assert.equal(st.running, true);
 
@@ -1192,6 +1196,131 @@ test('UTC intent does not imply acceleration and IP fallback respects the local 
     assert.ok(tree.some(n => n.textContent === 'TCP accelerated' && n.className.includes('mn-badge-ok')));
     assert.ok(tree.some(n => n.textContent === '10.0.0.8'));
     assert.ok(!tree.some(n => n.textContent === '10.0.0.9'));
+});
+
+test('smart_gateway view covers discovery with MAC, groups, overrides, preview, trial, confirm/revert, and non-swallowed errors', async () => {
+    const calls = [];
+    let currentState = {
+        revision: 2,
+        lans: ['br-lan'],
+        devices: [
+            { device_id: 'dev-1', lan_id: 'br-lan', alias: 'Office Laptop', mac: 'aa:bb:cc:dd:ee:11', addresses: ['192.168.1.20'], verified: true, conflict: false },
+            { device_id: 'dev-2', lan_id: 'br-lan', alias: 'Guest Phone', mac: 'aa:bb:cc:dd:ee:22', addresses: ['192.168.1.30'], verified: false, conflict: false }
+        ],
+        exits: [{ node_id: 'exit-hk', enabled: true, via: 'HK' }],
+        intent: {
+            enabled: true,
+            default_policy: 'pol-smart',
+            groups: [{ group_id: 'grp-1', name: 'Office', policy_ref: 'pol-hk' }],
+            assignments: [
+                { device_id: 'dev-1', alias: 'Alice PC', group_id: 'grp-1', policy_ref: 'inherit' },
+                { device_id: 'dev-2', alias: '', group_id: '', policy_ref: 'pol-local' }
+            ],
+            policies: [
+                { policy_id: 'pol-smart', scope: 'smart', exit: { mode: 'auto' }, targets: [] },
+                { policy_id: 'pol-local', scope: 'local', exit: { mode: 'none' }, targets: [] },
+                { policy_id: 'pol-hk', scope: 'all_external', exit: { mode: 'fixed', node_id: 'exit-hk' }, targets: [] }
+            ],
+            dns: { mode: 'auto', local: ['223.5.5.5'], trusted: ['1.1.1.1'], private_domains: ['lan'] }
+        },
+        effective: {
+            'dev-1': { policy: { policy_id: 'pol-hk', scope: 'all_external', exit: { mode: 'fixed', node_id: 'exit-hk' }, targets: [] }, source: 'group' },
+            'dev-2': { policy: { policy_id: 'pol-local', scope: 'local', exit: { mode: 'none' }, targets: [] }, source: 'device' }
+        },
+        warning: 'DNS protection warming up',
+        dns_status: {
+            health: [{ endpoint: '223.5.5.5', pool: 'local', samples: 3, successes: 3, latency_ms: 9, state: 'healthy', selected: true }]
+        },
+        trial: null
+    };
+
+    const h = pageHarness('smart_gateway', {
+        'smart-gateway-state': () => { calls.push('state'); return reply(currentState); },
+        'smart-gateway-plan': (cfg) => {
+            calls.push('plan');
+            const parsed = JSON.parse(cfg);
+            assert.equal(parsed.base_revision, 2);
+            return reply({ plan_id: 'plan-99', affected: ['dev-1'], effective: currentState.effective });
+        },
+        'smart-gateway-trial': (cfg) => {
+            calls.push('trial');
+            const parsed = JSON.parse(cfg);
+            assert.equal(parsed.plan_id, 'plan-99');
+            const trial = { operation_id: 'op-99', deadline: Math.floor(Date.now() / 1000) + 60 };
+            currentState = Object.assign({}, currentState, { trial });
+            return reply(trial);
+        },
+        'smart-gateway-confirm': (cfg) => {
+            calls.push('confirm');
+            assert.equal(JSON.parse(cfg).operation_id, 'op-99');
+            currentState = Object.assign({}, currentState, { revision: 3, trial: null });
+            return reply({ revision: 3 });
+        },
+        'smart-gateway-revert': (cfg) => {
+            calls.push('revert');
+            assert.equal(JSON.parse(cfg).operation_id, 'op-99');
+            currentState = Object.assign({}, currentState, { trial: null });
+            return reply({ result: 'reverted' });
+        }
+    }, {
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        URL,
+        E: function(tag, attrs, children) {
+            const node = makeNode(tag, attrs, children);
+            node.appendChild = child => { node.children.push(child); return child; };
+            node.addEventListener = () => {};
+            node.querySelectorAll = sel => {
+                const tags = sel.split(',').map(s => s.trim().toLowerCase());
+                const found = [];
+                walk(node, n => { if (tags.includes(String(n.tag || '').toLowerCase())) found.push(n); });
+                return found;
+            };
+            return node;
+        }
+    });
+
+    const data = await h.view.load();
+    const syncElements = () => {
+        const list = [];
+        walk(h.view.box, n => list.push(n));
+        return list;
+    };
+    const findBtn = label => syncElements().find(n => n.tag === 'button' && n.textContent === label);
+
+    let tree = h.render(data);
+    // 验证重启/加载后回显：IP、MAC、分组、单机覆盖、DNS 状态、告警
+    assert.ok(tree.some(n => n.textContent.includes('aa:bb:cc:dd:ee:11')));
+    assert.ok(tree.some(n => n.textContent.includes('192.168.1.20')));
+    assert.ok(tree.some(n => n.textContent.includes('Group · All external traffic · exit-hk')));
+    assert.ok(tree.some(n => n.textContent.includes('Device override · Local internet')));
+    assert.ok(tree.some(n => n.textContent.includes('DNS protection warming up')));
+    assert.ok(tree.some(n => n.textContent.includes('Local · 223.5.5.5 · Healthy · 3/3 · 9 ms · Selected')));
+
+    // 新增并解散设备组
+    findBtn('Add device group').click();
+    assert.equal(h.view.draft.groups.length, 2);
+    findBtn('Dissolve group').click();
+    assert.equal(h.view.draft.groups.length, 1);
+
+    // 预览 -> 开始试用 -> 保留设置
+    await findBtn('Preview changes').click();
+    assert.equal(h.view.plan.plan_id, 'plan-99');
+    await findBtn('Start trial').click();
+    assert.equal(h.view.state.trial.operation_id, 'op-99');
+    assert.ok(findBtn('Keep settings'));
+    assert.ok(findBtn('Restore now'));
+    await findBtn('Keep settings').click();
+    assert.equal(h.view.state.trial, null);
+    assert.equal(h.view.notice, 'Settings saved and applied.');
+
+    // 错误信息与告警同时展示，不互相覆盖
+    h.view.error = 'Backend rejected change';
+    h.view.draw();
+    tree = syncElements();
+    assert.ok(tree.some(n => n.attrs['data-role'] === 'error' && n.textContent === 'Backend rejected change'));
+    assert.ok(tree.some(n => n.attrs['data-role'] === 'warning' && n.textContent === 'DNS protection warming up'));
+    assert.deepEqual(calls, ['state', 'plan', 'trial', 'state', 'confirm', 'state']);
 });
 
 test('legacy status shows daemon version while an unknown plan never claims up to date', async () => {

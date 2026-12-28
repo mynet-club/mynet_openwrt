@@ -61,11 +61,16 @@ test('Makefile declares +ucode +ucode-mod-uci +ucode-mod-fs and installs .uc fil
 	// 默认模块：一次装 luci-app-mynet 时随包补齐（TUN / HTTPS / 官方源工具；不强依赖非官方主题或 bash）
 	for (const dep of [
 		'+kmod-tun', '+curl', '+ca-bundle',
-		'+libopenssl3', '+openssl-util', '+jsonfilter', '+ip-full', '+nftables-json',
+		'+libopenssl3', '+jsonfilter', '+ip-full', '+nftables-json',
 		'+luci-base', '+rpcd-mod-ucode',
 	]) {
 		assert.ok(mk.includes(dep), `Makefile default module missing ${dep}`);
 	}
+	// The managed V2 suite now uses the system sha256sum applet. A CLI
+	// dependency is required only if a recipe actually invokes openssl.
+	assert.match(mk, /sha256sum gnb gnb_ctl gnb_es gnb_crypto > \.\.\/suite\.sha256/);
+	if (/^\t.*\bopenssl\s+/m.test(mk))
+		assert.match(mk, /^\s*DEPENDS:=.*\+openssl-util\b/m);
 	assert.ok(!mk.includes('+luci-theme-argon'), 'Makefile must not hard-depend on third-party luci-theme-argon');
 	assert.ok(!mk.includes('+bash'), 'Makefile must not hard-depend on bash');
 	for (const file of [

@@ -28,7 +28,9 @@ class LuCIAssets(unittest.TestCase):
         dest = self.src / name
         subprocess.run([sys.executable, self.src / "tools/stage_luci.py", dest], check=True)
         resources = dest / "www" / RES
-        menu = json.loads((dest / MENU).read_text())
+        raw = (dest / MENU).read_bytes()
+        self.assertTrue(raw.endswith(b"}"), "ucode stream parser needs EOF after the JSON object")
+        menu = json.loads(raw)
         original = json.loads((ROOT / "root" / MENU).read_text())
         rpc, = (resources / "mynet").glob("rpc_*.js")
         self.assertEqual(rpc.read_bytes(), (self.src / "htdocs" / RES / "mynet/rpc.js").read_bytes())
@@ -42,7 +44,8 @@ class LuCIAssets(unittest.TestCase):
                 paths[route] = path
                 entry["action"]["path"] = original[route]["action"]["path"]
         self.assertEqual(menu, original)
-        self.assertEqual(len(paths), 9)
+        self.assertEqual(len(paths), 10)
+        self.assertIn("admin/services/mynet/smart-gateway", paths)
         return paths
 
     def test_rpc_upgrade_bypasses_both_old_view_and_old_rpc_cache(self):
