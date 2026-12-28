@@ -7,7 +7,7 @@
 #   sh scripts/tools/package_sdk.sh agent 25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
 #   sh scripts/tools/package_sdk.sh gnb   25.12.6 x86-64 /tmp/out /path/to/gnb_dir
 #   sh scripts/tools/package_sdk.sh meta  25.12.6 x86-64 /tmp/out
-#   sh scripts/tools/package_sdk.sh all   25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd /path/to/gnb_dir
+#   sh scripts/tools/package_sdk.sh all   25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
 #
 # 环境变量：
 #   agent/all require V2_PACKAGES_DIR (flat signed archives); updater is extracted from the same bundle.
@@ -21,7 +21,6 @@ TARGET="${3:-}"
 OUT_DIR="${4:-}"
 ARG5="${5:-}"
 ARG6="${6:-}"
-ARG7="${7:-}"
 
 if [ -z "$PKG_KIND" ] || [ -z "$SDK_VER" ] || [ -z "$TARGET" ] || [ -z "$OUT_DIR" ]; then
   echo "用法: $0 <luci|agent|gnb|meta|all> <23.05.6|24.10.8|25.12.6> <target-subtarget> <out_dir> [args...]" >&2
@@ -89,13 +88,10 @@ fi
 if [ "$PKG_KIND" = "all" ]; then
   MYNET_BIN="$ARG5"
   MYNETD_BIN="$ARG6"
-  GNB_DIR="$ARG7"
   [ -f "$MYNET_BIN" ]  || { echo "✗ all 打包必须提供 mynet 二进制: $MYNET_BIN" >&2; exit 1; }
   [ -f "$MYNETD_BIN" ] || { echo "✗ all 打包必须提供 mynetd 二进制: $MYNETD_BIN" >&2; exit 1; }
-  [ -d "$GNB_DIR" ]    || { echo "✗ all 打包必须提供 gnb 目录: $GNB_DIR" >&2; exit 1; }
   sh "$0" luci  "$SDK_VER" "$TARGET" "$OUT_DIR"
   sh "$0" agent "$SDK_VER" "$TARGET" "$OUT_DIR" "$MYNET_BIN" "$MYNETD_BIN"
-  sh "$0" gnb   "$SDK_VER" "$TARGET" "$OUT_DIR" "$GNB_DIR"
   sh "$0" meta  "$SDK_VER" "$TARGET" "$OUT_DIR"
   exit 0
 fi

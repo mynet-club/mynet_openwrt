@@ -35,7 +35,7 @@ endef
 define Package/luci-app-mynet/description
   MyNet VPN management interface for OpenWrt (23.05 / 24.10 / 25.12+).
   Pure LuCI JavaScript Views backed by rpcd ucode bridge and mynetd local API.
-  Compatible with mynet-agent >= $(MYNET_MIN_AGENT_VERSION), mynet-gnb >= $(MYNET_MIN_GNB_VERSION).
+  Compatible with mynet-agent >= $(MYNET_MIN_AGENT_VERSION) and managed GNB.
 endef
 
 # 运维配置必须声明为 conffiles，升级时保留设备侧改动。
@@ -182,7 +182,7 @@ endef
 define Package/mynet-agent/description
   mynetd 纯通信层（心跳/WS/命令分派）+ mynet L6 执行器（唯一配置与路由写入者）。
   全平台统一走 Go mynet 执行器，零 Lua 依赖。
-  Upstream ref: mynet_agent@$(MYNET_AGENT_REF). Recommended: mynet-gnb >= $(MYNET_MIN_GNB_VERSION).
+  Upstream ref: mynet_agent@$(MYNET_AGENT_REF). Includes managed V2 GNB.
 endef
 
 define Package/mynet-agent/install
@@ -207,6 +207,7 @@ define Package/mynet-agent/install
 	fi
 	ln -sf ../lib/mynet/bin/mynetd $(1)/usr/sbin/mynetd
 	ln -sf ../lib/mynet/bin/mynet $(1)/usr/sbin/mynet
+	$(INSTALL_BIN) ./scripts/tools/managed-gnb-links.sh $(1)/usr/share/mynet/managed-gnb-links
 	$(INSTALL_BIN) ./files/mynet-updater $(1)/usr/share/mynet/mynet-updater
 	@for p in mynet-agent mynet-updater gnb utc-client; do test -s ./files/v2-packages/$$$$p.tgz && test -s ./files/v2-packages/$$$$p.tgz.sig || exit 1; done
 	$(INSTALL_DIR) $(1)/usr/share/mynet/v2-packages
@@ -259,16 +260,25 @@ if [ -d "$$V2_BUNDLE_DIR" ] && ls "$$V2_BUNDLE_DIR"/*.tgz >/dev/null 2>&1; then
 		echo "ERROR: missing $$UPDATER for v2 generation initialization" >&2
 		exit 1
 	fi
-	# A separately managed UTC service must not be restarted or taken over
-	# when migrating a flat Agent install. UTC is an optional V2 dependency.
-	if [ ! -f "$$INSTALL_ROOT/active" ] && { [ -x /etc/init.d/utcd ] || [ -x /etc/init.d/utc-edge ]; }; then
-		core=$$(mktemp -d /tmp/mynet-core.XXXXXXXX) || exit 1
-		trap 'rm -rf "$$core"' EXIT
-		for product in mynet-agent mynet-updater gnb; do
-			cp "$$V2_BUNDLE_DIR/$$product.tgz" "$$V2_BUNDLE_DIR/$$product.tgz.sig" "$$core/" || exit 1
-		done
-		V2_BUNDLE_DIR="$$core"
+	/usr/share/mynet/managed-gnb-links check || exit 1
+	# Seed GNB once. Reinstalling the host must preserve an independent upgrade or rollback.
+	products="mynet-agent mynet-updater"
+	if [ ! -f "$$INSTALL_ROOT/active" ]; then
+		products="$$products gnb"
+	elif [ ! -x "$$INSTALL_ROOT/current/bin/gnb" ]; then
+		echo "broken active GNB generation" >&2
+		exit 1
 	fi
+	if [ -x "$$INSTALL_ROOT/current/bin/utcd" ] || { [ ! -x /etc/init.d/utcd ] && [ ! -x /etc/init.d/utc-edge ]; }; then
+		products="$$products utc-client"
+	fi
+	core=$$(mktemp -d /tmp/mynet-core.XXXXXXXX) || exit 1
+	trap 'rm -rf "$$core"' EXIT
+	for product in $$products; do
+		cp "$$V2_BUNDLE_DIR/$$product.tgz" "$$core/" || exit 1
+		cp "$$V2_BUNDLE_DIR/$$product.tgz.sig" "$$core/" || exit 1
+	done
+	V2_BUNDLE_DIR="$$core"
 	MYNET_HOME=/etc/mynet MYNET_OPENWRT=1 MYNET_OPENWRT_OWNER="$$PKG_OWNER" "$$UPDATER" --root "$$INSTALL_ROOT" native-apply \
 		--from-dir "$$V2_BUNDLE_DIR" \
 		--edition mynet-openwrt \
@@ -276,6 +286,7 @@ if [ -d "$$V2_BUNDLE_DIR" ] && ls "$$V2_BUNDLE_DIR"/*.tgz >/dev/null 2>&1; then
 		--owner "$$PKG_OWNER" \
 		--native-version "$(MYNET_AGENT_VERSION)" \
 		--key "openwrt-$$PKG_OWNER-$(MYNET_AGENT_VERSION)-r$(PKG_RELEASE)" || exit 1
+	/usr/share/mynet/managed-gnb-links adopt || exit 1
 elif [ -x "$$UPDATER" ] && [ -f "$$INSTALL_ROOT/transaction.json" ]; then
 	MYNET_OPENWRT=1 "$$UPDATER" --root "$$INSTALL_ROOT" recover --boot >/dev/null 2>&1 || true
 fi
@@ -338,6 +349,7 @@ endef
 define MyNetGNBStopped
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ ! -f /usr/lib/mynet/active ] || exit 1
 [ -r /proc/self/status ] || exit 1
 for proc in /proc/[0-9]*; do
 	exe=$$(readlink "$$proc/exe" 2>/dev/null) || continue
@@ -383,13 +395,13 @@ define Package/mynet
   SECTION:=net
   CATEGORY:=Network
   TITLE:=MyNet VPN complete OpenWrt suite (meta-package)
-  DEPENDS:=+mynet-agent +mynet-gnb +luci-app-mynet
+  DEPENDS:=+mynet-agent +luci-app-mynet
   PKGARCH:=all
   VERSION:=$(MYNET_META_VERSION)-r$(PKG_RELEASE)
 endef
 
 define Package/mynet/description
-  Meta-package installing mynet-agent, mynet-gnb, and luci-app-mynet together.
+  Meta-package installing mynet-agent (managed V2 GNB) and luci-app-mynet together.
   Sub-packages can still be upgraded independently after installation.
   Validated refs: agent@$(MYNET_AGENT_REF) ($(MYNET_AGENT_VERSION)), gnb@$(MYNET_GNB_REF) ($(MYNET_GNB_VERSION)), luci ($(MYNET_LUCI_VERSION)).
 endef

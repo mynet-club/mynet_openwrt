@@ -62,13 +62,19 @@ run_case() {
 	case_dir="$TMPDIR/case_$mode"
 	mkdir -p "$case_dir/usr/lib/mynet/bin" "$case_dir/usr/sbin" "$case_dir/usr/share/mynet/v2-packages" "$case_dir/etc/mynet/conf" "$case_dir/fakebin"
 	echo '{"keep":"user-config"}' > "$case_dir/etc/mynet/conf/config.json"
-	touch "$case_dir/usr/share/mynet/v2-packages/mynet-agent.tgz"
+	for product in mynet-agent mynet-updater gnb utc-client; do
+		touch "$case_dir/usr/share/mynet/v2-packages/$product.tgz" "$case_dir/usr/share/mynet/v2-packages/$product.tgz.sig"
+	done
 
 	if [ "$mode" = "apk" ]; then
 		printf '#!/bin/sh\nexit 0\n' > "$case_dir/fakebin/apk"
 		chmod +x "$case_dir/fakebin/apk"
 	fi
 
+	printf '#!/bin/sh\nexit 0\n' > "$case_dir/usr/share/mynet/managed-gnb-links"
+	chmod +x "$case_dir/usr/share/mynet/managed-gnb-links"
+	mkdir -p "$case_dir/usr/lib/mynet/current/bin"
+	cp "$case_dir/usr/share/mynet/managed-gnb-links" "$case_dir/usr/lib/mynet/current/bin/gnb"
 	# Mock mynet-updater and mynet CLI to record exact invocations
 	cat > "$case_dir/usr/share/mynet/mynet-updater" <<EOF
 #!/bin/sh
