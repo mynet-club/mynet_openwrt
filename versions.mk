@@ -11,7 +11,7 @@ MYNET_AGENT_VERSION:=0.5.0
 MYNET_AGENT_REF:=d90a40a
 # V2 manifest version and native package versions have different syntax.
 MYNET_GNB_VERSION:=1.7.0-beta
-MYNET_GNB_REF:=feb157b5397575d8cfb28f37cf12f5b64ab21c9e
+MYNET_GNB_REF:=0023ba69437e70196d595dbf510e39ffdfa2a117
 MYNET_GNB_NATIVE_VERSION:=$(if $(filter y,$(CONFIG_USE_APK)),1.7.0_beta,1.7.0~beta)
 MYNET_META_VERSION:=2.2.2
 
