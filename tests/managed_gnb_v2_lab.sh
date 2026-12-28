@@ -4,7 +4,7 @@
 # Inputs: tools (SDK), out (IPKs), core (signed baseline), old (previous IPK
 # contents), flat (four inventoried tools), optional build/mynet-updater.
 set -euo pipefail
-[[ ${1:-} == stock || ${1:-} == patched ]]
+[[ ${1:-} == stock || ${1:-} == patched || ${1:-} == luci ]]
 [[ $$ == 1 && $(ip -o link | wc -l) == 1 ]]
 ip link show lo >/dev/null
 ip link set lo up
@@ -22,18 +22,26 @@ libs=/tmp/runtime:/opt/openwrt-sdk/openssl/3.0.16/x86_64/lib; export MYNET_HOME=
 ulimit -c 0
 root=/usr/lib/mynet
 [[ ! -e $root ]]
-mkdir -p /tmp/offline/{tmp,usr/lib/opkg/info}
-printf 'dest root /\narch x86_64 10\n' >/tmp/opkg.conf
-printf 'Package: libc\nVersion: 1\nArchitecture: x86_64\nStatus: install ok installed\n\n' >/tmp/offline/usr/lib/opkg/status
-touch /tmp/offline/usr/lib/opkg/info/libc.list
-"$stage/host/bin/opkg" -f /tmp/opkg.conf -o /tmp/offline install "$PWD"/out/mynet-agent_*.ipk
-cp -a /tmp/offline/usr/share/mynet /usr/share/
-tar xOf out/mynet-agent_*.ipk ./control.tar.gz | tar xOz ./postinst-pkg >/tmp/post
-tar xOf out/mynet_*.ipk ./control.tar.gz | tar xOz ./control | grep '^Depends:' >/tmp/meta
-cat /tmp/meta
-! grep -q mynet-gnb /tmp/meta || exit 1
-src=/usr/share/mynet
-cmp "$src/mynet-updater" old/usr/share/mynet/mynet-updater
+if [[ $1 == luci ]]; then
+    ipk=(matrix/native/sdk-24.10_x86_64/luci-app-mynet_*.ipk)
+    tar xOf "${ipk[0]}" ./data.tar.gz | tar xz -C / ./usr/share/mynet
+    tar xOf "${ipk[0]}" ./control.tar.gz | tar xOz ./postinst-pkg >/tmp/post
+    src=/usr/share/mynet
+    tar xOf "$src/v2-packages/mynet-updater.tgz" bin/mynet-updater | cmp - "$src/mynet-updater"
+else
+    mkdir -p /tmp/offline/{tmp,usr/lib/opkg/info}
+    printf 'dest root /\narch x86_64 10\n' >/tmp/opkg.conf
+    printf 'Package: libc\nVersion: 1\nArchitecture: x86_64\nStatus: install ok installed\n\n' >/tmp/offline/usr/lib/opkg/status
+    touch /tmp/offline/usr/lib/opkg/info/libc.list
+    "$stage/host/bin/opkg" -f /tmp/opkg.conf -o /tmp/offline install "$PWD"/out/mynet-agent_*.ipk
+    cp -a /tmp/offline/usr/share/mynet /usr/share/
+    tar xOf out/mynet-agent_*.ipk ./control.tar.gz | tar xOz ./postinst-pkg >/tmp/post
+    tar xOf out/mynet_*.ipk ./control.tar.gz | tar xOz ./control | grep '^Depends:' >/tmp/meta
+    cat /tmp/meta
+    ! grep -q mynet-gnb /tmp/meta || exit 1
+    src=/usr/share/mynet
+    cmp "$src/mynet-updater" old/usr/share/mynet/mynet-updater
+fi
 touch /usr/bin/gnb_es
 if "$src/managed-gnb-links" check; then exit 1; fi
 rm /usr/bin/gnb_es
@@ -139,6 +147,13 @@ sha256sum -c /tmp/base
 mount -t tmpfs tmpfs "$root"
 mkdir -p "$root/bin" /usr/lib/opkg/info
 touch /usr/lib/opkg/status
+if [[ $1 == luci ]]; then
+    PKG_OWNER=opkg INSTALL_ROOT=$root sh -e /tmp/merge
+    sha256sum -c /tmp/new
+    [[ ! -e "$bin/utcd" ]]
+    echo PASS
+    exit 0
+fi
 for role in gnb gnb_es gnb_ctl gnb_crypto; do
     rm "/usr/bin/$role"
     cp "flat/$role" "/usr/bin/$role"

@@ -36,7 +36,7 @@ CONFFILES_BLOCK="$(extract_block 'Package/luci-app-mynet/conffiles')"
 echo "$CONFFILES_BLOCK" | grep -qx '/etc/mynet/conf/config.json' || fail "luci-app-mynet/conffiles must preserve /etc/mynet/conf/config.json"
 
 # 2. Verify LuCI postinst does NOT restart tunnel (/etc/init.d/mynet) or mynetd
-LUCI_POSTINST="$(extract_block 'Package/luci-app-mynet/postinst')"
+LUCI_POSTINST="$(extract_block 'MyNetLuCIRefresh')"
 echo "$LUCI_POSTINST" | grep -q '/etc/init.d/rpcd restart' || fail "luci postinst must restart rpcd"
 if echo "$LUCI_POSTINST" | grep -Eq '/etc/init\.d/mynet([[:space:]]|$)|/etc/init\.d/mynetd'; then
 	fail "luci postinst must NOT restart tunnel or mynetd"

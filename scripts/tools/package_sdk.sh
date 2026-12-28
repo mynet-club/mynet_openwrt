@@ -1,16 +1,16 @@
 #!/bin/sh
 # package_sdk.sh — 在自托管构建机（192.168.100.20, /opt/openwrt-sdk）上使用 OpenWrt SDK
-# 打包 luci-app-mynet / mynet-agent / mynet-gnb / mynet（.ipk / .apk）。
+# 商业版 all 和 luci 都只产出 luci-app-mynet。其余模式仅供历史兼容测试。
 #
 # 用法：
-#   sh scripts/tools/package_sdk.sh luci  25.12.6 x86-64 /tmp/out
+#   sh scripts/tools/package_sdk.sh luci  25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
 #   sh scripts/tools/package_sdk.sh agent 25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
 #   sh scripts/tools/package_sdk.sh gnb   25.12.6 x86-64 /tmp/out /path/to/gnb_dir
 #   sh scripts/tools/package_sdk.sh meta  25.12.6 x86-64 /tmp/out
 #   sh scripts/tools/package_sdk.sh all   25.12.6 x86-64 /tmp/out /path/to/mynet /path/to/mynetd
 #
 # 环境变量：
-#   agent/all require V2_PACKAGES_DIR (flat signed archives); updater is extracted from the same bundle.
+#   luci/agent/all require V2_PACKAGES_DIR (flat signed archives); updater is extracted from the same bundle.
 #   SDK_ROOT          默认 /opt/openwrt-sdk
 #   MYNET_PKG_RELEASE 可选，覆盖 Makefile PKG_RELEASE（默认 UTC YYMMDDHH 单调正整数，强制 >= 1000）
 set -eu
@@ -81,22 +81,13 @@ SDK_DIR="$SDK_ROOT/$SDK_VER/$TARGET"
 
 # Check the signed package metadata before staging. Signature verification
 # remains the responsibility of the existing V2 verifier.
-if [ "$PKG_KIND" = "agent" ] || [ "$PKG_KIND" = "all" ]; then
-  python3 "$ROOT/scripts/tools/check_gnb_pin.py" "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
-fi
+case "$PKG_KIND" in
+  all|luci)
+    PKG_KIND=luci
+    python3 "$ROOT/scripts/tools/check_gnb_pin.py" "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
+    ;;
+esac
 
-if [ "$PKG_KIND" = "all" ]; then
-  MYNET_BIN="$ARG5"
-  MYNETD_BIN="$ARG6"
-  [ -f "$MYNET_BIN" ]  || { echo "✗ all 打包必须提供 mynet 二进制: $MYNET_BIN" >&2; exit 1; }
-  [ -f "$MYNETD_BIN" ] || { echo "✗ all 打包必须提供 mynetd 二进制: $MYNETD_BIN" >&2; exit 1; }
-  sh "$0" luci  "$SDK_VER" "$TARGET" "$OUT_DIR"
-  sh "$0" agent "$SDK_VER" "$TARGET" "$OUT_DIR" "$MYNET_BIN" "$MYNETD_BIN"
-  sh "$0" meta  "$SDK_VER" "$TARGET" "$OUT_DIR"
-  exit 0
-fi
-
-PKG_NAME=""
 ENABLE_LUCI=""
 ENABLE_AGENT=""
 ENABLE_GNB=""
@@ -109,6 +100,8 @@ case "$PKG_KIND" in
   luci)
     PKG_NAME="luci-app-mynet"
     ENABLE_LUCI="m"
+    MYNET_BIN="$ARG5"
+    MYNETD_BIN="$ARG6"
     ;;
   agent)
     PKG_NAME="mynet-agent"
@@ -168,7 +161,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -a "$ROOT/Makefile" "$ROOT/versions.mk" "$ROOT/htdocs" "$ROOT/root" "$ROOT/scripts" "$ROOT/po" "$ROOT/tools" "$STAGE/"
 
-if [ "$PKG_KIND" = "agent" ]; then
+if [ "$PKG_KIND" = "agent" ] || [ "$PKG_KIND" = "luci" ]; then
   mkdir -p "$STAGE/files"
   : "${V2_PACKAGES_DIR:?agent requires signed OpenWrt V2_PACKAGES_DIR}"
   mkdir -p "$STAGE/files/v2-packages"
@@ -239,7 +232,7 @@ if [ -z "$FOUND" ]; then
 fi
 
 for f in $FOUND; do
-  if [ "$PKG_KIND" = "agent" ]; then
+  if [ "$PKG_KIND" = "agent" ] || [ "$PKG_KIND" = "luci" ]; then
     verify_packaged_agent_elf "$f"
   fi
   cp -a "$f" "$OUT_DIR/"

@@ -29,7 +29,8 @@ define Package/luci-app-mynet
   SUBMENU:=3. Applications
   TITLE:=LuCI support for MyNet VPN
   DEPENDS:=+luci-base +rpcd-mod-ucode +ucode +ucode-mod-uci +ucode-mod-fs +curl +ca-bundle +kmod-tun +libopenssl3 +jsonfilter +ip-full +nftables-json
-  PKGARCH:=all
+  PROVIDES:=mynet-agent mynet
+  CONFLICTS:=mynet-agent mynet
 endef
 
 define Package/luci-app-mynet/description
@@ -47,6 +48,7 @@ define Build/Compile
 endef
 
 define Package/luci-app-mynet/install
+	$(call Package/mynet-agent/install,$(1))
 	# Pin the view and shared module URLs together, including the menu.d targets.
 	python3 "$(CURDIR)/tools/stage_luci.py" "$(1)"
 
@@ -123,7 +125,7 @@ define Package/luci-app-mynet/install
 	done
 endef
 
-define Package/luci-app-mynet/postinst
+define MyNetLuCIRefresh
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 rm -rf /etc/mynet/scripts/_src
@@ -150,7 +152,7 @@ touch -c /www/luci-static/resources/view/mynet/*.js /www/luci-static/resources/m
 exit 0
 endef
 
-define Package/luci-app-mynet/prerm
+define MyNetLuCICleanup
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 if [ -f /etc/crontabs/root ]; then
@@ -167,7 +169,7 @@ define Package/luci-app-mynet/postrm
 exit 0
 endef
 
-$(eval $(call BuildPackage,luci-app-mynet))
+
 
 # ── E-5：mynet_agent OpenWrt 产物（瘦构建 mynetd，无 embed WebUI）──
 define Package/mynet-agent
@@ -253,6 +255,20 @@ if [ ! -f "$$RECEIPT" ]; then
 elif grep -q '"owner"[[:space:]]*:[[:space:]]*"opkg"' "$$RECEIPT" 2>/dev/null && [ "$$PKG_OWNER" = "apk" ]; then
 	sed -i 's/"owner"[[:space:]]*:[[:space:]]*"opkg"/"owner":"apk"/' "$$RECEIPT" 2>/dev/null || true
 fi
+# A replaced split Agent runs its prerm before this postinst, removing
+# both init scripts. Recover only an existing managed, configured GNB node.
+restore_gnb=0
+if [ -s "$$INSTALL_ROOT/active" ] && [ ! -e /etc/init.d/mynet ] && [ ! -e /etc/init.d/mynetd ] && [ -s /etc/mynet/conf/mode.json ]; then
+	form=$$(jsonfilter -i /etc/mynet/conf/mode.json -e '@.mode')
+	node=$$(jsonfilter -i /etc/mynet/conf/mode.json -e '@.active.node_id')
+	case "$$form" in
+		local|online)
+			case "$$node" in
+				""|.|..|*[!A-Za-z0-9_.-]*) ;;
+				*) if [ -s "/etc/mynet/conf/$$form/$$node/node.conf" ]; then restore_gnb=1; fi ;;
+			esac ;;
+	esac
+fi
 V2_BUNDLE_DIR="/usr/share/mynet/v2-packages"
 UPDATER="/usr/share/mynet/mynet-updater"
 if [ -d "$$V2_BUNDLE_DIR" ] && ls "$$V2_BUNDLE_DIR"/*.tgz >/dev/null 2>&1; then
@@ -305,6 +321,15 @@ else
 	echo "缺 $$MYNET_CLI —— 服务未装配" >&2
 	exit 1
 fi
+if [ "$$restore_gnb" = 1 ] && ! /etc/init.d/mynet running >/dev/null 2>&1; then
+	/etc/init.d/mynet start || exit 1
+	attempt=0
+	until /etc/init.d/mynet running >/dev/null 2>&1; do
+		attempt=$$((attempt+1))
+		[ "$$attempt" -lt 15 ] || { echo "GNB failed to resume after split migration" >&2; exit 1; }
+		sleep 1
+	done
+fi
 if [ -f /etc/crontabs/root ]; then
 	sed -i '/mynet-heartbeat/d' /etc/crontabs/root
 	/etc/init.d/cron reload 2>/dev/null || true
@@ -325,6 +350,36 @@ fi
 [ -x /usr/sbin/mynet ] && /usr/sbin/mynet uninstall --home /etc/mynet --keep-bin 2>/dev/null || true
 exit 0
 endef
+
+# The commercial installer owns both the UI and the signed bootstrap.
+define Package/luci-app-mynet/preinst
+$(Package/mynet-agent/preinst)
+endef
+
+define Package/luci-app-mynet/postinst
+#!/bin/sh
+(
+$(Package/mynet-agent/postinst)
+) || exit 1
+$(MyNetLuCIRefresh)
+endef
+
+define Package/luci-app-mynet/prerm
+#!/bin/sh
+(
+$(Package/mynet-agent/prerm)
+) || exit 1
+$(MyNetLuCICleanup)
+endef
+
+$(eval $(call BuildPackage,luci-app-mynet))
+ifneq ($(CONFIG_USE_APK),y)
+MYNET_CONTROL:=$(Package/luci-app-mynet/CONTROL)
+define Package/luci-app-mynet/CONTROL
+$(MYNET_CONTROL)
+Replaces: mynet-agent, mynet
+endef
+endif
 
 $(eval $(call BuildPackage,mynet-agent))
 
