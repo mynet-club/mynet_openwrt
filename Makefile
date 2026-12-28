@@ -259,6 +259,16 @@ if [ -d "$$V2_BUNDLE_DIR" ] && ls "$$V2_BUNDLE_DIR"/*.tgz >/dev/null 2>&1; then
 		echo "ERROR: missing $$UPDATER for v2 generation initialization" >&2
 		exit 1
 	fi
+	# A separately managed UTC service must not be restarted or taken over
+	# when migrating a flat Agent install. UTC is an optional V2 dependency.
+	if [ ! -f "$$INSTALL_ROOT/active" ] && { [ -x /etc/init.d/utcd ] || [ -x /etc/init.d/utc-edge ]; }; then
+		core=$$(mktemp -d /tmp/mynet-core.XXXXXXXX) || exit 1
+		trap 'rm -rf "$$core"' EXIT
+		for product in mynet-agent mynet-updater gnb; do
+			cp "$$V2_BUNDLE_DIR/$$product.tgz" "$$V2_BUNDLE_DIR/$$product.tgz.sig" "$$core/" || exit 1
+		done
+		V2_BUNDLE_DIR="$$core"
+	fi
 	MYNET_HOME=/etc/mynet MYNET_OPENWRT=1 MYNET_OPENWRT_OWNER="$$PKG_OWNER" "$$UPDATER" --root "$$INSTALL_ROOT" native-apply \
 		--from-dir "$$V2_BUNDLE_DIR" \
 		--edition mynet-openwrt \
