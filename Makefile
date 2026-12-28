@@ -323,6 +323,36 @@ define Package/mynet-gnb/description
   Upstream ref: mynet_gnb@$(MYNET_GNB_REF). Recommended: mynet-agent >= $(MYNET_MIN_AGENT_VERSION).
 endef
 
+# Package replacement is only safe after procd and the old hook helpers stop.
+# Never stop processes from an opkg script. Offline image assembly has no node.
+define MyNetGNBStopped
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -r /proc/self/status ] || exit 1
+for proc in /proc/[0-9]*; do
+	exe=$$(readlink "$$proc/exe" 2>/dev/null) || continue
+	exe=$${exe% (deleted)}
+	case "$${exe%/*}" in
+		/etc/mynet/driver/gnb/bin|/usr/bin|/usr/lib/mynet/bin) ;;
+		*) continue ;;
+	esac
+	case "$${exe##*/}" in
+		gnb|gnb_es|gnb_ctl|gnb_crypto)
+			echo "mynet-gnb: stop the active suite before changing packages ($$exe pid=$${proc##*/})" >&2
+			exit 1 ;;
+	esac
+done
+exit 0
+endef
+
+define Package/mynet-gnb/preinst
+$(MyNetGNBStopped)
+endef
+
+define Package/mynet-gnb/prerm
+$(MyNetGNBStopped)
+endef
+
 define Package/mynet-gnb/install
 	$(INSTALL_DIR) $(1)/etc/mynet/driver/gnb/bin
 	@if [ ! -f ./files/gnb ] || [ ! -f ./files/gnb_ctl ] || [ ! -f ./files/gnb_es ] || [ ! -f ./files/gnb_crypto ]; then \
