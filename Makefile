@@ -363,6 +363,7 @@ define Package/mynet-gnb/install
 	$(INSTALL_BIN) ./files/gnb_ctl $(1)/etc/mynet/driver/gnb/bin/gnb_ctl
 	$(INSTALL_BIN) ./files/gnb_es $(1)/etc/mynet/driver/gnb/bin/gnb_es
 	$(INSTALL_BIN) ./files/gnb_crypto $(1)/etc/mynet/driver/gnb/bin/gnb_crypto
+	cd $(1)/etc/mynet/driver/gnb/bin && sha256sum gnb gnb_ctl gnb_es gnb_crypto > ../suite.sha256
 endef
 
 $(eval $(call BuildPackage,mynet-gnb))

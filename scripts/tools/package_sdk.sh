@@ -130,6 +130,18 @@ case "$PKG_KIND" in
     for b in gnb gnb_ctl gnb_es gnb_crypto; do
       [ -f "$GNB_DIR/$b" ] || { echo "✗ gnb 目录缺二进制: $GNB_DIR/$b" >&2; exit 1; }
     done
+    # Legacy suites lack markers. Once a cohort is present all roles must agree.
+    python3 - "$GNB_DIR" <<'PYTHON'
+import pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+roles = ("gnb", "gnb_ctl", "gnb_es", "gnb_crypto")
+markers = [re.findall(rb"MYNET-GNB/([0-9a-f-]{36})/([a-z_]+)\x00",
+                      (root / role).read_bytes()) for role in roles]
+if any(markers):
+    if (any(len(m) != 1 or m[0][1] != role.encode() for m, role in zip(markers, roles))
+            or len({m[0][0] for m in markers}) != 1):
+        sys.exit("mynet-gnb: mixed build or wrong CLI role")
+PYTHON
     ;;
   meta)
     PKG_NAME="mynet"
