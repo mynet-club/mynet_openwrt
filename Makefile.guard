@@ -33,6 +33,7 @@ test:
 	@sh scripts/tools/check_agent_pkg.sh
 	@sh scripts/tools/check_bridge_acl.sh
 	@python3 -B tests/test_stage_luci.py
+	@python3 -B tests/test_component_pins.py
 	@node --test tests/ucode_bridge_test.js tests/ui_behavior_test.js tests/ucode_tools_test.js tests/exit_health_test.js
 	@sh tests/firewall_lifecycle_test.sh
 	@sh tests/firewall_repair_test.sh

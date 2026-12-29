@@ -84,7 +84,7 @@ SDK_DIR="$SDK_ROOT/$SDK_VER/$TARGET"
 case "$PKG_KIND" in
   all|luci)
     PKG_KIND=luci
-    python3 "$ROOT/scripts/tools/check_gnb_pin.py" "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
+    python3 "$ROOT/scripts/tools/check_gnb_pin.py" --bundle "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
     ;;
 esac
 

@@ -1,4 +1,4 @@
-"""Compare the embedded GNB package with the OpenWrt component lock."""
+"""Check the OpenWrt source pins and the embedded GNB tool suite."""
 import hashlib
 import json
 import re
@@ -7,14 +7,32 @@ import sys
 import tarfile
 
 
-def check(lock, package):
+def read_manifest(archive):
+    manifests = [m for m in archive if m.name in ("MANIFEST.json", "./MANIFEST.json")]
+    if len(manifests) != 1 or not manifests[0].isfile():
+        raise ValueError("Expected one MANIFEST.json")
+    return json.load(archive.extractfile(manifests[0]))
+
+
+def check_sources(pins, directory):
+    # The bootstrap updater and the Agent ship from the same source checkout.
+    for product, ref in (("mynet-agent", "MYNET_AGENT_REF"),
+                         ("mynet-updater", "MYNET_AGENT_REF"),
+                         ("utc-client", "MYNET_UTC_REF")):
+        with tarfile.open(directory / (product + ".tgz"), "r:gz") as archive:
+            data = read_manifest(archive)
+        if (data.get("package") != product or data.get("git_commit") != pins[ref]
+                or not re.fullmatch(r"[0-9a-f]{40}", pins[ref])):
+            raise ValueError(product + " source does not match versions.mk")
+
+
+def check(lock, package, *, bundle=False):
     pins = dict(line.split(":=", 1) for line in Path(lock).read_text().splitlines()
-                if line.startswith("MYNET_GNB_"))
+                if line.startswith("MYNET_") and ":=" in line)
+    if bundle:
+        check_sources(pins, Path(package).parent)
     with tarfile.open(package, "r:gz") as archive:
-        manifests = [m for m in archive if m.name in ("MANIFEST.json", "./MANIFEST.json")]
-        if len(manifests) != 1 or not manifests[0].isfile():
-            raise ValueError("Expected one GNB MANIFEST.json")
-        data = json.load(archive.extractfile(manifests[0]))
+        data = read_manifest(archive)
         roles = {"gnb", "gnb_es", "gnb_crypto", "gnb_ctl"}
         target = data.get("target", {})
         if target.get("os") != "openwrt" or target.get("libc") != "musl":
@@ -46,4 +64,7 @@ def check(lock, package):
 
 
 if __name__ == "__main__":
-    check(*sys.argv[1:])
+    if sys.argv[1:2] == ["--bundle"]:
+        check(*sys.argv[2:], bundle=True)
+    else:
+        check(*sys.argv[1:])
