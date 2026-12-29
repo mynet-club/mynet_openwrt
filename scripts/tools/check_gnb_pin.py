@@ -16,14 +16,18 @@ def read_manifest(archive):
 
 def check_sources(pins, directory):
     # The bootstrap updater and the Agent ship from the same source checkout.
-    for product, ref in (("mynet-agent", "MYNET_AGENT_REF"),
-                         ("mynet-updater", "MYNET_AGENT_REF"),
-                         ("utc-client", "MYNET_UTC_REF")):
+    for product, ref, version in (
+        ("mynet-agent", "MYNET_AGENT_REF", "MYNET_AGENT_V2_VERSION"),
+        ("mynet-updater", "MYNET_AGENT_REF", "MYNET_UPDATER_VERSION"),
+        ("utc-client", "MYNET_UTC_REF", "MYNET_UTC_VERSION"),
+    ):
         with tarfile.open(directory / (product + ".tgz"), "r:gz") as archive:
             data = read_manifest(archive)
         if (data.get("package") != product or data.get("git_commit") != pins[ref]
                 or not re.fullmatch(r"[0-9a-f]{40}", pins[ref])):
             raise ValueError(product + " source does not match versions.mk")
+        if not pins[version] or data.get("version") != pins[version]:
+            raise ValueError(product + " version does not match versions.mk")
 
 
 def check(lock, package, *, bundle=False):

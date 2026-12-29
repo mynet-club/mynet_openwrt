@@ -19,8 +19,12 @@ class ComponentPins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
 
-            def write(product, revision):
-                raw = json.dumps({"package": product, "git_commit": revision}).encode()
+            versions = {"mynet-agent": pins["MYNET_AGENT_V2_VERSION"],
+                        "mynet-updater": pins["MYNET_UPDATER_VERSION"],
+                        "utc-client": pins["MYNET_UTC_VERSION"]}
+
+            def write(product, revision, version):
+                raw = json.dumps({"package": product, "git_commit": revision, "version": version}).encode()
                 info = tarfile.TarInfo("MANIFEST.json")
                 info.size = len(raw)
                 with tarfile.open(directory / (product + ".tgz"), "w:gz") as archive:
@@ -30,14 +34,19 @@ class ComponentPins(unittest.TestCase):
                     "mynet-updater": pins["MYNET_AGENT_REF"],
                     "utc-client": pins["MYNET_UTC_REF"]}
             for product, revision in refs.items():
-                write(product, revision)
+                write(product, revision, versions[product])
             check_sources(pins, directory)
             for product, revision in refs.items():
                 with self.subTest(product=product):
-                    write(product, "0" * 40)
+                    write(product, "0" * 40, versions[product])
                     with self.assertRaisesRegex(ValueError, product):
                         check_sources(pins, directory)
-                    write(product, revision)
+                    # A stale embedded updater must fail even if its declared
+                    # checkout matches the Agent's source.
+                    write(product, revision, "1.1.6" if product == "mynet-updater" else "0.0.0")
+                    with self.assertRaisesRegex(ValueError, product + " version"):
+                        check_sources(pins, directory)
+                    write(product, revision, versions[product])
 
 
 if __name__ == "__main__":
