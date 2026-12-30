@@ -16,7 +16,7 @@ const split = value => value.trim().split(/[，,\s]+/).filter(Boolean);
 const routeable = p => p.scope !== 'local' && p.scope !== 'deny';
 const listed = p => p.scope === 'only_list' || p.scope === 'except_list';
 const label = p => [ranges[p.scope], routeable(p) && (p.exit.node_id || _('Automatic')), (p.targets || []).join(', ')].filter(Boolean).join(' · ');
-const effective = v => v ? [origins[v.source], label(v.policy)].join(' · ') : _('Not verified');
+const effective = v => v && v.policy ? [origins[v.source], label(v.policy)].join(' · ') : _('Not verified');
 function formatErrorText(err) {
 	const raw = err && err.message ? err.message : String(err || '');
 	if (raw === 'TRIAL_EXPIRED' || raw.indexOf('(TRIAL_EXPIRED)') >= 0)
@@ -35,9 +35,48 @@ function extractTargetHost(raw) {
 		throw new Error(_('Enter a valid domain, URL, or IP address.'));
 	}
 }
-const row = children => E('div', { style: 'display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin:.65rem 0' }, children);
+const actions = children => E('div', { 'class': 'cbi-page-actions' }, children);
+function field(title, control, description) {
+	const id = uid();
+	control.id = id;
+	return E('div', { 'class': 'cbi-value' }, [
+		E('label', { 'class': 'cbi-value-title', 'for': id }, title),
+		E('div', { 'class': 'cbi-value-field' }, [control].concat(description
+			? [E('div', { 'class': 'cbi-value-description' }, description)] : []))
+	]);
+}
+function tableRow(columns, cells) {
+	return E('tr', { 'class': 'tr cbi-section-table-row' }, cells.map((cell, i) =>
+		E('td', { 'class': 'td', 'data-title': columns[i] }, cell ? [cell] : [])));
+}
+function table(columns, rows) {
+	return E('table', { 'class': 'table cbi-section-table sg-table' }, [
+		E('thead', {}, [E('tr', { 'class': 'tr cbi-section-table-titles' },
+			columns.map(title => E('th', { 'class': 'th', scope: 'col' }, title)))]),
+		E('tbody', {}, rows)
+	]);
+}
+const layout = `
+#sg-map { min-width:0; overflow-wrap:anywhere }
+#sg-map fieldset.sg-form { min-width:0; padding:0; margin:0; border:0 }
+#sg-map .sg-table { width:100%; table-layout:fixed }
+#sg-map .sg-table .td, #sg-map .sg-table .th { white-space:normal; vertical-align:middle }
+#sg-map .sg-table :is(input,select,button), #sg-map .cbi-value-field :is(input,select) { min-width:0; max-width:100%; box-sizing:border-box }
+#sg-map .sg-table :is(input,select) { width:100% }
+#sg-map .sg-table button { white-space:normal; height:auto }
+#sg-map summary { cursor:pointer }
+#sg-map summary h3 { display:inline; padding:0; margin:0 }
+#sg-map summary { padding:1em }
+#sg-map .sg-heading { display:flex; align-items:center; justify-content:space-between; gap:.5em }
+@media (max-width: 1100px) {
+	#sg-map .sg-table, #sg-map .sg-table tbody, #sg-map .sg-table .tr { display:block; width:100% }
+	#sg-map .sg-table thead { display:none }
+	#sg-map .sg-table .td { display:grid; grid-template-columns:32% minmax(0,1fr); gap:.5em; width:auto; text-align:left; align-items:center }
+	#sg-map .sg-table .td::before { content:attr(data-title); display:block; position:static; white-space:normal; overflow-wrap:anywhere; min-width:0; width:auto; padding:0; text-align:left }
+	#sg-map .sg-table .td:empty { display:none }
+}`;
 const section = (title, children) => E('div', { 'class': 'cbi-section' }, [E('h3', {}, title)].concat(children));
-const details = (title, children) => E('details', { 'class': 'cbi-section' }, [E('summary', { style: 'cursor:pointer;font-weight:600' }, title)].concat(children));
+const details = (title, children, key) => E('details', { 'class': 'cbi-section', 'data-key': key || title }, [E('summary', {}, [E('h3', {}, title)])].concat(children));
 function button(title, click, primary) {
 	return E('button', { type: 'button', 'class': 'btn cbi-button ' + (primary ? 'cbi-button-positive' : ''), click: click }, title);
 }
@@ -59,15 +98,21 @@ return view.extend({
 		return mynet.smartGatewayState().catch(error => ({ error: error }));
 	},
 	render: function(data) {
-		this.box = E('div', {});
+		this.box = E('div', { id: 'sg-map', 'class': 'cbi-map' });
 		this.setState(data);
 		return this.box;
 	},
 	setState: function(data) {
-		this.error = data.error ? formatErrorText(data.error) : '';
+		this.error = data.error ? formatErrorText(data.error) : data.intent ? '' : _('Could not verify the result. Refresh gateway status.');
+		if (this.state && this.state.trial && !data.trial && data.result === 'reverted')
+			this.notice = _('Previous settings restored.');
+		if (!this.state || !this.state.trial || !data.trial || this.state.trial.operation_id !== data.trial.operation_id ||
+			this.state.revision !== data.revision) {
+			this.search = this.target = this.device = '';
+			this.reason = '';
+		}
 		this.state = data;
 		this.plan = null;
-		this.reason = '';
 		this.draft = data.intent && JSON.parse(JSON.stringify(data.intent));
 		if (this.draft) {
 			this.draft.groups = this.draft.groups || [];
@@ -75,6 +120,9 @@ return view.extend({
 			this.draft.policies = this.draft.policies || [];
 			this.draft.dns = this.draft.dns || { mode: 'auto', local: [], trusted: [], private_domains: [] };
 			this.draft.dns.mode = this.draft.dns.mode || 'auto';
+			if (data.gateway && data.gateway.external_dns && data.revision === 0 && !data.trial &&
+				this.draft.dns.mode === 'auto' && !this.draft.policies.some(p => listed(p) || p.exit.mode === 'fixed'))
+				this.draft.dns.mode = 'preserve';
 			this.draft.dns.local = this.draft.dns.local || [];
 			this.draft.dns.trusted = this.draft.dns.trusted || [];
 			this.draft.dns.private_domains = this.draft.dns.private_domains || [];
@@ -87,15 +135,24 @@ return view.extend({
 		this.error = '';
 		this.notice = '';
 		this.box.querySelectorAll('input,button,select').forEach(el => { el.disabled = true; });
-		return Promise.resolve().then(fn).catch(err => { this.error = formatErrorText(err); })
+		return Promise.resolve().then(fn).catch(err => { this.error = formatErrorText(err); this.reportError = true; })
 			.finally(() => { this.busy = false; this.draw(); });
 	},
-	refresh: function() { return mynet.smartGatewayState().then(data => this.setState(data)); },
+	refresh: function() {
+		return mynet.smartGatewayState().then(data => {
+			if (!data || !data.intent) throw new Error(_('Could not verify the result. Refresh gateway status.'));
+			this.setState(data);
+		}).catch(err => {
+			if (this.state.trial) this.state.verification = { status: 'unknown' };
+			throw err;
+		});
+	},
 	draw: function() {
 		clearTimeout(this.timer);
 		const s = this.state, d = this.draft, t = s.trial;
-		const box = [row([E('h2', {}, _('Smart Gateway')), button(_('Refresh'), () => this.act(() => this.refresh()))])];
-		if (this.error) box.push(E('p', { 'class': 'alert-message warning', 'data-role': 'error' }, this.error));
+		const box = [E('style', {}, layout), E('h2', { 'class': 'sg-heading' }, [E('span', {}, _('Smart Gateway')), button(_('Refresh'), () => this.act(() => this.refresh()))])];
+		const error = this.error && E('p', { 'class': 'alert-message warning', 'data-role': 'error', role: 'alert', tabindex: '-1' }, this.error);
+		if (error) box.push(error);
 		if (this.notice) box.push(E('p', { 'class': 'alert-message info', 'data-role': 'notice' }, this.notice));
 		if (s.warning) box.push(E('p', { 'class': 'alert-message warning', 'data-role': 'warning' }, s.warning));
 		if (!d) { dom.content(this.box, box); return; }
@@ -108,25 +165,92 @@ return view.extend({
 			const v = devices.find(x => x.device_id === id) || {};
 			return (assignment(id) || {}).alias || v.alias || (v.addresses || [])[0] || id;
 		};
+		let phase = _('Current settings');
 		if (t) {
-			const remain = Math.max(0, t.deadline - Math.floor(Date.now() / 1000));
-			const finish = (action, message) => this.act(() => action({ operation_id: t.operation_id }).then(() => this.refresh()).then(() => { this.notice = message; }));
-			const keep = button(_('Keep settings'), () => finish(mynet.smartGatewayConfirm, _('Settings saved and applied.')), true);
-			keep.disabled = !remain;
-			box.push(section(_('Trial in progress'), [
-				E('p', {}, _('Test access on affected devices. Settings revert automatically at the deadline.')),
-				row([E('strong', {}, remain + ' s'), keep, button(_('Restore now'), () => finish(mynet.smartGatewayRevert, _('Previous settings restored.')))])
+			const remain = t.remaining_seconds ?? s.remaining_seconds ?? Math.max(0, t.deadline - Math.floor(Date.now() / 1000));
+			const finish = (action, expected, message) => this.act(() =>
+				action({ operation_id: t.operation_id }).then(() => this.refresh()).then(() => {
+					const current = this.state;
+					if (current.trial || ((current.gateway || current.result) && current.result !== expected)) {
+						if (!this.notice) throw new Error(_('Could not verify the result. Refresh gateway status.'));
+						return;
+					}
+					this.notice = message;
+				}));
+			const keep = button(_('Keep settings'), () => finish(mynet.smartGatewayConfirm, 'confirmed', _('Settings saved and applied.')), true);
+			const check = s.verification || {};
+			const pending = remain > 0 && (!t.phase || t.phase === 'pending');
+			const matches = pending && (!check.operation_id || check.operation_id === t.operation_id) &&
+				(check.revision == null || check.revision === s.revision);
+			const verified = matches && check.status === 'verified';
+			keep.disabled = !pending || !t.operation_id || ['blocked', 'legacy'].includes((s.gateway || {}).migration) ||
+				(!!(s.gateway || s.verification) && !verified);
+			box.push(E('p', {}, [verified ? _('Trial verified') : matches && check.status === 'failed' ? _('Verification failed') : _('Awaiting verification'), matches && check.message].filter(Boolean).join(' · ')));
+			phase = t.phase === 'recovering' ? _('Restoring previous settings') : pending ? _('Trial in progress') : _('Waiting for recovery status');
+			box.push(section(phase, [
+				pending ? E('p', {}, _('Test access on affected devices. Settings revert automatically at the deadline.')) : '',
+				actions([E('strong', {}, remain + ' s'), keep, button(_('Restore now'), () => finish(mynet.smartGatewayRevert, 'reverted', _('Previous settings restored.')))])
 			]));
-			if (remain) this.timer = setTimeout(() => {
+			this.timer = setTimeout(() => {
 				if (!this.box.isConnected || this.busy) return;
-				if (Date.now() >= 1000 * t.deadline) this.act(() => this.refresh());
-				else this.draw();
-			}, 1000);
+				this.act(() => this.refresh());
+			}, 3000);
 		}
-		const form = E('fieldset', { style: 'min-width:0;border:0;padding:0;margin:0' });
-		form.disabled = !!this.plan || !!t;
+		const gateway = s.gateway || {};
+		const protection = { ready: _('Ready'), limited: _('Limited'), off: _('Disabled') };
+		box.push(E('p', {}, [phase, ['blocked','legacy'].includes(gateway.migration) ? _('Unknown') : s.intent.enabled ? _('Enabled') : _('Disabled'),
+			_('DNS protection'), protection[gateway.dns_protection] || _('Unknown'), gateway.message].filter(Boolean).join(' · ')));
+		const blocked = ['blocked', 'legacy'].includes(gateway.migration);
+		if (gateway.compatibility_editor && !t && !this.plan)
+			box.push(E('a', { href: L.url('admin','services','mynet','proxy') + '#compatibility' }, _('Compatibility settings (routing and DNS)')));
+		else if (blocked && !t && gateway.compatibility_editor == null) box.push(E('a', { href: L.url('admin','services','mynet','proxy') }, _('Proxy Split-Routing')));
+		const form = E('fieldset', { 'class': 'sg-form' });
+		form.disabled = !!this.plan || !!t || blocked;
 		box.push(form);
-		const options = d.policies.map(p => [p.policy_id, label(p)]);
+		if (gateway.fixed_exit_supported === false)
+			box.push(E('p', { 'class': 'alert-message warning' }, _('This driver supports automatic routing only. Fixed exits require a driver update.')));
+		if (gateway.external_dns)
+			box.push(E('p', { 'class': 'cbi-section-descr' }, gateway.external_dns + ' · ' + _('Keep the existing DNS service for ordinary routing. Site lists require managed DNS.')));
+		const exits = [['', _('Automatic')]].concat((gateway.fixed_exit_supported === false ? [] : s.exits || []).filter(e => e.enabled && e.authorized !== false)
+			.map(e => [e.node_id, [e.name || e.node_name || e.via, e.node_id].filter(Boolean).join(' · ')]));
+		const options = d.policies.map(p => {
+			const exit = exits.find(([id]) => id && id === p.exit.node_id);
+			return [p.policy_id, exit ? [ranges[p.scope], exit[1], (p.targets || []).join(', ')].filter(Boolean).join(' · ') : label(p)];
+		});
+		const policy = ref => d.policies.find(p => p.policy_id === ref);
+		const explicit = a => a && a.policy_ref && a.policy_ref !== 'inherit';
+		const resolved = a => {
+			const group = a && d.groups.find(g => g.group_id === a.group_id);
+			return policy(explicit(a) ? a.policy_ref : explicit(group) ? group.policy_ref : d.default_policy);
+		};
+		const direct = (obj, title, follow, update) => {
+			const entries = [['inherit', follow]];
+			const available = options.filter(([id]) => {
+				const p = policy(id);
+				return p.exit.mode !== 'fixed' || exits.some(([node]) => node === p.exit.node_id);
+			});
+			if (!d.policies.some(p => p.scope === 'smart' && p.exit.mode === 'auto'))
+				entries.push(['@smart', _('Smart routing') + ' · ' + _('Automatic')]);
+			exits.slice(1).filter(([id]) => !d.policies.some(p => p.scope === 'all_external' && p.exit.node_id === id))
+				.forEach(([id, text]) => entries.push(['@' + id, _('All external traffic') + ' · ' + text]));
+			return select(obj.policy_ref || 'inherit', entries.concat(available), title, value => {
+				if (value.startsWith('@')) {
+					const smart = value === '@smart';
+					const scope = smart ? 'smart' : 'all_external';
+					const exit = smart ? { mode: 'auto' } : { mode: 'fixed', node_id: value.slice(1) };
+					let match = d.policies.find(p => p.scope === scope && p.exit.mode === exit.mode && p.exit.node_id === exit.node_id);
+					if (!match) {
+						match = { policy_id: uid(), scope, exit, targets: [] };
+						d.policies.push(match);
+					}
+					value = match.policy_id;
+				}
+				update(value);
+				this.draw();
+			});
+		};
+		const first = d.enabled && !s.intent.enabled;
+		if (first) box.push(E('p', {}, (s.exits || []).some(e => e.enabled && e.authorized !== false) ? _('Choose a device or group and select smart routing.') : _('Obtain exit access and reconnect the gateway.')));
 		const change = (id, key, value) => {
 			let a = assignment(id);
 			if (!a) {
@@ -136,48 +260,70 @@ return view.extend({
 			a[key] = value;
 		};
 		form.appendChild(section(_('Smart routing'), [
-			row([E('label', {}, [E('input', { type: 'checkbox', checked: d.enabled ? 'checked' : null, change: ev => { d.enabled = ev.target.checked; } }), ' ', _('Enable smart routing')]),
-				E('span', {}, (s.lans || []).join(', ') || _('No available LAN'))]),
-			row([E('strong', {}, _('Network default')), select(d.default_policy, options, _('Network default'), v => { d.default_policy = v; })]),
-			E('p', {}, _('New devices use the network default. A fixed exit failure pauses the affected connections.'))
+			field(_('Enable smart routing'), E('input', { type: 'checkbox', 'class': 'cbi-input-checkbox',
+				checked: d.enabled ? 'checked' : null, change: ev => { d.enabled = ev.target.checked; this.draw(); } }),
+				(s.lans || []).join(', ') || _('No available LAN')),
+			field(_('Network default'), select(d.default_policy, options, _('Network default'), v => { d.default_policy = v; }),
+				_('New devices use the network default. A fixed exit failure pauses the affected connections.'))
 		]));
-		const groups = d.groups.map(g => row([
+		const groupColumns = [_('Group name'), _('Group policy'), ''];
+		const groups = d.groups.map(g => tableRow(groupColumns, [
 			input(g.name, _('Group name'), v => {
 				g.name = v;
 				this.box.querySelectorAll('option').forEach(el => { if (el.value === g.group_id) el.textContent = v; });
 			}),
-			select(g.policy_ref, [['inherit', _('Network default')]].concat(options), _('Group policy'), v => { g.policy_ref = v; }),
+			direct(g, _('Group policy'), _('Network default'), v => { g.policy_ref = v; }),
+			E('div', {}, [details(_('Members'), devices.map(v => {
+				const id = v.device_id, a = assignment(id) || {};
+				return E('label', { style: 'display:block' }, [E('input', { type: 'checkbox', 'class': 'cbi-input-checkbox',
+					checked: a.group_id === g.group_id ? 'checked' : null,
+					change: ev => { change(id, 'group_id', ev.target.checked ? g.group_id : ''); this.draw(); }
+				}), name(id) + (explicit(a) ? ' · ' + _('Device override') : '')]);
+			}), g.group_id),
 			button(_('Dissolve group'), () => {
+				const members = d.assignments.filter(a => a.group_id === g.group_id);
+				const summary = members.map(a => name(a.device_id) + ' → ' + label(policy(explicit(a) ? a.policy_ref : d.default_policy)));
+				if (members.length && !window.confirm([_('Dissolve group')].concat(summary).join('\n'))) return;
 				d.groups = d.groups.filter(x => x !== g);
 				d.assignments.forEach(a => { if (a.group_id === g.group_id) a.group_id = ''; });
 				this.draw();
-			})
+			})])
 		]));
-		groups.push(button(_('Add device group'), () => {
+		const groupList = groups.length ? [table(groupColumns, groups)] : [];
+		groupList.push(actions([button(_('Add device group'), () => {
 			d.groups.push({ group_id: uid(), name: _('Group') + ' ' + (d.groups.length + 1), policy_ref: 'inherit' });
 			this.draw();
-		}));
-		form.appendChild(section(_('Device groups'), groups));
+		})]));
+		form.appendChild(section(_('Device groups'), groupList));
 		const groupOpts = [['', _('Ungrouped')]].concat(d.groups.map(g => [g.group_id, g.name || _('Unnamed group')]));
+		const deviceColumns = [_('LAN devices'), _('Name'), _('Group'), _('Device override'), _('Status')];
 		const deviceEntries = devices.map(v => {
 			const id = v.device_id, a = assignment(id) || {};
-			const status = v.conflict ? _('Address conflict') : v.verified ? _('Verified') : _('Not verified');
-			const el = E('div', { style: 'padding:.6rem 0;border-bottom:1px solid #8884' }, [
-				E('strong', {}, [v.lan_id, (v.addresses || []).join(', '), v.mac, status].filter(Boolean).join(' · ')),
-				row([input(a.alias, name(id), x => change(id, 'alias', x)),
-					select(a.group_id || '', groupOpts, _('Group'), x => change(id, 'group_id', x)),
-					select(a.policy_ref || 'inherit', [['inherit', _('Follow group or network')]].concat(options), _('Device override'), x => change(id, 'policy_ref', x))]),
-				E('small', {}, effective((s.effective || {})[id]))
+			const status = v.conflict ? _('Address conflict') : (v.verified ? _('Identity verified') : _('Not verified'));
+			const alias = input(a.alias, name(id), value => change(id, 'alias', value));
+			const quick = first && resolved(a).scope === 'local' && !explicit(a) && !v.conflict && v.verified;
+			const el = tableRow(deviceColumns, [
+				E('span', {}, [v.lan_id, (v.addresses || []).join(', '), v.mac, status].filter(Boolean).join(' · ')),
+				quick ? E('div', {}, [alias, button(_('Smart routing'), () => {
+					const smart = d.policies.find(p => p.scope === 'smart' && p.exit.mode === 'auto');
+					if (!smart) d.policies.push({ policy_id: uid(), scope: 'smart', exit: { mode: 'auto' }, targets: [] });
+					change(id, 'policy_ref', (smart || d.policies[d.policies.length - 1]).policy_id);
+					this.draw();
+				})]) : alias,
+				select(a.group_id || '', groupOpts, _('Group'), x => { change(id, 'group_id', x); this.draw(); }),
+				direct(a, _('Device override'), _('Follow group or network'), x => change(id, 'policy_ref', x)),
+				E('span', {}, [effective((s.effective || {})[id]), ' → ', label(resolved(a))])
 			]);
 			return {
 				el: el,
-				text: [name(id), (v.addresses || []).join(' '), v.mac || '', v.lan_id || ''].join(' ').toLowerCase()
+				alias: alias,
+				text: [v.alias || '', (v.addresses || []).join(' '), v.mac || '', v.lan_id || ''].join(' ').toLowerCase()
 			};
 		});
 		const filterDevices = query => {
 			const term = String(query || '').trim().toLowerCase();
 			deviceEntries.forEach(item => {
-				item.el.style.display = !term || item.text.indexOf(term) >= 0 ? '' : 'none';
+				item.el.style.display = !term || item.alias.value.toLowerCase().includes(term) || item.text.indexOf(term) >= 0 ? '' : 'none';
 			});
 		};
 		const searchBox = input(this.search || '', _('Search name, IP, MAC'), val => {
@@ -186,10 +332,10 @@ return view.extend({
 		});
 		if (this.search) filterDevices(this.search);
 		const deviceSectionChildren = deviceEntries.length
-			? [row([searchBox])].concat(deviceEntries.map(item => item.el))
+			? [field(_('Search name, IP, MAC'), searchBox), table(deviceColumns, deviceEntries.map(item => item.el))]
 			: [E('p', {}, _('Connect a device and refresh.'))];
 		form.appendChild(section(_('LAN devices'), deviceSectionChildren));
-		const exits = [['', _('Automatic')]].concat((s.exits || []).filter(e => e.enabled).map(e => [e.node_id, [e.via, e.node_id].filter(Boolean).join(' · ')]));
+		const policyColumns = [_('Access scope'), _('Exit'), _('Domains or IPs, comma separated'), ''];
 		const policies = d.policies.map(p => {
 			const fields = [select(p.scope, Object.entries(ranges), _('Access scope'), value => {
 				p.scope = value;
@@ -202,29 +348,34 @@ return view.extend({
 				p.exit = id ? { mode: 'fixed', node_id: id } : { mode: 'auto' };
 				this.draw();
 			}));
+			if (!routeable(p)) fields.push(null);
 			if (listed(p)) {
 				const inp = input((p.targets || []).join(', '), _('Domains or IPs, comma separated'), text => { p.targets = split(text.toLowerCase()); });
-				inp.addEventListener('change', () => this.draw());
+				inp.addEventListener('change', () => {
+					this.box.querySelectorAll('option').forEach(el => { if (el.value === p.policy_id) el.textContent = label(p); });
+				});
 				fields.push(inp);
-			}
+			} else fields.push(null);
 			const used = () => d.default_policy === p.policy_id || d.groups.concat(d.assignments).some(a => a.policy_ref === p.policy_id);
 			fields.push(button(_('Delete unused policy'), () => {
-				if (used()) { this.error = _('This policy is still in use.'); this.draw(); return; }
+				if (used()) { this.reportError = true; this.error = _('This policy is still in use.'); this.draw(); return; }
 				d.policies = d.policies.filter(x => x !== p);
 				this.draw();
 			}));
-			return row(fields);
+			if (used()) fields.slice(0, -1).forEach(el => { if (el) el.disabled = true; });
+			return tableRow(policyColumns, fields);
 		});
-		policies.push(button(_('Add access policy'), () => {
+		const policyList = policies.length ? [table(policyColumns, policies)] : [];
+		policyList.push(actions([button(_('Add access policy'), () => {
 			d.policies.push({ policy_id: uid(), scope: 'all_external', exit: { mode: 'auto' }, targets: [] });
 			this.draw();
-		}));
-		form.appendChild(details(_('Access policies and exits'), policies));
-		const dns = [row([select(d.dns.mode, Object.entries(modes), _('DNS mode'), value => { d.dns.mode = value; })])];
+		})]));
+		form.appendChild(details(_('Access policies and exits'), policyList));
+		const dns = [field(_('DNS mode'), select(d.dns.mode, Object.entries(modes), _('DNS mode'), value => { d.dns.mode = value; }))];
 		[['local', _('Local resolvers')], ['trusted', _('Trusted resolvers')], ['private_domains', _('Private domains')]].forEach(([k, title]) => {
-			dns.push(row([E('strong', {}, title), input((d.dns[k] || []).join(', '), title, value => { d.dns[k] = split(k === 'private_domains' ? value.toLowerCase() : value); })]));
+			dns.push(field(title, input((d.dns[k] || []).join(', '), title, value => { d.dns[k] = split(k === 'private_domains' ? value.toLowerCase() : value); })));
 		});
-		dns.push(button(_('Refresh detection results'), () => this.act(() => mynet.smartGatewayDnsCheck({candidate: d}).then(result => { s.dns_status = result.dns_status; s.quality = result.quality; }))));
+		dns.push(actions([button(_('Refresh detection results'), () => this.act(() => mynet.smartGatewayDnsCheck({candidate: d}).then(result => { s.dns_status = result.dns_status; s.quality = result.quality; })))]));
 		(s.quality || []).forEach(q => {
 			const statusText = q.reason === 'PROTECTED_DNS_PATH'
 				? _('Protected path; direct probe skipped')
@@ -237,29 +388,54 @@ return view.extend({
 		form.appendChild(details(_('Advanced DNS settings'), dns));
 		const devs = [['', _('Choose a device')]].concat((s.devices || []).map(v => [v.device_id, name(v.device_id)]));
 		form.appendChild(details(_('Check website access'), [
-			row([select(this.device || '', devs, _('LAN devices'), id => { this.device = id; }),
-				input(this.target, _('Domain or URL'), value => { this.target = value; }),
-				button(_('Explain route'), () => this.act(() => {
-					if (!this.device) throw new Error(_('Choose a device and enter a domain.'));
-					const host = extractTargetHost(this.target);
-					return mynet.smartGatewayExplain({ device_id: this.device, target: host }).then(v => { this.reason = effective(v) + ' · ' + v.reason; });
-				}))]),
+			field(_('LAN devices'), select(this.device || '', devs, _('LAN devices'), id => { this.device = id; })),
+			field(_('Domain or URL'), input(this.target, _('Domain or URL'), value => { this.target = value; })),
+			actions([button(_('Explain route'), () => this.act(() => {
+				if (!this.device) throw new Error(_('Choose a device and enter a domain.'));
+				const host = extractTargetHost(this.target);
+				return mynet.smartGatewayExplain({ device_id: this.device, target: host }).then(v => {
+					const o = v.observed || {};
+					this.reason = [_('Current settings'), host, effective(v), v.reason, o.exit_name || _('Not verified'),
+						o.at && new Date(o.at * 1000).toLocaleString(), o.dns].filter(Boolean).join(' · ');
+				});
+			}))]),
 			E('p', {}, this.reason || '')
 		]));
 		const payload = { base_revision: s.revision, candidate: d };
-		if (!t && !this.plan) box.push(button(_('Preview changes'), () => this.act(() => mynet.smartGatewayPlan(payload).then(v => { this.plan = v; })), true));
+		if (!t && !this.plan && !blocked) box.push(actions([button(_('Preview changes'), () => this.act(() => {
+			if (first && policy(d.default_policy).scope === 'local' && !devices.some(v => resolved(assignment(v.device_id)).scope !== 'local'))
+				throw new Error(_('Choose a device or group and select smart routing.'));
+			return mynet.smartGatewayPlan(payload).then(v => { this.plan = v; });
+		}), true)]));
 		if (!t && this.plan) {
 			const plan = this.plan;
 			const preview = (plan.affected || []).map(id => E('p', {}, name(id) + ' · ' + effective((plan.effective || {})[id])));
-			preview.push(row([button(_('Start trial'), () => this.act(() => mynet.smartGatewayTrial(Object.assign({}, payload, { plan_id: plan.plan_id })).then(trial => {
+			const impact = { device: _('Device'), group: _('Group'), network: _('Entire network') };
+			preview.unshift(E('strong', {}, _('Expected impact') + ' · ' + (impact[plan.impact] || _('Unknown'))));
+			(plan.warnings || []).forEach(w => preview.push(E('p', { 'class': 'alert-message warning' }, w)));
+			d.assignments.filter(a => explicit(a) && a.group_id).forEach(a => {
+				preview.push(E('p', {}, name(a.device_id) + ' · ' + _('Device override') + ' · ' + label(resolved(a))));
+			});
+			preview.push(actions([button(_('Start trial'), () => this.act(() => mynet.smartGatewayTrial(Object.assign({}, payload, { plan_id: plan.plan_id })).then(trial => {
 				s.trial = trial;
+				s.verification = { status: 'waiting' };
 				this.plan = null;
 				return this.refresh();
 			})), true), button(_('Back to editing'), () => { this.plan = null; this.draw(); })]));
 			box.push(section(_('Affected devices') + ' · ' + (plan.affected || []).length, preview));
 		}
-		const open = Array.from(this.box.querySelectorAll('details')).map(el => el.open);
+		const active = this.box.ownerDocument && this.box.ownerDocument.activeElement;
+		const selectIndex = active && active.tagName === 'SELECT' ? Array.from(this.box.querySelectorAll('select')).indexOf(active) : -1;
+		const open = Array.from(this.box.querySelectorAll('details')).filter(el => el.open && el.dataset).map(el => el.dataset.key);
 		dom.content(this.box, box);
-		this.box.querySelectorAll('details').forEach((el, i) => { el.open = !!open[i]; });
+		this.box.querySelectorAll('details').forEach(el => { el.open = !!el.dataset && open.includes(el.dataset.key); });
+		if (error && this.reportError) {
+			error.focus();
+			if (error.scrollIntoView) error.scrollIntoView({ block: 'center' });
+		} else if (selectIndex >= 0) {
+			const next = this.box.querySelectorAll('select')[selectIndex];
+			if (next) next.focus({ preventScroll: true });
+		}
+		this.reportError = false;
 	}
 });

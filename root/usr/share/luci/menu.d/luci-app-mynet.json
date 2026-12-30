@@ -54,6 +54,13 @@
 	},
 
 	"admin/services/mynet/proxy": {
+		"action": {
+			"type": "view",
+			"path": "mynet/proxy"
+		}
+	},
+
+	"admin/services/mynet/proxy-nav": {
 		"title": "Proxy Split-Routing",
 		"order": 40,
 		"action": {

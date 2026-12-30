@@ -3889,3 +3889,63 @@ msgstr "搜索名称、IP、MAC"
 #: htdocs/luci-static/resources/view/mynet/smart_gateway.js
 msgid "Protected path; direct probe skipped"
 msgstr "已受保护，无法独立检测原始线路"
+
+msgid "Awaiting verification"
+msgstr "等待验证"
+
+msgid "Choose a device or group and select smart routing."
+msgstr "请选择设备或设备组并指定智能分流。"
+
+msgid "Current settings"
+msgstr "当前设置"
+
+msgid "DNS protection"
+msgstr "DNS保护"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Entire network"
+msgstr "全网"
+
+msgid "Expected impact"
+msgstr "预计影响"
+
+msgid "Limited"
+msgstr "受限"
+
+msgid "Members"
+msgstr "组成员"
+
+msgid "Obtain exit access and reconnect the gateway."
+msgstr "请获取出口使用授权并重新连接网关。"
+
+msgid "Trial verified"
+msgstr "试用验证通过"
+
+msgid "Verification failed"
+msgstr "验证失败"
+
+msgid "Identity verified"
+msgstr "身份已核验"
+
+msgid "Compatibility settings (routing and DNS)"
+msgstr "兼容设置（原分流与 DNS）"
+
+msgid "Original settings changed. Refresh before editing."
+msgstr "原设置已变更，请刷新后重新编辑。"
+
+msgid "Could not verify the result. Refresh gateway status."
+msgstr "未能核实操作结果，请刷新网关状态。"
+
+msgid "Restoring previous settings"
+msgstr "正在恢复原设置"
+
+msgid "Waiting for recovery status"
+msgstr "等待确认恢复结果"
+
+msgid "This driver supports automatic routing only. Fixed exits require a driver update."
+msgstr "当前驱动仅支持自动选路，固定出口需要升级驱动。"
+
+msgid "Keep the existing DNS service for ordinary routing. Site lists require managed DNS."
+msgstr "普通分流建议保留现有 DNS 服务。使用网站名单需要在高级 DNS 设置中选择由 MyNet 管理。"

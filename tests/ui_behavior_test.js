@@ -95,10 +95,12 @@ test('menu.d uses pure JS views with zero Lua controller or guest routes', () =>
             assert.ok(fs.existsSync(target), `missing view file for ${route}: ${target}`);
         }
     }
-    assert.equal(viewCount, 10);
+    assert.equal(viewCount, 11);
     assert.equal(visibleNavCount, 9);
     assert.equal(menu['admin/services/mynet/wizard'].title, undefined, 'Setup Wizard must be hidden from main navigation');
-    assert.equal(menu['admin/services/mynet/proxy'].depends.uci.luci.mynet_nav.proxy, '1');
+    assert.equal(menu['admin/services/mynet/proxy'].title, undefined);
+    assert.equal(menu['admin/services/mynet/proxy'].depends, undefined);
+    assert.equal(menu['admin/services/mynet/proxy-nav'].depends.uci.luci.mynet_nav.proxy, '1');
     assert.equal(menu['admin/services/mynet/utc'].depends.uci.luci.mynet_nav.utc, '1');
     assert.equal(menu['admin/services/mynet/monitor'].depends.uci.luci.mynet_nav.monitor, '1');
 });
@@ -688,6 +690,8 @@ test('proxy.js edits local policy without role/acl drift, preserves unedited fie
         dom: { content: () => {} },
         ui: { createHandlerFn: (ctx, fn) => fn.bind(ctx) },
         mynet: {
+            smartGatewayState: async () => ({}),
+            unifiedGateway: () => false,
             raw: { proxyStatus: () => {}, proxyGatewayDnsStatus: () => {}, peerNames: () => {}, cloudNodes: () => {}, identity: () => {} },
             cachedSafe: (k) => {
                 if (k === 'proxy-status') return Promise.resolve({ ok: true, data: proxyPayload });
@@ -1265,7 +1269,7 @@ test('smart_gateway view covers discovery with MAC, groups, overrides, preview, 
     }, {
         setTimeout: () => 0,
         clearTimeout: () => {},
-        URL,
+        URL, window: { confirm: text => text.includes('Renamed QA') },
         E: function(tag, attrs, children) {
             const node = makeNode(tag, attrs, children);
             node.appendChild = child => { node.children.push(child); return child; };
@@ -1289,6 +1293,37 @@ test('smart_gateway view covers discovery with MAC, groups, overrides, preview, 
     const findBtn = label => syncElements().find(n => n.tag === 'button' && n.textContent === label);
 
     let tree = h.render(data);
+    // Managed GNB without gateway.pins and a pre-existing SmartDNS service.
+    const router = structuredClone(data);
+    router.gateway = { fixed_exit_supported: false, external_dns: 'smartdns' };
+    router.revision = 0;
+    router.intent.dns = { mode: 'auto' };
+    router.intent.policies = [{ policy_id: 'local', scope: 'local', exit: { mode: 'none' } },
+        { policy_id: 'smart', scope: 'smart', exit: { mode: 'auto' } }];
+    router.intent.default_policy = 'smart';
+    router.intent.assignments = [];
+    router.intent.groups = [];
+    h.view.setState(router);
+    assert.equal(h.view.draft.dns.mode, 'preserve');
+    assert.equal(router.intent.dns.mode, 'auto');
+    assert.equal(syncElements().find(n => n.attrs?.['aria-label'] === 'Exit').children.length, 1);
+    assert.ok(!syncElements().some(n => n.tag === 'option' && n.value === '@exit-hk'));
+    router.revision = 1;
+    h.view.setState(router);
+    assert.equal(h.view.draft.dns.mode, 'auto');
+    h.view.setState(data);
+    const tables = syncElements().filter(n => n.tag === 'table');
+    assert.deepEqual(tables.map(t => t.children[0].children[0].children.length), [3, 5, 4]);
+    for (const table of tables) {
+        const headers = table.children[0].children[0].children;
+        for (const row of table.children[1].children) {
+            assert.equal(row.children.length, headers.length);
+            row.children.forEach((cell, i) => assert.equal(cell.attrs['data-title'], headers[i].textContent));
+        }
+    }
+    const labels = syncElements().filter(n => n.className === 'cbi-value-title');
+    assert.ok(labels.length >= 9);
+    for (const label of labels) assert.ok(syncElements().some(n => n.id === label.attrs.for));
     // 验证重启/加载后回显：IP、MAC、分组、单机覆盖、DNS 状态、告警
     assert.ok(tree.some(n => n.textContent.includes('aa:bb:cc:dd:ee:11')));
     assert.ok(tree.some(n => n.textContent.includes('192.168.1.20')));
@@ -1296,6 +1331,14 @@ test('smart_gateway view covers discovery with MAC, groups, overrides, preview, 
     assert.ok(tree.some(n => n.textContent.includes('Device override · Local internet')));
     assert.ok(tree.some(n => n.textContent.includes('DNS protection warming up')));
     assert.ok(tree.some(n => n.textContent.includes('Local · 223.5.5.5 · Healthy · 3/3 · 9 ms · Selected')));
+
+    const alias = syncElements().find(n => n.tag === 'input' && n.value === 'Alice PC');
+    const search = syncElements().find(n => n.attrs['aria-label'] === 'Search name, IP, MAC');
+    alias.value = 'Renamed QA';
+    alias.attrs.input({ target: alias });
+    search.attrs.input({ target: { value: 'renamed qa' } });
+    assert.deepEqual(tables[1].children[1].children.map(row => row.style.display), ['', 'none']);
+    search.attrs.input({ target: { value: '' } });
 
     // 新增并解散设备组
     findBtn('Add device group').click();
@@ -1504,4 +1547,36 @@ test('UTC requires live TCP evidence and confirms explicit pair requests exactly
     assert.deepEqual(writes,[['5','on']]);
     const paused=h.render({...data,utc:ok({enabled:true,running:false})});
     assert.ok(!paused.some(n=>n.textContent==='TCP accelerated'));
+});
+
+test('legacy bookmarks redirect only for takeover or active trials', async () => {
+    for (const [state, redirect] of [
+        [{},false], [{gateway:{unified:false,migration:'compatible'}},false],
+        [{gateway:{unified:true,migration:'legacy'}},false],
+        [{gateway:{unified:true,migration:'blocked'}},false],
+        [{gateway:{unified:true,migration:'fresh'}},true],
+        [{gateway:{unified:true,migration:'compatible'}},true], [{trial:{}},true]
+    ]) {
+        let destination = '';
+        const h = pageHarness('proxy', {'smart-gateway-state':()=>reply(state)},
+            {window:{location:{replace:url=>{destination=url;}}}});
+        h.view.fetchAll = () => ({legacy:true});
+        const result = await h.view.load();
+        assert.equal(destination, redirect ? 'admin/services/mynet/smart-gateway' : '');
+        assert.equal(!!result.legacy,!redirect);
+    }
+});
+
+test('compatibility editor preserves old routes and rejects a changed baseline or active trial', async () => {
+    let state = {gateway:{unified:true,migration:'compatible',compatibility_editor:true,baseline_id:'first'}};
+    const h = pageHarness('proxy', {'smart-gateway-state':()=>reply(state)},
+        {window:{location:{hash:'#compatibility',replace:()=>assert.fail('unexpected redirect')}}});
+    h.view.fetchAll = opts => ({legacy:opts.force});
+    assert.ok((await h.view.load()).legacy);
+    await h.view.checkOriginal();
+    state.gateway.baseline_id='second';
+    await assert.rejects(h.view.checkOriginal(), /Original settings changed/);
+    state.gateway.baseline_id='first';
+    state.trial={};
+    await assert.rejects(h.view.checkOriginal(), /Original settings changed/);
 });

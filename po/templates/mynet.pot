@@ -2880,3 +2880,63 @@ msgstr ""
 #: htdocs/luci-static/resources/view/mynet/smart_gateway.js
 msgid "Protected path; direct probe skipped"
 msgstr ""
+
+msgid "Awaiting verification"
+msgstr ""
+
+msgid "Choose a device or group and select smart routing."
+msgstr ""
+
+msgid "Current settings"
+msgstr ""
+
+msgid "DNS protection"
+msgstr ""
+
+msgid "Device"
+msgstr ""
+
+msgid "Entire network"
+msgstr ""
+
+msgid "Expected impact"
+msgstr ""
+
+msgid "Limited"
+msgstr ""
+
+msgid "Members"
+msgstr ""
+
+msgid "Obtain exit access and reconnect the gateway."
+msgstr ""
+
+msgid "Trial verified"
+msgstr ""
+
+msgid "Verification failed"
+msgstr ""
+
+msgid "Identity verified"
+msgstr ""
+
+msgid "Compatibility settings (routing and DNS)"
+msgstr ""
+
+msgid "Original settings changed. Refresh before editing."
+msgstr ""
+
+msgid "Could not verify the result. Refresh gateway status."
+msgstr ""
+
+msgid "Restoring previous settings"
+msgstr ""
+
+msgid "Waiting for recovery status"
+msgstr ""
+
+msgid "This driver supports automatic routing only. Fixed exits require a driver update."
+msgstr ""
+
+msgid "Keep the existing DNS service for ordinary routing. Site lists require managed DNS."
+msgstr ""

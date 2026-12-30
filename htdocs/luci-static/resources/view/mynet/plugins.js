@@ -15,13 +15,14 @@ return view.extend({
 			uci.load('luci').then(() => ({ ok: true }), err => ({ ok: false, error: err })),
 			mynet.cachedSafe('proxy-status', mynet.raw.proxyStatus, 5000, opts),
 			mynet.cachedSafe('utc-status', mynet.raw.utcStatus, 5000, opts),
-			mynet.cachedSafe('remote-monitor', mynet.raw.remoteMonitor, 10000, opts)
+			mynet.cachedSafe('remote-monitor', mynet.raw.remoteMonitor, 10000, opts),
+			mynet.smartGatewayState().catch(() => null)
 		]).then(function(r) {
 			return {
 				uciRes: r[0],
 				proxy: r[1],
 				utc: r[2],
-				remoteMonitor: r[3]
+				remoteMonitor: r[3], unified: mynet.unifiedGateway(r[4])
 			};
 		});
 	},
@@ -84,6 +85,7 @@ return view.extend({
 			}
 		];
 
+		if (data.unified) items.splice(0, 1);
 		const controls = {};
 		const rows = [
 			E('div', { 'class': 'tr table-titles' }, [

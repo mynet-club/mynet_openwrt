@@ -690,7 +690,36 @@ function daemonAlert(err) {
 	]);
 }
 
+function unifiedGateway(state) {
+	const g = state && state.gateway;
+	return !!g && g.unified === true && ['fresh', 'compatible'].includes(g.migration);
+}
+
+// Keep the dispatcher route and UCI preference intact for bookmarks and downgrades.
+// LuCI themes build the menu asynchronously, sometimes after the view has loaded.
+function gatewayMenu(state) {
+	if (typeof document === 'undefined' || !document.head) return state;
+	let style = document.getElementById('mynet-gateway-menu');
+	if (unifiedGateway(state)) {
+		if (!style) {
+			style = document.createElement('style');
+			style.id = 'mynet-gateway-menu';
+			document.head.appendChild(style);
+		}
+		const link = 'a[href$="/services/mynet/proxy-nav"]';
+		style.textContent = link + ', li:has(> ' + link + ') { display:none !important }';
+	} else if (style) style.remove();
+	return state;
+}
+function smartGatewayState() {
+	return invoke(raw.smartGatewayState).then(gatewayMenu);
+}
+if (typeof window !== 'undefined' && window.location &&
+	/\/services\/mynet\/(?!smart-gateway|proxy|plugins)/.test(window.location.pathname))
+	smartGatewayState().catch(() => {});
+
 return baseclass.extend({
+	unifiedGateway: unifiedGateway,
 	METHODS: METHODS,
 	raw: raw,
 	ensureStyles: ensureStyles,
@@ -739,7 +768,7 @@ return baseclass.extend({
 	metrics:          () => invoke(raw.metrics),
 	logs:             (lines) => invoke(raw.logs, String(lines || 100)),
 	proxyStatus:      () => invoke(raw.proxyStatus),
-	smartGatewayState: () => invoke(raw.smartGatewayState),
+	smartGatewayState: smartGatewayState,
 	proxyGatewayDnsStatus: () => invoke(raw.proxyGatewayDnsStatus),
 	remoteMonitor:    () => invoke(raw.remoteMonitor),
 	peerNames:        () => invoke(raw.peerNames),

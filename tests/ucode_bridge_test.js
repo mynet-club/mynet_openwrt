@@ -371,3 +371,17 @@ test('smart gateway state bypasses cache and mutations accept object bodies only
         assert.match(b.commands[count], /"base_revision":1/);
     }
 });
+
+test('smart gateway forwards candidate and operation IDs and reads fresh verification', () => {
+    const data = {gateway:{unified:true,migration:'fresh'},verification:{status:'waiting'},remaining_seconds:40};
+    const b = bridge(JSON.stringify({success:true,data}));
+    for (const op of ['state','state','plan','trial','confirm','revert','explain','dns/check']) {
+        const config = JSON.stringify({base_revision:7,plan_id:'p1',operation_id:'t1',candidate:{groups:[]}});
+        const result = b.methods['smart-gateway-'+op.replace('/','-')].call({args:{config}});
+        assert.deepEqual(result.data,data);
+        const cmd = b.commands.at(-1);
+        assert.ok(cmd.includes('/api/v1/smart-gateway/'+op));
+        if (op !== 'state') assert.ok(cmd.includes(config));
+    }
+    assert.equal(b.commands.length,8);
+});

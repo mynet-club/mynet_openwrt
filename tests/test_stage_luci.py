@@ -44,7 +44,7 @@ class LuCIAssets(unittest.TestCase):
                 paths[route] = path
                 entry["action"]["path"] = original[route]["action"]["path"]
         self.assertEqual(menu, original)
-        self.assertEqual(len(paths), 10)
+        self.assertEqual(len(paths), 11)
         self.assertIn("admin/services/mynet/smart-gateway", paths)
         return paths
 

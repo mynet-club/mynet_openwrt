@@ -184,13 +184,43 @@ return view.extend({
 
 	load: function() {
 		this._showAllExitCandidates = false;
-		return this.fetchAll();
+		return mynet.smartGatewayState().catch(() => null).then(state => {
+			const compat = state && state.gateway && state.gateway.compatibility_editor === true;
+			const editing = compat && window.location.hash === '#compatibility';
+			if ((state && state.trial) || (!editing && mynet.unifiedGateway(state))) {
+				window.location.replace(L.url('admin', 'services', 'mynet', 'smart-gateway'));
+				return { redirected: true };
+			}
+			this.baseline = state && state.gateway && state.gateway.baseline_id;
+			return this.fetchAll({ force: true });
+		});
+	},
+
+	checkOriginal: function() {
+		if (!this.baseline) return Promise.resolve();
+		return mynet.smartGatewayState().then(state => {
+			if (state.trial || !state.gateway || state.gateway.baseline_id !== this.baseline ||
+				state.gateway.migration === 'blocked' || (mynet.unifiedGateway(state) && !state.gateway.compatibility_editor))
+				throw new Error(_('Original settings changed. Refresh before editing.'));
+		});
 	},
 
 	refresh: function(opts) {
 		if (!this._container)
 			return Promise.resolve();
-		return this.fetchAll(opts).then(data => {
+		const read = this.baseline ? mynet.smartGatewayState().then(state => {
+			if (!state.gateway || !state.gateway.baseline_id || state.trial ||
+				(mynet.unifiedGateway(state) && !state.gateway.compatibility_editor)) {
+				window.location.replace(L.url('admin', 'services', 'mynet', 'smart-gateway'));
+				return null;
+			}
+			return this.fetchAll(opts).then(data => {
+				if (data.proxy && data.proxy.ok) this.baseline = state.gateway.baseline_id;
+				return data;
+			});
+		}) : this.fetchAll(opts);
+		return read.then(data => {
+			if (!data) return;
 			dom.content(this._container, this.buildContent(data));
 		});
 	},
@@ -852,7 +882,7 @@ return view.extend({
 				updateDirtyState();
 				return mynet.withBusy(ev.currentTarget, () => {
 					let dnsApplied = false;
-					const preStep = gwDnsDirty ? mynet.proxyGatewayDnsSet(gwPayload) : Promise.resolve();
+					const preStep = this.checkOriginal().then(() => gwDnsDirty ? mynet.proxyGatewayDnsSet(gwPayload) : null);
 					return preStep.then(() => {
 						dnsApplied = gwDnsDirty;
 						return mynet.proxySet(nextPolicy);
@@ -920,7 +950,7 @@ return view.extend({
 						return null;
 					isSaving = true;
 					updateDirtyState();
-					return mynet.withBusy(btn, () => mynet.proxySet(parsed).then(res => {
+					return mynet.withBusy(btn, () => this.checkOriginal().then(() => mynet.proxySet(parsed)).then(res => {
 						notifySaveResult(res, !!(parsed && parsed.local_only), _('Proxy policy saved.'));
 						return this.refresh({ force: true });
 					}).catch(err => {
@@ -964,6 +994,7 @@ return view.extend({
 	},
 
 	render: function(data) {
+		if (data.redirected) return E('p', {}, _('Smart Gateway'));
 		this._container = E('div', {}, this.buildContent(data));
 		return E('div', { 'class': 'cbi-map mn-page' }, [
 			E('h2', {}, _('MyNet Proxy Split-Routing')),
