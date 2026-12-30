@@ -697,10 +697,10 @@ function unifiedGateway(state) {
 
 // Keep the dispatcher route and UCI preference intact for bookmarks and downgrades.
 // LuCI themes build the menu asynchronously, sometimes after the view has loaded.
-function gatewayMenu(state) {
-	if (typeof document === 'undefined' || !document.head) return state;
+function hideProxyMenu(hidden) {
+	if (typeof document === 'undefined' || !document.head) return;
 	let style = document.getElementById('mynet-gateway-menu');
-	if (unifiedGateway(state)) {
+	if (hidden) {
 		if (!style) {
 			style = document.createElement('style');
 			style.id = 'mynet-gateway-menu';
@@ -709,14 +709,30 @@ function gatewayMenu(state) {
 		const link = 'a[href$="/services/mynet/proxy-nav"]';
 		style.textContent = link + ', li:has(> ' + link + ') { display:none !important }';
 	} else if (style) style.remove();
-	return state;
 }
+let gatewayMenuPending = false;
 function smartGatewayState() {
-	return invoke(raw.smartGatewayState).then(gatewayMenu);
+	return invoke(raw.smartGatewayState).then(state => {
+		gatewayMenuPending = false;
+		hideProxyMenu(unifiedGateway(state));
+		return state;
+	}, error => {
+		// A failed refresh should preserve the last known menu state.
+		if (gatewayMenuPending) {
+			gatewayMenuPending = false;
+			hideProxyMenu(false);
+		}
+		throw error;
+	});
 }
 if (typeof window !== 'undefined' && window.location &&
-	/\/services\/mynet\/(?!smart-gateway|proxy|plugins)/.test(window.location.pathname))
-	smartGatewayState().catch(() => {});
+	/\/services\/mynet(?:\/|$)/.test(window.location.pathname)) {
+	gatewayMenuPending = true;
+	hideProxyMenu(true);
+	// These views request gateway state themselves during load().
+	if (!/\/(smart-gateway|proxy|proxy-nav|plugins)\/?$/.test(window.location.pathname))
+		smartGatewayState().catch(() => {});
+}
 
 return baseclass.extend({
 	unifiedGateway: unifiedGateway,

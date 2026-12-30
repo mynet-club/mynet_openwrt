@@ -52,12 +52,13 @@ function walk(node, fn) {
 }
 
 
-function loadRpc(mockCalls = {}, element = (tag, attrs, children) => ({ tag, attrs, children })) {
+function loadRpc(mockCalls = {}, element = (tag, attrs, children) => ({ tag, attrs, children }), browser = {}) {
     const src = fs.readFileSync(rpcPath, 'utf8');
     const declared = [];
     const notifications = [];
     const sandbox = {
         _: s => s,
+        ...browser,
         E: element,
         baseclass: { extend: obj => obj },
         rpc: {
@@ -1579,4 +1580,33 @@ test('compatibility editor preserves old routes and rejects a changed baseline o
     state.gateway.baseline_id='first';
     state.trial={};
     await assert.rejects(h.view.checkOriginal(), /Original settings changed/);
+});
+
+test('all MyNet routes hide proxy navigation before gateway RPC resolves', async () => {
+    const menu = JSON.parse(fs.readFileSync(menuPath, 'utf8'));
+    for (const route of Object.keys(menu)) {
+        for (const unified of [true, false, null]) {
+            let style;
+            let calls = 0;
+            const document = {
+                head: { appendChild(node) { style = node; } },
+                createElement: () => ({ remove() { style = null; } }),
+                getElementById: () => style
+            };
+            const window = { location: { pathname: '/cgi-bin/luci/' + route } };
+            const { mod } = loadRpc({
+                'smart-gateway-state': async () => {
+                    calls++;
+                    if (unified === null) throw new Error('offline');
+                    return { success: true, data: { gateway: { unified, migration: 'fresh' } } };
+                }
+            }, undefined, { document, window });
+            assert.match(style.textContent, /proxy-nav.*display:none/, route);
+            if (['mynet/smart_gateway', 'mynet/proxy', 'mynet/plugins'].includes(menu[route].action.path))
+                await mod.smartGatewayState().catch(() => {});
+            await new Promise(resolve => setImmediate(resolve));
+            assert.equal(calls, 1, route);
+            assert.equal(!!style, unified === true, route);
+        }
+    }
 });
