@@ -97,11 +97,14 @@ test('menu.d uses pure JS views with zero Lua controller or guest routes', () =>
         }
     }
     assert.equal(viewCount, 11);
-    assert.equal(visibleNavCount, 9);
+    assert.equal(visibleNavCount, 8);
     assert.equal(menu['admin/services/mynet/wizard'].title, undefined, 'Setup Wizard must be hidden from main navigation');
     assert.equal(menu['admin/services/mynet/proxy'].title, undefined);
     assert.equal(menu['admin/services/mynet/proxy'].depends, undefined);
-    assert.equal(menu['admin/services/mynet/proxy-nav'].depends.uci.luci.mynet_nav.proxy, '1');
+    const proxyNav = menu['admin/services/mynet/proxy-nav'];
+    assert.equal(proxyNav.title, undefined, 'LuCI must not render the proxy tab before JS loads');
+    assert.deepEqual(proxyNav.action, menu['admin/services/mynet/proxy'].action);
+    assert.equal(proxyNav.depends.uci.luci.mynet_nav.proxy, '1');
     assert.equal(menu['admin/services/mynet/utc'].depends.uci.luci.mynet_nav.utc, '1');
     assert.equal(menu['admin/services/mynet/monitor'].depends.uci.luci.mynet_nav.monitor, '1');
 });
