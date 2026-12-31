@@ -211,6 +211,7 @@ define Package/mynet-agent/install
 	ln -sf ../lib/mynet/bin/mynet $(1)/usr/sbin/mynet
 	$(INSTALL_BIN) ./scripts/tools/managed-gnb-links.sh $(1)/usr/share/mynet/managed-gnb-links
 	$(INSTALL_BIN) ./files/mynet-updater $(1)/usr/share/mynet/mynet-updater
+	@python3 ./scripts/tools/check_friend_lan.py --bundle ./files/v2-packages
 	@for p in mynet-agent mynet-updater gnb utc-client; do test -s ./files/v2-packages/$$$$p.tgz && test -s ./files/v2-packages/$$$$p.tgz.sig || exit 1; done
 	$(INSTALL_DIR) $(1)/usr/share/mynet/v2-packages
 	$(INSTALL_DATA) ./files/v2-packages/* $(1)/usr/share/mynet/v2-packages/

@@ -85,6 +85,7 @@ case "$PKG_KIND" in
   all|luci)
     PKG_KIND=luci
     python3 "$ROOT/scripts/tools/check_gnb_pin.py" --bundle "$ROOT/versions.mk" "${V2_PACKAGES_DIR:?missing V2 packages}/gnb.tgz"
+    python3 "$ROOT/scripts/tools/check_friend_lan.py" --bundle "${V2_PACKAGES_DIR:?missing V2 packages}"
     ;;
 esac
 
@@ -118,6 +119,9 @@ case "$PKG_KIND" in
     [ -d "$GNB_DIR" ] || { echo "✗ gnb 打包必须提供 gnb 目录: $GNB_DIR" >&2; exit 1; }
     for b in gnb gnb_ctl gnb_es gnb_crypto; do
       [ -f "$GNB_DIR/$b" ] || { echo "✗ gnb 目录缺二进制: $GNB_DIR/$b" >&2; exit 1; }
+    done
+    for marker in '#fl1p:' '#fl1end:' friend-lan.ready friend-lan.lease; do
+      LC_ALL=C grep -aFq "$marker" "$GNB_DIR/gnb" || { echo "GNB missing friend LAN capability: $marker" >&2; exit 1; }
     done
     # Legacy suites lack markers. Once a cohort is present all roles must agree.
     python3 - "$GNB_DIR" <<'PYTHON'
