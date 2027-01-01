@@ -96,7 +96,7 @@ function renderStatusContent(res) {
 
 	children.push(mynet.section(_('Overview'), mynet.kvTable([
 		[_('Overall State'), mynet.stateBadge(overallState)],
-		[_('Running mynetd version'), mynet.mono(status.version)],
+		[_('Running mynetd version'), mynet.mono(status.version && /^[a-f0-9]{8}$/.test(status.release_build) ? status.version + ' · ' + status.release_build : status.version)],
 		[_('Account'), expired ? mynet.badge(_('Session expired'), 'warn') : wizard.logged_in === false ? _('Not signed in') : wizard.user_email || id.user_email || '—'],
 		[_('Tenant / Zone'), id.tenant_name || wizard.tenant_name || id.tenant_id || '—'],
 		[_('Active Node'), activeNodeDisplay],
