@@ -7,9 +7,9 @@
 # 注意：PKG_VERSION 必须符合 opkg/apk 规范（勿含连字符 '-'，避免与 PKG_RELEASE 分隔符冲突）。
 
 MYNET_LUCI_VERSION:=2.2.5
-MYNET_AGENT_VERSION:=0.5.1
+MYNET_AGENT_VERSION:=1.0.0
 # Embedded V2 component versions are independent from native package revisions.
-MYNET_AGENT_V2_VERSION:=0.5.1-rc.36
+MYNET_AGENT_V2_VERSION:=1.0.0-beta.1
 MYNET_UPDATER_VERSION:=1.1.11
 MYNET_UTC_VERSION:=1.3.0-rc.20
 MYNET_AGENT_REF:=3d5562a0b82226f5478ac7072fdcd0215ae3c4aa
