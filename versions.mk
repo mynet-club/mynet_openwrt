@@ -9,10 +9,10 @@
 MYNET_LUCI_VERSION:=2.2.4
 MYNET_AGENT_VERSION:=0.5.1
 # Embedded V2 component versions are independent from native package revisions.
-MYNET_AGENT_V2_VERSION:=0.5.1-rc.35
-MYNET_UPDATER_VERSION:=1.1.10
+MYNET_AGENT_V2_VERSION:=0.5.1-rc.36
+MYNET_UPDATER_VERSION:=1.1.11
 MYNET_UTC_VERSION:=1.3.0-rc.20
-MYNET_AGENT_REF:=791073975847fa4417759a2b00d2bb966976eed0
+MYNET_AGENT_REF:=3d5562a0b82226f5478ac7072fdcd0215ae3c4aa
 MYNET_UTC_REF:=d9c454ab37c0051ca9d4a3ece0d0616e43d466c0
 # V2 manifest version and native package versions have different syntax.
 MYNET_GNB_SCOPE:=public-beta
