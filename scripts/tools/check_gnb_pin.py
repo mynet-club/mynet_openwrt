@@ -34,9 +34,9 @@ def check(lock, package, *, bundle=False):
     pins = dict(line.split(":=", 1) for line in Path(lock).read_text().splitlines()
                 if line.startswith("MYNET_") and ":=" in line)
     if (pins.get("MYNET_GNB_SCOPE") != "public-beta" or
-            pins.get("MYNET_GNB_CHECKOUT") != "45b3607510540cc704ef288d38c0e8452133ccc0" or
-            pins.get("MYNET_GNB_REF") != "c92422874fac6d0087640e836042dbce90ed516d" or
-            pins.get("MYNET_GNB_VERSION") != "1.7.0-beta-rc.4"):
+            pins.get("MYNET_GNB_CHECKOUT") != "f52186e2110581038d11ade38cc573f45bce9bf0" or
+            pins.get("MYNET_GNB_REF") != "1dd0a257834eb6c027b931f35a4feaf855147553" or
+            pins.get("MYNET_GNB_VERSION") != "1.7.0-beta-rc.5"):
         raise ValueError("Unapproved GNB public beta inputs")
     if bundle:
         check_sources(pins, Path(package).parent)

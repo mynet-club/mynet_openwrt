@@ -9,17 +9,17 @@
 MYNET_LUCI_VERSION:=2.2.5
 MYNET_AGENT_VERSION:=1.0.0
 # Embedded V2 component versions are independent from native package revisions.
-MYNET_AGENT_V2_VERSION:=1.0.0-beta.1
+MYNET_AGENT_V2_VERSION:=1.0.0-beta.2
 MYNET_UPDATER_VERSION:=1.1.11
 MYNET_UTC_VERSION:=1.3.0-rc.20
-MYNET_AGENT_REF:=7999049dab56b372201e8aadb5147aaa78afb269
+MYNET_AGENT_REF:=44307ed3149be8f379e05f4c6cd58ecde9d3e2c5
 MYNET_UTC_REF:=d9c454ab37c0051ca9d4a3ece0d0616e43d466c0
 # V2 manifest version and native package versions have different syntax.
 MYNET_GNB_SCOPE:=public-beta
-MYNET_GNB_CHECKOUT:=45b3607510540cc704ef288d38c0e8452133ccc0
-MYNET_GNB_VERSION:=1.7.0-beta-rc.4
-MYNET_GNB_REF:=c92422874fac6d0087640e836042dbce90ed516d
-MYNET_GNB_NATIVE_VERSION:=$(if $(filter y,$(CONFIG_USE_APK)),1.7.0_beta_rc4,1.7.0~beta.rc.4)
+MYNET_GNB_CHECKOUT:=f52186e2110581038d11ade38cc573f45bce9bf0
+MYNET_GNB_VERSION:=1.7.0-beta-rc.5
+MYNET_GNB_REF:=1dd0a257834eb6c027b931f35a4feaf855147553
+MYNET_GNB_NATIVE_VERSION:=$(if $(filter y,$(CONFIG_USE_APK)),1.7.0_beta_rc5,1.7.0~beta.rc.5)
 MYNET_META_VERSION:=2.2.2
 
 # 兼容声明（用于包描述与人工/运维核对；不通过等值锁卡死单包升级）
